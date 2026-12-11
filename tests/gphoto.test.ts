@@ -70,6 +70,16 @@ describe('GPhotoDriver với gphoto2 giả lập', async () => {
     }
   })
 
+  it('nhận ảnh dù gphoto2 báo lỗi xoá ảnh trên thẻ', async () => {
+    process.env.FAKE_GPHOTO_DELETE_FAILS = '1'
+    try {
+      const d = new GPhotoDriver(fake, 30, 'linux', 10)
+      expect((await d.capture())[2]).toBe(0x42)
+    } finally {
+      delete process.env.FAKE_GPHOTO_DELETE_FAILS
+    }
+  })
+
   it('báo cần cài gphoto2 khi không có', async () => {
     const d = new GPhotoDriver('/khong/co/gphoto2', 15, 'linux')
     const st = await d.connect()

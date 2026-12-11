@@ -18,4 +18,6 @@ if (args.includes('--auto-detect')) {
   }
   const f = args[args.indexOf('--filename') + 1].replace('%C', 'jpg')
   fs.writeFileSync(f, Buffer.from([0xff, 0xd8, 0x42, 0xff, 0xd9]))
+  // Giống Lumix S1II: tải ảnh xong nhưng không xoá được ảnh trên thẻ, thoát với mã lỗi.
+  if (process.env.FAKE_GPHOTO_DELETE_FAILS) process.exit(1)
 } else process.exit(1)

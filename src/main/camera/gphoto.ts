@@ -183,12 +183,18 @@ export class GPhotoDriver implements CameraDriver {
           lastErr = null
           break
         } catch (e) {
+          // Một số máy (vd. Lumix S1II) đã gửi ảnh về nhưng từ chối xoá ảnh trên thẻ, làm gphoto2
+          // trả mã lỗi. Có ảnh JPEG trong thư mục là coi như chụp thành công.
+          if (jpegsIn(dir).length > 0) {
+            lastErr = null
+            break
+          }
           lastErr = e as Error
           console.warn(`[gphoto2] chụp lần ${attempt + 1} lỗi:`, lastErr.message)
         }
       }
       if (lastErr) throw lastErr
-      const files = fs.readdirSync(dir).filter((f) => /\.jpe?g$/i.test(f))
+      const files = jpegsIn(dir)
       if (files.length === 0) throw new Error('Máy ảnh không trả về ảnh JPEG (đặt chất lượng ảnh là JPEG hoặc RAW+JPEG)')
       return fs.readFileSync(path.join(dir, files[0]))
     } finally {
@@ -198,11 +204,14 @@ export class GPhotoDriver implements CameraDriver {
   }
 }
 
+const jpegsIn = (dir: string): string[] => fs.readdirSync(dir).filter((f) => /\.jpe?g$/i.test(f))
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 function run(cmd: string, args: string[], timeout = 30000): Promise<string> {
   return new Promise((resolve, reject) =>
-    execFile(cmd, args, { timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // LANG=C: thông báo lỗi tiếng Anh, ổn định để nhận diện.
+    execFile(cmd, args, { timeout, maxBuffer: 10 * 1024 * 1024, env: { ...process.env, LANG: 'C', LC_ALL: 'C' } }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout)
       // gphoto2 có lúc in lỗi ra stdout thay vì stderr: gộp cả hai để biết nguyên nhân.
       const detail = [stderr, stdout].map((x) => String(x ?? '').trim()).filter(Boolean).join(' | ')
