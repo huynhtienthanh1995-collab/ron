@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { CameraDriverKind, CameraStatus } from '@shared/types'
+import { GPhotoDriver } from './gphoto'
 import { HelperDriver } from './helper'
 import type { CameraDriver } from './types'
 
@@ -28,6 +29,8 @@ export class CameraManager {
         return new HelperDriver('canon', helperPath(this.helperRoot, 'canon'))
       case 'sony':
         return new HelperDriver('sony', helperPath(this.helperRoot, 'sony'))
+      case 'gphoto2':
+        return new GPhotoDriver()
       default:
         return null
     }

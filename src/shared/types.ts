@@ -54,7 +54,7 @@ export interface BoothEvent {
   createdAt: number
 }
 
-export type CameraDriverKind = 'webcam' | 'canon' | 'sony'
+export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
 
 export interface Settings {
   adminPin: string

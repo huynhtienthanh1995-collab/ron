@@ -336,6 +336,7 @@ function CameraTab(): React.JSX.Element {
           <option value="webcam">Webcam / thẻ HDMI capture (Sony, Canon qua HDMI)</option>
           <option value="canon">Canon qua USB (EDSDK)</option>
           <option value="sony">Sony qua USB (Camera Remote SDK)</option>
+          <option value="gphoto2">Lumix / Nikon / Fuji qua USB (gphoto2, Mac)</option>
         </select>
       </label>
       {s.camera.driver === 'webcam' && (
@@ -355,6 +356,12 @@ function CameraTab(): React.JSX.Element {
         <input type="checkbox" checked={s.camera.mirrorLiveView} onChange={(e) => void save({ camera: { ...s.camera, mirrorLiveView: e.target.checked } })} />
         Lật hình xem trước như gương (ảnh chụp vẫn giữ chiều thật)
       </label>
+      {s.camera.driver === 'gphoto2' && (
+        <p className="hint">
+          Cần cài gphoto2 (trên Mac: <code>brew install gphoto2</code>). Trên máy Lumix chọn chế độ USB là PC (Tether). Tắt Photos, Image
+          Capture, LUMIX Tether trước khi kết nối.
+        </p>
+      )}
       {s.camera.driver !== 'webcam' && (
         <div className="row">
           <button

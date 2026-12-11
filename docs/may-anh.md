@@ -22,3 +22,15 @@ Mỗi hãng cần một chương trình điều khiển build từ SDK chính h�
 Hướng dẫn tải SDK, build và cài đặt máy ảnh: [native/README.md](../native/README.md).
 
 Lưu ý: hai chương trình này **chưa chạy thử với máy thật**; cần build và thử trên máy Windows có máy ảnh.
+
+## 4. Panasonic Lumix (và Nikon, Fuji...) qua USB bằng gphoto2 — Mac
+
+Dùng thư viện mở [gphoto2](http://www.gphoto.org/), không cần đăng ký SDK. Đã chụp thử được với **Lumix S1II (DC-S1M2)** trên macOS: ảnh JPEG đầy đủ 6000×4000.
+
+1. Cài gphoto2: `brew install gphoto2`.
+2. Trên máy Lumix: cắm cáp USB‑C, chọn chế độ USB là **PC (Tether)**. Đặt chất lượng ảnh JPEG (hoặc RAW+JPEG).
+3. Tắt Photos, Image Capture, LUMIX Tether, Lightroom (các app này giữ cổng USB).
+4. Trong RonBooth chọn "Lumix / Nikon / Fuji qua USB (gphoto2, Mac)", bấm **Kết nối** rồi **Chụp thử**.
+
+App tự tắt dịch vụ `ptpcamerad` của macOS trước mỗi lần dùng máy ảnh (dịch vụ này chiếm cổng USB, macOS tự bật lại sau).
+Ảnh vẫn được giữ trên thẻ nhớ làm bản dự phòng. Live view lấy từ luồng xem trước của máy ảnh, khi chụp app tạm dừng live view vài giây.

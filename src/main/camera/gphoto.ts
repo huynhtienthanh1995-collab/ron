@@ -1,0 +1,201 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { CameraStatus } from '@shared/types'
+import type { CameraDriver } from './types'
+
+/**
+ * Tách từng ảnh JPEG trong luồng MJPEG (nối liền các ảnh, mỗi ảnh mở đầu FFD8, kết thúc FFD9).
+ * gphoto2 --capture-movie --stdout xuất ra đúng dạng này.
+ */
+export class MjpegSplitter {
+  private buf: Buffer = Buffer.alloc(0)
+
+  constructor(
+    private onFrame: (jpeg: Buffer) => void,
+    private maxBuffer = 20 * 1024 * 1024
+  ) {}
+
+  push(chunk: Buffer): void {
+    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk
+    for (;;) {
+      const start = this.buf.indexOf(SOI)
+      if (start < 0) {
+        this.buf = Buffer.alloc(0)
+        return
+      }
+      const end = this.buf.indexOf(EOI, start + 2)
+      if (end < 0) {
+        if (start > 0) this.buf = this.buf.subarray(start)
+        if (this.buf.length > this.maxBuffer) this.buf = Buffer.alloc(0)
+        return
+      }
+      this.onFrame(Buffer.from(this.buf.subarray(start, end + 2)))
+      this.buf = this.buf.subarray(end + 2)
+    }
+  }
+}
+const SOI = Buffer.from([0xff, 0xd8])
+const EOI = Buffer.from([0xff, 0xd9])
+
+/** Đọc danh sách máy từ `gphoto2 --auto-detect`. */
+export function parseAutoDetect(out: string): { model: string; port: string }[] {
+  return out
+    .split(/\r?\n/)
+    .slice(2) // bỏ dòng tiêu đề và dòng gạch ngang
+    .map((l) => /^(.*?)\s{2,}(usb:\S*|ptpip:\S*|serial:\S*)\s*$/.exec(l))
+    .filter((m): m is RegExpExecArray => !!m)
+    .map((m) => ({ model: m[1].trim(), port: m[2] }))
+}
+
+export function findGphoto2(candidates = ['/opt/homebrew/bin/gphoto2', '/usr/local/bin/gphoto2', '/usr/bin/gphoto2']): string {
+  return candidates.find((p) => fs.existsSync(p)) ?? 'gphoto2'
+}
+
+/**
+ * Máy ảnh qua thư viện mở gphoto2 (đã thử: Panasonic Lumix S1II trên macOS).
+ * Dùng được cho nhiều hãng khác (Nikon, Fuji, Canon, Sony đời cũ) mà không cần SDK.
+ *
+ * Live view: chạy `gphoto2 --capture-movie --stdout`, đọc luồng MJPEG.
+ * Chụp: dừng live view, chạy `--capture-image-and-download`, rồi bật lại live view.
+ * Trên macOS, dịch vụ ptpcamerad tự chiếm cổng USB của máy ảnh, nên trước mỗi lần dùng
+ * gphoto2 app tắt nó (macOS tự bật lại, không ảnh hưởng gì).
+ */
+export class GPhotoDriver implements CameraDriver {
+  readonly kind = 'gphoto2' as const
+  private st: CameraStatus = { driver: 'gphoto2', connected: false }
+  private live: ChildProcess | null = null
+  private onFrame: ((jpeg: Buffer) => void) | null = null
+  private lastFrameAt = 0
+  private busy: Promise<unknown> = Promise.resolve()
+
+  constructor(
+    private bin = findGphoto2(),
+    private liveFps = 15,
+    private platform: NodeJS.Platform = process.platform
+  ) {}
+
+  status(): CameraStatus {
+    return { ...this.st }
+  }
+
+  /** Giải phóng cổng USB khỏi dịch vụ chụp ảnh của macOS. */
+  private async freeUsb(): Promise<void> {
+    if (this.platform !== 'darwin') return
+    await run('killall', ['-9', 'ptpcamerad']).catch(() => undefined)
+  }
+
+  private gp(args: string[], timeout = 30000): Promise<string> {
+    return run(this.bin, args, timeout).catch((e: Error) => {
+      if (/ENOENT/.test(e.message)) throw new Error('Chưa cài gphoto2. Trên Mac chạy: brew install gphoto2')
+      throw new Error(friendlyError(e.message))
+    })
+  }
+
+  async connect(): Promise<CameraStatus> {
+    try {
+      await this.freeUsb()
+      const cams = parseAutoDetect(await this.gp(['--auto-detect'], 15000))
+      if (cams.length === 0) throw new Error('Không thấy máy ảnh. Kiểm tra cáp USB, bật máy và chọn chế độ PC (Tether) trên máy')
+      this.st = { driver: 'gphoto2', connected: true, model: cams[0].model }
+    } catch (e) {
+      this.st = { driver: 'gphoto2', connected: false, message: (e as Error).message }
+    }
+    return this.status()
+  }
+
+  async disconnect(): Promise<void> {
+    await this.stopLiveView()
+    this.onFrame = null
+    this.st = { driver: 'gphoto2', connected: false }
+  }
+
+  async startLiveView(onFrame: (jpeg: Buffer) => void): Promise<void> {
+    this.onFrame = onFrame
+    await this.stopProc()
+    await this.freeUsb()
+    const minGap = 1000 / this.liveFps
+    const splitter = new MjpegSplitter((jpeg) => {
+      const now = Date.now()
+      if (now - this.lastFrameAt < minGap) return
+      this.lastFrameAt = now
+      this.onFrame?.(jpeg)
+    })
+    const proc = spawn(this.bin, ['--capture-movie', '--stdout'], { stdio: ['ignore', 'pipe', 'pipe'] })
+    proc.stdout!.on('data', (c: Buffer) => splitter.push(c))
+    proc.stderr!.on('data', (d) => {
+      const s = String(d).trim()
+      if (s && !/^Capturing preview frames/i.test(s)) console.warn('[gphoto2]', s)
+    })
+    proc.on('error', (e) => console.warn('[gphoto2] không chạy được:', e.message))
+    proc.on('exit', () => {
+      if (this.live === proc) this.live = null
+    })
+    this.live = proc
+  }
+
+  async stopLiveView(): Promise<void> {
+    this.onFrame = null
+    await this.stopProc()
+  }
+
+  /** Dừng tiến trình live view và chờ nó nhả cổng USB. */
+  private async stopProc(): Promise<void> {
+    const p = this.live
+    if (!p) return
+    this.live = null
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(() => {
+        p.kill('SIGKILL')
+        resolve()
+      }, 3000)
+      p.once('exit', () => {
+        clearTimeout(t)
+        resolve()
+      })
+      p.kill('SIGINT')
+    })
+  }
+
+  capture(): Promise<Buffer> {
+    // Xếp hàng để hai lần chụp không chạy chồng lên nhau.
+    const job = this.busy.then(() => this.doCapture())
+    this.busy = job.catch(() => undefined)
+    return job
+  }
+
+  private async doCapture(): Promise<Buffer> {
+    const resume = this.onFrame
+    await this.stopProc()
+    await this.freeUsb()
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ronbooth-gphoto-'))
+    try {
+      // --keep: giữ ảnh trên thẻ nhớ làm bản dự phòng.
+      await this.gp(['--capture-image-and-download', '--keep', '--force-overwrite', '--filename', path.join(dir, 'shot.%C')], 45000)
+      const files = fs.readdirSync(dir).filter((f) => /\.jpe?g$/i.test(f))
+      if (files.length === 0) throw new Error('Máy ảnh không trả về ảnh JPEG (đặt chất lượng ảnh là JPEG hoặc RAW+JPEG)')
+      return fs.readFileSync(path.join(dir, files[0]))
+    } finally {
+      fs.rm(dir, { recursive: true, force: true }, () => undefined)
+      if (resume) void this.startLiveView(resume)
+    }
+  }
+}
+
+function run(cmd: string, args: string[], timeout = 30000): Promise<string> {
+  return new Promise((resolve, reject) =>
+    execFile(cmd, args, { timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) =>
+      err ? reject(new Error(`${(err as NodeJS.ErrnoException).code === 'ENOENT' ? 'ENOENT ' : ''}${stderr || err.message}`)) : resolve(stdout)
+    )
+  )
+}
+
+/** Đổi lỗi thường gặp của gphoto2 sang lời dễ hiểu. */
+export function friendlyError(msg: string): string {
+  if (/Could not claim the USB device/i.test(msg))
+    return 'Cổng USB của máy ảnh đang bị phần mềm khác giữ (Photos, Image Capture, LUMIX Tether, Lightroom). Hãy tắt chúng rồi thử lại'
+  if (/Could not find the requested device|No camera found/i.test(msg)) return 'Không thấy máy ảnh. Kiểm tra cáp USB và bật máy'
+  if (/focus/i.test(msg)) return 'Máy ảnh không lấy nét được. Kiểm tra ánh sáng hoặc chuyển sang lấy nét tay'
+  return msg.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ')
+}
