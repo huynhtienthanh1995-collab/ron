@@ -16,6 +16,7 @@ describe('HelperDriver', () => {
     expect(frames.length).toBeGreaterThan(0)
     const img = await d.capture()
     expect(img[0]).toBe(0xff)
+    expect(img.length).toBe(4)
     await d.disconnect()
     expect(d.status().connected).toBe(false)
   })

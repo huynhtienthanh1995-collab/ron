@@ -5,3 +5,8 @@ dist/
 .DS_Store
 native/sony-helper/build/
 native/sony-helper/sdk/
+*.tsbuildinfo
+# Chương trình điều khiển máy ảnh đã build kèm DLL của SDK Canon/Sony: không đưa lên kho
+resources/camera-helper/canon/
+resources/camera-helper/sony/
+native/build/

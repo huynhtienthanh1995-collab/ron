@@ -1,0 +1,254 @@
+// ronbooth-canon-helper: điều khiển máy ảnh Canon EOS qua USB bằng Canon EDSDK.
+// Nói chuyện với RonBooth qua stdin/stdout theo native/common/protocol.hpp.
+//
+// Lệnh hỗ trợ: connect, liveview, capture, disconnect, ping
+//
+// Mọi lời gọi EDSDK chạy trên luồng chính; luồng chính đồng thời gọi EdsGetEvent()
+// để nhận sự kiện tải ảnh từ máy (EDSDK trên Windows cần bơm sự kiện như vậy).
+
+#include <windows.h>
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "EDSDK.h"
+#include "EDSDKErrors.h"
+#include "EDSDKTypes.h"
+#include "../common/protocol.hpp"
+
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+using ronbooth::Responder;
+
+namespace {
+
+Responder out;
+EdsCameraRef camera = nullptr;
+bool sessionOpen = false;
+bool evfOn = false;
+std::string lastDownloaded;  // đường dẫn ảnh vừa tải về
+bool downloadPending = false;
+fs::path saveDir;
+
+std::string errStr(EdsError e) {
+  char buf[64];
+  std::snprintf(buf, sizeof buf, "EDSDK 0x%08lX", static_cast<unsigned long>(e));
+  std::string s = buf;
+  switch (e) {
+    case EDS_ERR_DEVICE_NOT_FOUND: return s + " (không tìm thấy máy ảnh)";
+    case EDS_ERR_DEVICE_BUSY: return s + " (máy ảnh đang bận)";
+    case EDS_ERR_TAKE_PICTURE_AF_NG: return s + " (không lấy nét được)";
+    case EDS_ERR_TAKE_PICTURE_CARD_NG: return s + " (lỗi thẻ nhớ)";
+    case EDS_ERR_COMM_PORT_IS_IN_USE: return s + " (cổng USB đang bị phần mềm khác dùng, hãy tắt EOS Utility)";
+    case EDS_ERR_SESSION_NOT_OPEN: return s + " (chưa mở phiên kết nối)";
+    default: return s;
+  }
+}
+
+// Tải ảnh vừa chụp từ máy về thư mục tạm.
+EdsError downloadItem(EdsDirectoryItemRef item) {
+  EdsDirectoryItemInfo info;
+  EdsError err = EdsGetDirectoryItemInfo(item, &info);
+  if (err != EDS_ERR_OK) return err;
+  fs::create_directories(saveDir);
+  fs::path target = saveDir / info.szFileName;
+  EdsStreamRef stream = nullptr;
+  err = EdsCreateFileStream(target.string().c_str(), kEdsFileCreateDisposition_CreateAlways, kEdsAccess_ReadWrite, &stream);
+  if (err == EDS_ERR_OK) err = EdsDownload(item, info.size, stream);
+  if (err == EDS_ERR_OK) err = EdsDownloadComplete(item);
+  else EdsDownloadCancel(item);
+  if (stream) EdsRelease(stream);
+  if (err == EDS_ERR_OK) {
+    // Chỉ lấy JPEG; nếu máy đặt RAW+JPEG thì file RAW bị bỏ qua.
+    auto ext = target.extension().string();
+    for (auto& c : ext) c = static_cast<char>(::tolower(c));
+    if (ext == ".jpg" || ext == ".jpeg") {
+      lastDownloaded = target.string();
+      downloadPending = false;
+    }
+  }
+  return err;
+}
+
+EdsError EDSCALLBACK onObjectEvent(EdsObjectEvent event, EdsBaseRef object, EdsVoid*) {
+  if (event == kEdsObjectEvent_DirItemRequestTransfer) {
+    downloadItem(object);
+  }
+  if (object) EdsRelease(object);
+  return EDS_ERR_OK;
+}
+
+EdsError EDSCALLBACK onStateEvent(EdsStateEvent event, EdsUInt32, EdsVoid*) {
+  if (event == kEdsStateEvent_Shutdown) {
+    sessionOpen = false;
+    evfOn = false;
+  }
+  return EDS_ERR_OK;
+}
+
+void pump(std::chrono::milliseconds total) {
+  auto until = std::chrono::steady_clock::now() + total;
+  do {
+    EdsGetEvent();
+    MSG msg;
+    while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&msg);
+      DispatchMessage(&msg);
+    }
+    std::this_thread::sleep_for(5ms);
+  } while (std::chrono::steady_clock::now() < until);
+}
+
+void closeCamera() {
+  if (camera) {
+    if (sessionOpen) EdsCloseSession(camera);
+    EdsRelease(camera);
+  }
+  camera = nullptr;
+  sessionOpen = false;
+  evfOn = false;
+}
+
+std::string connect() {
+  closeCamera();
+  EdsCameraListRef list = nullptr;
+  EdsUInt32 count = 0;
+  EdsError err = EdsGetCameraList(&list);
+  if (err == EDS_ERR_OK) err = EdsGetChildCount(list, &count);
+  if (err == EDS_ERR_OK && count == 0) err = EDS_ERR_DEVICE_NOT_FOUND;
+  if (err == EDS_ERR_OK) err = EdsGetChildAtIndex(list, 0, &camera);
+  if (list) EdsRelease(list);
+  if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+
+  EdsSetObjectEventHandler(camera, kEdsObjectEvent_All, onObjectEvent, nullptr);
+  EdsSetCameraStateEventHandler(camera, kEdsStateEvent_All, onStateEvent, nullptr);
+
+  err = EdsOpenSession(camera);
+  if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+  sessionOpen = true;
+
+  // Lưu ảnh về máy tính (không ghi thẻ) để lấy được ảnh ngay sau khi chụp.
+  EdsUInt32 saveTo = kEdsSaveTo_Host;
+  err = EdsSetPropertyData(camera, kEdsPropID_SaveTo, 0, sizeof(saveTo), &saveTo);
+  if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+  EdsCapacity cap = {0x7FFFFFFF, 0x1000, 1};
+  EdsSetCapacity(camera, cap);
+
+  EdsDeviceInfo info;
+  std::string model = "Canon";
+  if (EdsGetDeviceInfo(camera, &info) == EDS_ERR_OK) model = info.szDeviceDescription;
+  return model;
+}
+
+void startEvf() {
+  if (evfOn) return;
+  EdsUInt32 mode = 1;
+  EdsSetPropertyData(camera, kEdsPropID_Evf_Mode, 0, sizeof(mode), &mode);
+  EdsUInt32 device = 0;
+  EdsGetPropertyData(camera, kEdsPropID_Evf_OutputDevice, 0, sizeof(device), &device);
+  device |= kEdsEvfOutputDevice_PC;
+  EdsError err = EdsSetPropertyData(camera, kEdsPropID_Evf_OutputDevice, 0, sizeof(device), &device);
+  if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+  evfOn = true;
+}
+
+void stopEvf() {
+  if (!evfOn || !camera) return;
+  EdsUInt32 device = 0;
+  EdsGetPropertyData(camera, kEdsPropID_Evf_OutputDevice, 0, sizeof(device), &device);
+  device &= ~kEdsEvfOutputDevice_PC;
+  EdsSetPropertyData(camera, kEdsPropID_Evf_OutputDevice, 0, sizeof(device), &device);
+  evfOn = false;
+}
+
+// Lấy một khung live view (JPEG). Trả về rỗng nếu máy chưa sẵn sàng.
+std::vector<uint8_t> grabEvf() {
+  startEvf();
+  EdsStreamRef stream = nullptr;
+  EdsEvfImageRef image = nullptr;
+  std::vector<uint8_t> jpeg;
+  EdsError err = EdsCreateMemoryStream(0, &stream);
+  if (err == EDS_ERR_OK) err = EdsCreateEvfImageRef(stream, &image);
+  if (err == EDS_ERR_OK) err = EdsDownloadEvfImage(camera, image);
+  if (err == EDS_ERR_OK) {
+    EdsVoid* ptr = nullptr;
+    EdsUInt64 len = 0;
+    EdsGetPointer(stream, &ptr);
+    EdsGetLength(stream, &len);
+    if (ptr && len > 0) jpeg.assign(static_cast<uint8_t*>(ptr), static_cast<uint8_t*>(ptr) + len);
+  }
+  if (image) EdsRelease(image);
+  if (stream) EdsRelease(stream);
+  if (err != EDS_ERR_OK && err != EDS_ERR_OBJECT_NOTREADY) throw std::runtime_error(errStr(err));
+  return jpeg;
+}
+
+std::string capture() {
+  lastDownloaded.clear();
+  downloadPending = true;
+  EdsError err = EdsSendCommand(camera, kEdsCameraCommand_PressShutterButton, kEdsCameraCommand_ShutterButton_Completely);
+  EdsSendCommand(camera, kEdsCameraCommand_PressShutterButton, kEdsCameraCommand_ShutterButton_OFF);
+  if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+  auto until = std::chrono::steady_clock::now() + 20s;
+  while (downloadPending && std::chrono::steady_clock::now() < until) pump(20ms);
+  if (lastDownloaded.empty()) throw std::runtime_error("Máy ảnh không gửi ảnh về (kiểm tra lấy nét, chế độ chụp JPEG)");
+  return lastDownloaded;
+}
+
+}  // namespace
+
+int main() {
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  char tmp[MAX_PATH];
+  GetTempPathA(MAX_PATH, tmp);
+  saveDir = fs::path(tmp) / "ronbooth-canon";
+
+  EdsError err = EdsInitializeSDK();
+  if (err != EDS_ERR_OK) {
+    std::fprintf(stderr, "EdsInitializeSDK failed: 0x%08lX\n", static_cast<unsigned long>(err));
+    return 1;
+  }
+
+  ronbooth::CommandQueue queue;
+  bool running = true;
+  while (running && !queue.closed()) {
+    auto c = queue.pop(10ms);
+    EdsGetEvent();
+    if (!c) continue;
+    try {
+      if (c->cmd == "ping") {
+        out.ok(c->id);
+      } else if (c->cmd == "connect") {
+        auto model = connect();
+        out.ok(c->id, Responder::field("model", model));
+      } else if (c->cmd == "liveview") {
+        if (!sessionOpen) throw std::runtime_error("Chưa kết nối máy ảnh");
+        auto jpeg = grabEvf();
+        if (jpeg.empty()) out.fail(c->id, "notready");
+        else out.ok(c->id, Responder::field("jpeg", ronbooth::base64(jpeg.data(), jpeg.size())));
+      } else if (c->cmd == "capture") {
+        if (!sessionOpen) throw std::runtime_error("Chưa kết nối máy ảnh");
+        auto path = capture();
+        out.ok(c->id, Responder::field("path", path) + ",\"temp\":true");
+      } else if (c->cmd == "disconnect") {
+        stopEvf();
+        closeCamera();
+        out.ok(c->id);
+        running = false;
+      } else {
+        out.fail(c->id, "Lệnh không hỗ trợ: " + c->cmd);
+      }
+    } catch (const std::exception& e) {
+      out.fail(c->id, e.what());
+    }
+  }
+
+  stopEvf();
+  closeCamera();
+  EdsTerminateSDK();
+  CoUninitialize();
+  return 0;
+}

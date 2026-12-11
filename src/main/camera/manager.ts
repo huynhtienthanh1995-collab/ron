@@ -1,13 +1,13 @@
 import path from 'node:path'
 import type { CameraDriverKind, CameraStatus } from '@shared/types'
-import { CanonDriver } from './canon'
 import { HelperDriver } from './helper'
 import type { CameraDriver } from './types'
 
 /**
  * Chọn và giữ driver máy ảnh hiện tại.
- * Driver 'webcam' chạy hoàn toàn trong giao diện (getUserMedia), dùng được cho webcam
- * và thẻ HDMI capture nối với Sony/Canon. Main process chỉ báo trạng thái.
+ * Canon và Sony qua USB: mỗi hãng một chương trình phụ viết bằng C++ trên SDK chính hãng
+ * (native/canon-helper, native/sony-helper), nói chuyện qua giao thức JSON-lines.
+ * Driver 'webcam' chạy hoàn toàn trong giao diện (getUserMedia); main process chỉ báo trạng thái.
  */
 export class CameraManager {
   private driver: CameraDriver | null = null
@@ -25,7 +25,7 @@ export class CameraManager {
   private create(kind: CameraDriverKind): CameraDriver | null {
     switch (kind) {
       case 'canon':
-        return new CanonDriver()
+        return new HelperDriver('canon', path.join(this.helperRoot, 'canon', 'ronbooth-canon-helper.exe'))
       case 'sony':
         return new HelperDriver('sony', path.join(this.helperRoot, 'sony', 'ronbooth-sony-helper.exe'))
       default:

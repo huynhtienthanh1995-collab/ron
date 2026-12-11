@@ -6,9 +6,9 @@ import type { CameraDriver } from './types'
 
 /**
  * Driver nói chuyện với một chương trình phụ (helper) qua stdin/stdout, mỗi dòng một JSON.
- * Dùng cho Sony (Camera Remote SDK là thư viện C++), và sau này cho Nikon/Fuji.
+ * Dùng cho Canon (EDSDK) và Sony (Camera Remote SDK), sau này thêm được Nikon/Fuji.
  *
- * Giao thức (xem native/sony-helper/README.md):
+ * Giao thức (xem native/README.md):
  *   -> {"id":1,"cmd":"connect"}       <- {"id":1,"ok":true,"model":"ILCE-7M4"}
  *   -> {"id":2,"cmd":"liveview"}      <- {"id":2,"ok":true,"jpeg":"<base64>"}
  *   -> {"id":3,"cmd":"capture"}       <- {"id":3,"ok":true,"path":"C:\\...\\DSC0001.JPG"}
@@ -130,7 +130,12 @@ export class HelperDriver implements CameraDriver {
   async capture(): Promise<Buffer> {
     const r = await this.call('capture', 30000)
     if (r.jpeg) return Buffer.from(r.jpeg, 'base64')
-    if (r.path) return fs.promises.readFile(r.path)
+    if (r.path) {
+      const buf = await fs.promises.readFile(r.path)
+      // Helper tải ảnh vào thư mục tạm; app đã lưu bản riêng nên xoá để không đầy ổ.
+      if (r.temp) fs.promises.unlink(r.path).catch(() => undefined)
+      return buf
+    }
     throw new Error('Helper không trả về ảnh')
   }
 }
@@ -142,4 +147,5 @@ interface HelperReply {
   model?: string
   jpeg?: string
   path?: string
+  temp?: boolean
 }
