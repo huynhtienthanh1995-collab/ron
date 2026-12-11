@@ -10,6 +10,12 @@ if (args.includes('--auto-detect')) {
   const t = setInterval(() => process.stdout.write(jpg(n++ % 200)), 20)
   process.on('SIGINT', () => { clearInterval(t); process.exit(0) })
 } else if (args.includes('--capture-image-and-download')) {
+  const flag = process.env.FAKE_GPHOTO_FAIL_ONCE
+  if (flag && fs.existsSync(flag)) {
+    fs.unlinkSync(flag)
+    process.stdout.write('*** Error (-110: I/O in progress) ***\n')
+    process.exit(1)
+  }
   const f = args[args.indexOf('--filename') + 1].replace('%C', 'jpg')
   fs.writeFileSync(f, Buffer.from([0xff, 0xd8, 0x42, 0xff, 0xd9]))
 } else process.exit(1)

@@ -40,7 +40,7 @@ describe('GPhotoDriver với gphoto2 giả lập', async () => {
   const fake = path.join(__dirname, 'fake-gphoto2.mjs')
 
   it('kết nối, live view, chụp rồi tự bật lại live view', async () => {
-    const d = new GPhotoDriver(fake, 30, 'linux')
+    const d = new GPhotoDriver(fake, 30, 'linux', 10)
     expect(await d.connect()).toMatchObject({ connected: true, model: 'Panasonic DC-S1M2' })
     const frames: Buffer[] = []
     await d.startLiveView((f) => frames.push(f))
@@ -52,6 +52,22 @@ describe('GPhotoDriver với gphoto2 giả lập', async () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(frames.length).toBeGreaterThan(before) // live view chạy lại sau khi chụp
     await d.disconnect()
+  })
+
+  it('thử chụp lại khi lần đầu lỗi', async () => {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const flag = path.join(os.tmpdir(), `rb-fail-once-${Date.now()}`)
+    fs.writeFileSync(flag, '1')
+    process.env.FAKE_GPHOTO_FAIL_ONCE = flag
+    try {
+      const d = new GPhotoDriver(fake, 30, 'linux', 10)
+      const img = await d.capture()
+      expect(img[2]).toBe(0x42)
+      expect(fs.existsSync(flag)).toBe(false)
+    } finally {
+      delete process.env.FAKE_GPHOTO_FAIL_ONCE
+    }
   })
 
   it('báo cần cài gphoto2 khi không có', async () => {

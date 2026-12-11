@@ -73,7 +73,8 @@ export class GPhotoDriver implements CameraDriver {
   constructor(
     private bin = findGphoto2(),
     private liveFps = 15,
-    private platform: NodeJS.Platform = process.platform
+    private platform: NodeJS.Platform = process.platform,
+    private settleMs = 600
   ) {}
 
   status(): CameraStatus {
@@ -168,11 +169,25 @@ export class GPhotoDriver implements CameraDriver {
   private async doCapture(): Promise<Buffer> {
     const resume = this.onFrame
     await this.stopProc()
-    await this.freeUsb()
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ronbooth-gphoto-'))
     try {
-      // --keep: giữ ảnh trên thẻ nhớ làm bản dự phòng.
-      await this.gp(['--capture-image-and-download', '--keep', '--force-overwrite', '--filename', path.join(dir, 'shot.%C')], 45000)
+      const args = ['--capture-image-and-download', '--force-overwrite', '--filename', path.join(dir, 'shot.%C')]
+      // Sau khi dừng live view, máy cần một nhịp để thoát chế độ xem trước; macOS cũng có thể
+      // giành lại cổng USB. Nên chờ ngắn rồi thử tối đa 3 lần.
+      let lastErr: Error | null = null
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await sleep(attempt === 0 ? this.settleMs : this.settleMs * 2)
+        await this.freeUsb()
+        try {
+          await this.gp(args, 45000)
+          lastErr = null
+          break
+        } catch (e) {
+          lastErr = e as Error
+          console.warn(`[gphoto2] chụp lần ${attempt + 1} lỗi:`, lastErr.message)
+        }
+      }
+      if (lastErr) throw lastErr
       const files = fs.readdirSync(dir).filter((f) => /\.jpe?g$/i.test(f))
       if (files.length === 0) throw new Error('Máy ảnh không trả về ảnh JPEG (đặt chất lượng ảnh là JPEG hoặc RAW+JPEG)')
       return fs.readFileSync(path.join(dir, files[0]))
@@ -183,11 +198,17 @@ export class GPhotoDriver implements CameraDriver {
   }
 }
 
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
 function run(cmd: string, args: string[], timeout = 30000): Promise<string> {
   return new Promise((resolve, reject) =>
-    execFile(cmd, args, { timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) =>
-      err ? reject(new Error(`${(err as NodeJS.ErrnoException).code === 'ENOENT' ? 'ENOENT ' : ''}${stderr || err.message}`)) : resolve(stdout)
-    )
+    execFile(cmd, args, { timeout, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (!err) return resolve(stdout)
+      // gphoto2 có lúc in lỗi ra stdout thay vì stderr: gộp cả hai để biết nguyên nhân.
+      const detail = [stderr, stdout].map((x) => String(x ?? '').trim()).filter(Boolean).join(' | ')
+      const enoent = (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'ENOENT ' : ''
+      reject(new Error(enoent + (detail || err.message)))
+    })
   )
 }
 
