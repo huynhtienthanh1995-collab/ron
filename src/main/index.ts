@@ -1,0 +1,216 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import { IPC } from '@shared/ipc'
+import type { BoothEvent, Settings, Template } from '@shared/types'
+import { validateSlots } from '@shared/layout'
+import { CameraManager } from './camera/manager'
+import { listPrinters, printImage } from './print'
+import { ShareServer } from './share'
+import { Store } from './store'
+
+let mainWindow: BrowserWindow | null = null
+const store = new Store(path.join(app.getPath('userData'), 'data'))
+const helperRoot = app.isPackaged
+  ? path.join(process.resourcesPath, 'camera-helper')
+  : path.join(app.getAppPath(), 'resources', 'camera-helper')
+const camera = new CameraManager(helperRoot)
+const share = new ShareServer(
+  (id) => store.findSession(id),
+  (rec) => store.getEvent(rec.eventId)?.name ?? 'RonBooth'
+)
+
+function createWindow(): void {
+  const s = store.getSettings()
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    backgroundColor: '#000000',
+    kiosk: s.kiosk,
+    autoHideMenuBar: true,
+    title: 'RonBooth',
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      sandbox: false
+    }
+  })
+  if (process.env.ELECTRON_RENDERER_URL) void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+  mainWindow.on('closed', () => (mainWindow = null))
+}
+
+async function startShare(): Promise<void> {
+  const s = store.getSettings()
+  if (!s.share.enabled) return share.stop()
+  try {
+    await share.start(s.share.port)
+  } catch (e) {
+    console.error('Không mở được máy chủ chia sẻ ảnh:', e)
+  }
+}
+
+function registerIpc(): void {
+  // Cài đặt
+  ipcMain.handle(IPC.settingsGet, () => {
+    const { adminPin: _pin, ...rest } = store.getSettings()
+    return { ...rest, adminPin: '' }
+  })
+  ipcMain.handle(IPC.settingsSet, async (_e, patch: Partial<Settings>) => {
+    const clean = { ...patch }
+    if (!clean.adminPin) delete clean.adminPin
+    const next = store.setSettings(clean)
+    if (patch.camera?.driver) camera.setKind(next.camera.driver)
+    if (patch.share) await startShare()
+    return { ...next, adminPin: '' }
+  })
+  ipcMain.handle(IPC.settingsCheckPin, (_e, pin: string) => String(pin) === store.getSettings().adminPin)
+
+  // Sự kiện
+  ipcMain.handle(IPC.eventsList, () => store.listEvents())
+  ipcMain.handle(IPC.eventsSave, (_e, ev: BoothEvent) => store.saveEvent(ev))
+  ipcMain.handle(IPC.eventsRemove, (_e, id: string) => store.removeEvent(id))
+  ipcMain.handle(IPC.eventsCurrent, () => store.getEvent(store.getSettings().currentEventId))
+  ipcMain.handle(IPC.eventsSetCurrent, (_e, id: string) => void store.setSettings({ currentEventId: id }))
+  ipcMain.handle(IPC.eventsResetPrint, (_e, id: string) => {
+    const ev = store.getEvent(id)
+    if (ev) store.saveEvent({ ...ev, printCount: 0 })
+  })
+
+  // Khung
+  ipcMain.handle(IPC.templatesList, () => store.listTemplates())
+  ipcMain.handle(IPC.templatesSave, (_e, t: Template) => {
+    const err = validateSlots(t.slots)
+    if (err) throw new Error(err)
+    return store.saveTemplate(t)
+  })
+  ipcMain.handle(IPC.templatesRemove, (_e, id: string) => store.removeTemplate(id))
+  ipcMain.handle(IPC.templatesPickOverlay, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Chọn ảnh khung (PNG trong suốt)',
+      filters: [{ name: 'PNG', extensions: ['png'] }],
+      properties: ['openFile']
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    // Chép vào thư mục dữ liệu để khung không mất khi file gốc bị xoá.
+    const dir = path.join(store.dataDir, 'overlays')
+    fs.mkdirSync(dir, { recursive: true })
+    const dst = path.join(dir, `${Date.now()}-${path.basename(r.filePaths[0])}`)
+    fs.copyFileSync(r.filePaths[0], dst)
+    return dst
+  })
+  ipcMain.handle(IPC.templatesReadOverlay, (_e, p: string) => {
+    const dir = path.join(store.dataDir, 'overlays')
+    const full = path.resolve(p)
+    if (!full.startsWith(dir + path.sep) || !fs.existsSync(full)) return null
+    return `data:image/png;base64,${fs.readFileSync(full).toString('base64')}`
+  })
+
+  // Máy ảnh
+  ipcMain.handle(IPC.cameraStatus, () => camera.status())
+  ipcMain.handle(IPC.cameraConnect, () => camera.connect())
+  ipcMain.handle(IPC.cameraDisconnect, () => camera.disconnect())
+  ipcMain.handle(IPC.cameraStartLive, (e) =>
+    camera.startLiveView((jpeg) => {
+      if (!e.sender.isDestroyed()) e.sender.send(IPC.cameraFrame, `data:image/jpeg;base64,${jpeg.toString('base64')}`)
+    })
+  )
+  ipcMain.handle(IPC.cameraStopLive, () => camera.stopLiveView())
+  ipcMain.handle(IPC.cameraCapture, async () => `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`)
+
+  // Lượt chụp
+  ipcMain.handle(IPC.sessionSave, (_e, input) => store.saveSession(input))
+  ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
+  ipcMain.handle(IPC.sessionOpenFolder, (_e, eventId: string) => {
+    const dir = store.eventDir(eventId)
+    fs.mkdirSync(dir, { recursive: true })
+    void shell.openPath(dir)
+  })
+
+  // Máy in
+  ipcMain.handle(IPC.printerList, () => listPrinters(mainWindow!))
+  ipcMain.handle(IPC.printerPrint, async (_e, input: { sessionId: string; eventId: string; copies: number; printerName?: string }) => {
+    const s = store.getSettings()
+    if (!s.printer.enabled) return { ok: false, error: 'Chức năng in đang tắt' }
+    const ev = store.getEvent(input.eventId)
+    const rec = store.getSession(input.eventId, input.sessionId)
+    if (!ev || !rec) return { ok: false, error: 'Không tìm thấy lượt chụp' }
+    const copies = Math.max(1, Math.min(10, input.copies))
+    if (ev.printLimit > 0 && ev.printCount + copies > ev.printLimit) {
+      return { ok: false, limitReached: true, printCount: ev.printCount, error: 'Đã hết lượt in của sự kiện' }
+    }
+    const tpl = store.getTemplate(rec.templateId)
+    try {
+      await printImage({
+        imageFile: rec.compositeFile,
+        orientation: tpl?.orientation ?? 'portrait',
+        copies,
+        printerName: input.printerName || tpl?.printerName || s.printer.name
+      })
+      const updated = store.addPrints(ev.id, copies)
+      store.updateSession({ ...rec, printed: rec.printed + copies })
+      return { ok: true, printCount: updated?.printCount }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  })
+  ipcMain.handle(IPC.printerTest, async (_e, printerName?: string) => {
+    const s = store.getSettings()
+    const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
+    // Ảnh thử: tờ 4x6 trắng có chữ, do giao diện tạo sẵn thì tốt hơn; ở đây in một khung đơn giản.
+    const win = new BrowserWindow({ show: false, width: 1200, height: 1800, webPreferences: { offscreen: true } })
+    try {
+      await win.loadURL(
+        'data:text/html;charset=utf-8,' +
+          encodeURIComponent(
+            '<body style="margin:0;width:1200px;height:1800px;display:flex;align-items:center;justify-content:center;border:20px solid #000;box-sizing:border-box;font:bold 90px sans-serif">RonBooth - in thử</body>'
+          )
+      )
+      const img = await win.webContents.capturePage()
+      fs.writeFileSync(sample, img.toJPEG(92))
+      await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name })
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    } finally {
+      win.destroy()
+    }
+  })
+
+  // Chia sẻ
+  ipcMain.handle(IPC.shareInfo, () => {
+    const s = store.getSettings()
+    return share.info(s.share.wifiName, s.share.wifiPassword)
+  })
+  ipcMain.handle(IPC.shareRestart, async () => {
+    await startShare()
+    const s = store.getSettings()
+    return share.info(s.share.wifiName, s.share.wifiPassword)
+  })
+  ipcMain.handle(IPC.shareUrlFor, (_e, id: string) => share.urlFor(id))
+
+  // App
+  ipcMain.handle(IPC.appVersion, () => app.getVersion())
+  ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
+    store.setSettings({ kiosk: on })
+    mainWindow?.setKiosk(on)
+  })
+  ipcMain.handle(IPC.appQuit, () => app.quit())
+}
+
+app.whenReady().then(async () => {
+  // Cho phép giao diện dùng camera (webcam / HDMI capture).
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
+  camera.setKind(store.getSettings().camera.driver)
+  registerIpc()
+  await startShare()
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  void camera.disconnect()
+  if (process.platform !== 'darwin') app.quit()
+})

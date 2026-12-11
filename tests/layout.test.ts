@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { coverCrop, defaultTemplates, designSize, gridSlots, printSize, slotToRect, validateSlots } from '@shared/layout'
+
+describe('layout', () => {
+  it('kích thước khổ in @300dpi', () => {
+    expect(designSize('4x6', 'portrait')).toEqual({ width: 1200, height: 1800 })
+    expect(designSize('4x6', 'landscape')).toEqual({ width: 1800, height: 1200 })
+    expect(designSize('2x6', 'portrait')).toEqual({ width: 600, height: 1800 })
+    // Dải 2x6 in đôi trên giấy 4x6
+    expect(printSize('2x6', 'portrait')).toEqual({ width: 1200, height: 1800 })
+  })
+
+  it('coverCrop cắt giữa và giữ tỉ lệ ô đích', () => {
+    const c = coverCrop(4000, 3000, 1000, 1000)
+    expect(c).toEqual({ x: 500, y: 0, w: 3000, h: 3000 })
+    const d = coverCrop(3000, 4000, 1600, 900)
+    expect(d.w / d.h).toBeCloseTo(1600 / 900)
+    expect(d.x).toBe(0)
+  })
+
+  it('gridSlots nằm trong khung và không chồng nhau', () => {
+    const s = gridSlots(2, 3)
+    expect(s).toHaveLength(6)
+    expect(validateSlots(s)).toBeNull()
+    expect(s[1].x).toBeGreaterThan(s[0].x + s[0].w)
+    expect(s[2].y).toBeGreaterThan(s[0].y + s[0].h)
+  })
+
+  it('slotToRect đổi sang pixel', () => {
+    expect(slotToRect({ x: 0.1, y: 0.2, w: 0.5, h: 0.25 }, 1200, 1800)).toEqual({ x: 120, y: 360, w: 600, h: 450 })
+  })
+
+  it('validateSlots bắt lỗi', () => {
+    expect(validateSlots([])).toMatch(/ít nhất/)
+    expect(validateSlots([{ x: 0.8, y: 0, w: 0.5, h: 0.5 }])).toMatch(/vượt/)
+    expect(validateSlots([{ x: 0, y: 0, w: 0, h: 0.5 }])).toMatch(/không hợp lệ/)
+  })
+
+  it('khung mặc định đều hợp lệ', () => {
+    for (const t of defaultTemplates()) expect(validateSlots(t.slots)).toBeNull()
+  })
+})

@@ -1,0 +1,7 @@
+node_modules/
+out/
+dist/
+*.log
+.DS_Store
+native/sony-helper/build/
+native/sony-helper/sdk/

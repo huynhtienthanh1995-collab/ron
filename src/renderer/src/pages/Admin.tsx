@@ -1,0 +1,611 @@
+import { useEffect, useState } from 'react'
+import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import QRCode from 'qrcode'
+import type { BoothEvent, CameraStatus, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import TemplateEditor from '../components/TemplateEditor'
+import { listVideoInputs } from '../lib/webcam'
+
+export default function Admin(): React.JSX.Element {
+  const nav = useNavigate()
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    void window.ronbooth.app.version().then(setVersion)
+  }, [])
+  return (
+    <div className="admin">
+      <aside>
+        <div className="brand">RonBooth</div>
+        <NavLink to="/admin" end>
+          Sự kiện
+        </NavLink>
+        <NavLink to="/admin/templates">Khung ảnh</NavLink>
+        <NavLink to="/admin/camera">Máy ảnh</NavLink>
+        <NavLink to="/admin/printer">Máy in</NavLink>
+        <NavLink to="/admin/share">Chia sẻ QR</NavLink>
+        <NavLink to="/admin/gallery">Ảnh đã chụp</NavLink>
+        <NavLink to="/admin/system">Hệ thống</NavLink>
+        <div className="spacer" />
+        <button className="primary" onClick={() => nav('/')}>
+          Vào chế độ chụp
+        </button>
+        <small>Phiên bản {version}</small>
+      </aside>
+      <main>
+        <Routes>
+          <Route index element={<EventsTab />} />
+          <Route path="templates" element={<TemplatesTab />} />
+          <Route path="camera" element={<CameraTab />} />
+          <Route path="printer" element={<PrinterTab />} />
+          <Route path="share" element={<ShareTab />} />
+          <Route path="gallery" element={<GalleryTab />} />
+          <Route path="system" element={<SystemTab />} />
+        </Routes>
+      </main>
+    </div>
+  )
+}
+
+function useSettings(): [Settings | null, (p: Partial<Settings>) => Promise<void>] {
+  const [s, setS] = useState<Settings | null>(null)
+  useEffect(() => {
+    void window.ronbooth.settings.get().then(setS)
+  }, [])
+  const save = async (p: Partial<Settings>): Promise<void> => setS(await window.ronbooth.settings.set(p))
+  return [s, save]
+}
+
+// ---------------- Sự kiện ----------------
+function EventsTab(): React.JSX.Element {
+  const [events, setEvents] = useState<BoothEvent[]>([])
+  const [templates, setTemplates] = useState<Template[]>([])
+  const [currentId, setCurrentId] = useState<string | null>(null)
+  const [edit, setEdit] = useState<BoothEvent | null>(null)
+
+  const load = async (): Promise<void> => {
+    const [e, t, s] = await Promise.all([
+      window.ronbooth.events.list(),
+      window.ronbooth.templates.list(),
+      window.ronbooth.settings.get()
+    ])
+    setEvents(e)
+    setTemplates(t)
+    setCurrentId(s.currentEventId)
+  }
+  useEffect(() => {
+    void load()
+  }, [])
+
+  const blank = (): BoothEvent => ({
+    id: `ev-${crypto.randomUUID().slice(0, 8)}`,
+    name: 'Sự kiện mới',
+    welcomeText: 'Chạm để chụp ảnh',
+    date: new Date().toISOString().slice(0, 10),
+    templateIds: templates.map((t) => t.id),
+    countdownSec: 3,
+    copies: 1,
+    printLimit: 0,
+    printCount: 0,
+    accentColor: '#e8505b',
+    createdAt: Date.now()
+  })
+
+  if (edit) {
+    const set = <K extends keyof BoothEvent>(k: K, v: BoothEvent[K]): void => setEdit({ ...edit, [k]: v })
+    return (
+      <div className="panel">
+        <h2>{events.some((e) => e.id === edit.id) ? 'Sửa sự kiện' : 'Sự kiện mới'}</h2>
+        <label>
+          Tên sự kiện
+          <input value={edit.name} onChange={(e) => set('name', e.target.value)} />
+        </label>
+        <label>
+          Lời chào trên màn hình
+          <input value={edit.welcomeText} onChange={(e) => set('welcomeText', e.target.value)} />
+        </label>
+        <div className="row">
+          <label>
+            Ngày
+            <input type="date" value={edit.date} onChange={(e) => set('date', e.target.value)} />
+          </label>
+          <label>
+            Màu chủ đạo
+            <input type="color" value={edit.accentColor} onChange={(e) => set('accentColor', e.target.value)} />
+          </label>
+        </div>
+        <div className="row">
+          <label>
+            Đếm ngược (giây)
+            <input type="number" min={1} max={10} value={edit.countdownSec} onChange={(e) => set('countdownSec', Number(e.target.value))} />
+          </label>
+          <label>
+            Số bản in mặc định
+            <input type="number" min={1} max={10} value={edit.copies} onChange={(e) => set('copies', Number(e.target.value))} />
+          </label>
+          <label>
+            Giới hạn tờ in (0 = không giới hạn)
+            <input type="number" min={0} value={edit.printLimit} onChange={(e) => set('printLimit', Number(e.target.value))} />
+          </label>
+        </div>
+        <fieldset>
+          <legend>Khung dùng trong sự kiện</legend>
+          {templates.map((t) => (
+            <label key={t.id} className="check">
+              <input
+                type="checkbox"
+                checked={edit.templateIds.includes(t.id)}
+                onChange={(e) =>
+                  set('templateIds', e.target.checked ? [...edit.templateIds, t.id] : edit.templateIds.filter((x) => x !== t.id))
+                }
+              />
+              {t.name}
+            </label>
+          ))}
+        </fieldset>
+        <div className="row">
+          <button
+            className="primary"
+            onClick={async () => {
+              await window.ronbooth.events.save(edit)
+              setEdit(null)
+              await load()
+            }}
+          >
+            Lưu
+          </button>
+          <button className="ghost" onClick={() => setEdit(null)}>
+            Huỷ
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="panel">
+      <div className="row between">
+        <h2>Sự kiện</h2>
+        <button className="primary" onClick={() => setEdit(blank())}>
+          + Tạo sự kiện
+        </button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Tên</th>
+            <th>Ngày</th>
+            <th>Đã in</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {events.map((e) => (
+            <tr key={e.id} className={e.id === currentId ? 'current' : ''}>
+              <td>
+                {e.name} {e.id === currentId && <span className="tag">Đang chạy</span>}
+              </td>
+              <td>{e.date}</td>
+              <td>
+                {e.printCount}
+                {e.printLimit > 0 ? ` / ${e.printLimit}` : ''}
+              </td>
+              <td className="actions-cell">
+                {e.id !== currentId && (
+                  <button
+                    onClick={async () => {
+                      await window.ronbooth.events.setCurrent(e.id)
+                      await load()
+                    }}
+                  >
+                    Chạy sự kiện này
+                  </button>
+                )}
+                <button onClick={() => setEdit(e)}>Sửa</button>
+                <button
+                  onClick={async () => {
+                    await window.ronbooth.events.save({ ...e, id: `ev-${crypto.randomUUID().slice(0, 8)}`, name: `${e.name} (bản sao)`, printCount: 0, createdAt: Date.now() })
+                    await load()
+                  }}
+                >
+                  Nhân bản
+                </button>
+                <button
+                  onClick={async () => {
+                    await window.ronbooth.events.resetPrintCount(e.id)
+                    await load()
+                  }}
+                >
+                  Đặt lại số in
+                </button>
+                <button
+                  className="danger"
+                  onClick={async () => {
+                    if (!window.confirm(`Xoá sự kiện "${e.name}"? Ảnh đã chụp vẫn giữ trong thư mục.`)) return
+                    await window.ronbooth.events.remove(e.id)
+                    await load()
+                  }}
+                >
+                  Xoá
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// ---------------- Khung ----------------
+function TemplatesTab(): React.JSX.Element {
+  const [list, setList] = useState<Template[]>([])
+  const [edit, setEdit] = useState<Template | null>(null)
+  const [ev, setEv] = useState<BoothEvent | null>(null)
+  const load = async (): Promise<void> => setList(await window.ronbooth.templates.list())
+  useEffect(() => {
+    void load()
+    void window.ronbooth.events.current().then(setEv)
+  }, [])
+
+  if (edit)
+    return (
+      <TemplateEditor
+        value={edit}
+        event={ev}
+        onCancel={() => setEdit(null)}
+        onSave={async (t) => {
+          await window.ronbooth.templates.save(t)
+          setEdit(null)
+          await load()
+        }}
+      />
+    )
+
+  return (
+    <div className="panel">
+      <div className="row between">
+        <h2>Khung ảnh</h2>
+        <button
+          className="primary"
+          onClick={() =>
+            setEdit({
+              id: `tpl-${crypto.randomUUID().slice(0, 8)}`,
+              name: 'Khung mới',
+              paper: '4x6',
+              orientation: 'portrait',
+              background: '#ffffff',
+              slots: [{ x: 0.05, y: 0.05, w: 0.9, h: 0.75 }],
+              showCaption: true
+            })
+          }
+        >
+          + Tạo khung
+        </button>
+      </div>
+      <div className="tpl-admin-grid">
+        {list.map((t) => (
+          <div key={t.id} className="tpl-admin-card">
+            <div className="name">{t.name}</div>
+            <div className="meta">
+              {t.paper === '2x6' ? 'Dải 2x6 (cắt đôi)' : t.orientation === 'portrait' ? '4x6 dọc' : '6x4 ngang'} · {t.slots.length} ảnh
+            </div>
+            <div className="row">
+              <button onClick={() => setEdit(t)}>Sửa</button>
+              <button onClick={() => setEdit({ ...t, id: `tpl-${crypto.randomUUID().slice(0, 8)}`, name: `${t.name} (bản sao)` })}>Nhân bản</button>
+              <button
+                className="danger"
+                onClick={async () => {
+                  if (!window.confirm(`Xoá khung "${t.name}"?`)) return
+                  await window.ronbooth.templates.remove(t.id)
+                  await load()
+                }}
+              >
+                Xoá
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ---------------- Máy ảnh ----------------
+function CameraTab(): React.JSX.Element {
+  const [s, save] = useSettings()
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
+  const [status, setStatus] = useState<CameraStatus | null>(null)
+  const [testShot, setTestShot] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void listVideoInputs().then(setDevices)
+    void window.ronbooth.camera.status().then(setStatus)
+  }, [])
+  if (!s) return <div />
+  return (
+    <div className="panel">
+      <h2>Máy ảnh</h2>
+      <label>
+        Nguồn ảnh
+        <select
+          value={s.camera.driver}
+          onChange={async (e) => {
+            await save({ camera: { ...s.camera, driver: e.target.value as Settings['camera']['driver'] } })
+            setStatus(await window.ronbooth.camera.status())
+          }}
+        >
+          <option value="webcam">Webcam / thẻ HDMI capture (Sony, Canon qua HDMI)</option>
+          <option value="canon">Canon qua USB (EDSDK)</option>
+          <option value="sony">Sony qua USB (Camera Remote SDK)</option>
+        </select>
+      </label>
+      {s.camera.driver === 'webcam' && (
+        <label>
+          Thiết bị
+          <select value={s.camera.webcamDeviceId ?? ''} onChange={(e) => void save({ camera: { ...s.camera, webcamDeviceId: e.target.value || undefined } })}>
+            <option value="">Mặc định</option>
+            {devices.map((d) => (
+              <option key={d.deviceId} value={d.deviceId}>
+                {d.label || d.deviceId.slice(0, 8)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={s.camera.mirrorLiveView} onChange={(e) => void save({ camera: { ...s.camera, mirrorLiveView: e.target.checked } })} />
+        Lật hình xem trước như gương (ảnh chụp vẫn giữ chiều thật)
+      </label>
+      {s.camera.driver !== 'webcam' && (
+        <div className="row">
+          <button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              setStatus(await window.ronbooth.camera.connect())
+              setBusy(false)
+            }}
+          >
+            Kết nối
+          </button>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                setTestShot(await window.ronbooth.camera.capture())
+              } catch (e) {
+                window.alert((e as Error).message)
+              }
+              setBusy(false)
+            }}
+          >
+            Chụp thử
+          </button>
+        </div>
+      )}
+      {status && (
+        <p className={status.connected ? 'ok' : 'err'}>
+          {status.connected ? `Đã kết nối ${status.model ?? ''}` : `Chưa kết nối${status.message ? `: ${status.message}` : ''}`}
+        </p>
+      )}
+      {testShot && <img className="test-shot" src={testShot} alt="" />}
+    </div>
+  )
+}
+
+// ---------------- Máy in ----------------
+function PrinterTab(): React.JSX.Element {
+  const [s, save] = useSettings()
+  const [printers, setPrinters] = useState<{ name: string; isDefault: boolean }[]>([])
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    void window.ronbooth.printer.list().then(setPrinters)
+  }, [])
+  if (!s) return <div />
+  return (
+    <div className="panel">
+      <h2>Máy in</h2>
+      <label className="check">
+        <input type="checkbox" checked={s.printer.enabled} onChange={(e) => void save({ printer: { ...s.printer, enabled: e.target.checked } })} />
+        Bật in ảnh
+      </label>
+      <label>
+        Máy in mặc định
+        <select value={s.printer.name ?? ''} onChange={(e) => void save({ printer: { ...s.printer, name: e.target.value || undefined } })}>
+          <option value="">Máy in mặc định của Windows</option>
+          {printers.map((p) => (
+            <option key={p.name} value={p.name}>
+              {p.name}
+              {p.isDefault ? ' (mặc định)' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="hint">
+        Khung dải 2x6: in 2 dải trên giấy 4x6 rồi cắt đôi. Với máy DNP, hãy thêm một bản sao máy in trong Windows, đặt khổ giấy
+        "PC_6x4" và bật "2inch cut" trong Printing Preferences, rồi chọn máy in đó ở mục "Máy in riêng" của khung dải.
+      </p>
+      <button
+        onClick={async () => {
+          setMsg('Đang gửi lệnh in thử…')
+          const r = await window.ronbooth.printer.test(s.printer.name)
+          setMsg(r.ok ? 'Đã gửi lệnh in thử' : `Lỗi: ${r.error}`)
+        }}
+      >
+        In thử
+      </button>
+      {msg && <p>{msg}</p>}
+    </div>
+  )
+}
+
+// ---------------- Chia sẻ ----------------
+function ShareTab(): React.JSX.Element {
+  const [s, save] = useSettings()
+  const [info, setInfo] = useState<ShareInfo | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
+  const [draft, setDraft] = useState<Settings['share'] | null>(null)
+  useEffect(() => {
+    void window.ronbooth.share.info().then(setInfo)
+  }, [])
+  useEffect(() => {
+    if (s && !draft) setDraft(s.share)
+  }, [s, draft])
+  useEffect(() => {
+    if (!info?.wifiName) return setQr(null)
+    // Mã QR Wi‑Fi chuẩn: điện thoại quét là tự kết nối.
+    const esc = (v: string): string => v.replace(/([\\;,:"])/g, '\\$1')
+    const payload = `WIFI:T:${info.wifiPassword ? 'WPA' : 'nopass'};S:${esc(info.wifiName)};P:${esc(info.wifiPassword ?? '')};;`
+    void QRCode.toDataURL(payload, { margin: 1, width: 300 }).then(setQr)
+  }, [info])
+  if (!s || !draft) return <div />
+  return (
+    <div className="panel">
+      <h2>Chia sẻ ảnh qua QR</h2>
+      <p className="hint">
+        Máy tính chạy RonBooth mở một trang web nhỏ trong mạng Wi‑Fi tại sự kiện. Khách kết nối Wi‑Fi đó rồi quét QR là tải được ảnh, không cần
+        internet. Nên dùng một router Wi‑Fi riêng mang theo.
+      </p>
+      <label className="check">
+        <input type="checkbox" checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />
+        Bật chia sẻ QR
+      </label>
+      <div className="row">
+        <label>
+          Tên Wi‑Fi hiển thị cho khách
+          <input value={draft.wifiName} onChange={(e) => setDraft({ ...draft, wifiName: e.target.value })} />
+        </label>
+        <label>
+          Mật khẩu Wi‑Fi
+          <input value={draft.wifiPassword} onChange={(e) => setDraft({ ...draft, wifiPassword: e.target.value })} />
+        </label>
+        <label>
+          Cổng
+          <input type="number" value={draft.port} onChange={(e) => setDraft({ ...draft, port: Number(e.target.value) })} />
+        </label>
+      </div>
+      <button
+        className="primary"
+        onClick={async () => {
+          await save({ share: draft })
+          setInfo(await window.ronbooth.share.restart())
+        }}
+      >
+        Lưu và khởi động lại
+      </button>
+      <p className={info?.url ? 'ok' : 'err'}>{info?.url ? `Đang chạy tại ${info.url}` : 'Chưa chạy (kiểm tra đã kết nối mạng LAN/Wi‑Fi chưa)'}</p>
+      {qr && (
+        <div>
+          <p>QR kết nối Wi‑Fi (có thể in ra để cạnh booth):</p>
+          <img className="qr" src={qr} alt="QR Wi‑Fi" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------- Ảnh đã chụp ----------------
+function GalleryTab(): React.JSX.Element {
+  const [events, setEvents] = useState<BoothEvent[]>([])
+  const [eventId, setEventId] = useState<string>('')
+  const [sessions, setSessions] = useState<SessionRecord[]>([])
+  useEffect(() => {
+    void (async () => {
+      const [e, s] = await Promise.all([window.ronbooth.events.list(), window.ronbooth.settings.get()])
+      setEvents(e)
+      setEventId(s.currentEventId ?? e[0]?.id ?? '')
+    })()
+  }, [])
+  useEffect(() => {
+    if (eventId) void window.ronbooth.session.list(eventId).then(setSessions)
+  }, [eventId])
+  return (
+    <div className="panel">
+      <div className="row between">
+        <h2>Ảnh đã chụp</h2>
+        <button onClick={() => void window.ronbooth.session.openFolder(eventId)}>Mở thư mục ảnh</button>
+      </div>
+      <select value={eventId} onChange={(e) => setEventId(e.target.value)}>
+        {events.map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.name}
+          </option>
+        ))}
+      </select>
+      <p>
+        {sessions.length} lượt chụp, {sessions.reduce((n, s) => n + s.printed, 0)} tờ đã in
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Thời gian</th>
+            <th>Số ảnh</th>
+            <th>Đã in</th>
+            <th>Mã</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sessions.map((s) => (
+            <tr key={s.id}>
+              <td>{new Date(s.createdAt).toLocaleString('vi-VN')}</td>
+              <td>{s.photoFiles.length}</td>
+              <td>{s.printed}</td>
+              <td>
+                <code>{s.id}</code>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// ---------------- Hệ thống ----------------
+function SystemTab(): React.JSX.Element {
+  const [s, save] = useSettings()
+  const [pin, setPin] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  if (!s) return <div />
+  return (
+    <div className="panel">
+      <h2>Hệ thống</h2>
+      <label>
+        Tự quay về màn chào sau (giây không thao tác)
+        <input type="number" min={15} value={s.idleResetSec} onChange={(e) => void save({ idleResetSec: Number(e.target.value) })} />
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={s.kiosk}
+          onChange={async (e) => {
+            await window.ronbooth.app.setKiosk(e.target.checked)
+            await save({})
+          }}
+        />
+        Chế độ kiosk (toàn màn hình, khoá thoát)
+      </label>
+      <div className="row">
+        <label>
+          Mã PIN quản trị mới
+          <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+        </label>
+        <button
+          disabled={pin.length < 4}
+          onClick={async () => {
+            await save({ adminPin: pin })
+            setPin('')
+            setMsg('Đã đổi mã PIN')
+          }}
+        >
+          Đổi PIN
+        </button>
+      </div>
+      {msg && <p className="ok">{msg}</p>}
+      <p className="hint">Mã PIN mặc định là 1234. Mở trang quản trị bằng cách chạm 5 lần vào góc trên bên trái màn chào.</p>
+      <button className="danger" onClick={() => void window.ronbooth.app.quit()}>
+        Thoát RonBooth
+      </button>
+    </div>
+  )
+}

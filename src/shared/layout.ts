@@ -1,0 +1,121 @@
+import type { Orientation, PaperKind, Slot, Template } from './types'
+
+export const DPI = 300
+
+/** Kích thước (px) của một "trang thiết kế" của khung: 4x6 hoặc một dải 2x6. */
+export function designSize(paper: PaperKind, orientation: Orientation): { width: number; height: number } {
+  if (paper === '2x6') return { width: 2 * DPI, height: 6 * DPI }
+  return orientation === 'portrait' ? { width: 4 * DPI, height: 6 * DPI } : { width: 6 * DPI, height: 4 * DPI }
+}
+
+/** Kích thước (px) của tờ in thật. Dải 2x6 được nhân đôi lên giấy 4x6 dọc. */
+export function printSize(paper: PaperKind, orientation: Orientation): { width: number; height: number } {
+  if (paper === '2x6') return { width: 4 * DPI, height: 6 * DPI }
+  return designSize(paper, orientation)
+}
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** Đổi ô tỉ lệ sang toạ độ pixel trong trang thiết kế. */
+export function slotToRect(slot: Slot, width: number, height: number): Rect {
+  return {
+    x: Math.round(slot.x * width),
+    y: Math.round(slot.y * height),
+    w: Math.round(slot.w * width),
+    h: Math.round(slot.h * height)
+  }
+}
+
+/**
+ * Cắt ảnh nguồn kiểu "cover": lấp đầy ô đích, giữ tỉ lệ, cắt phần thừa ở giữa.
+ * Trả về vùng cần lấy trên ảnh nguồn.
+ */
+export function coverCrop(srcW: number, srcH: number, dstW: number, dstH: number): Rect {
+  const srcRatio = srcW / srcH
+  const dstRatio = dstW / dstH
+  if (srcRatio > dstRatio) {
+    const w = srcH * dstRatio
+    return { x: (srcW - w) / 2, y: 0, w, h: srcH }
+  }
+  const h = srcW / dstRatio
+  return { x: 0, y: (srcH - h) / 2, w: srcW, h }
+}
+
+/** Chia lưới cols x rows với lề ngoài, khe giữa và chừa chân khung (tỉ lệ 0..1). */
+export function gridSlots(
+  cols: number,
+  rows: number,
+  opts: { margin?: number; gap?: number; footer?: number; aspect?: number } = {}
+): Slot[] {
+  const margin = opts.margin ?? 0.04
+  const gap = opts.gap ?? 0.02
+  const footer = opts.footer ?? 0.12
+  const areaW = 1 - margin * 2
+  const areaH = 1 - margin * 2 - footer
+  const w = (areaW - gap * (cols - 1)) / cols
+  const h = (areaH - gap * (rows - 1)) / rows
+  const slots: Slot[] = []
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      slots.push({ x: margin + c * (w + gap), y: margin + r * (h + gap), w, h })
+    }
+  }
+  return slots
+}
+
+/** Các khung mặc định có sẵn khi cài app lần đầu (không dùng ảnh bên ngoài). */
+export function defaultTemplates(): Template[] {
+  return [
+    {
+      id: 'tpl-strip-3',
+      name: 'Dải 2x6 - 3 ảnh (cắt đôi)',
+      paper: '2x6',
+      orientation: 'portrait',
+      background: '#ffffff',
+      slots: gridSlots(1, 3, { margin: 0.06, gap: 0.015, footer: 0.12 }),
+      showCaption: true
+    },
+    {
+      id: 'tpl-strip-4',
+      name: 'Dải 2x6 - 4 ảnh (cắt đôi)',
+      paper: '2x6',
+      orientation: 'portrait',
+      background: '#111111',
+      slots: gridSlots(1, 4, { margin: 0.06, gap: 0.012, footer: 0.1 }),
+      showCaption: true
+    },
+    {
+      id: 'tpl-4x6-grid4',
+      name: '4x6 dọc - lưới 4 ảnh',
+      paper: '4x6',
+      orientation: 'portrait',
+      background: '#ffffff',
+      slots: gridSlots(2, 2, { margin: 0.05, gap: 0.025, footer: 0.14 }),
+      showCaption: true
+    },
+    {
+      id: 'tpl-6x4-single',
+      name: '6x4 ngang - 1 ảnh lớn',
+      paper: '4x6',
+      orientation: 'landscape',
+      background: '#ffffff',
+      slots: gridSlots(1, 1, { margin: 0.04, gap: 0, footer: 0.12 }),
+      showCaption: true
+    }
+  ]
+}
+
+/** Kiểm tra ô hợp lệ: nằm trong khung và có kích thước dương. */
+export function validateSlots(slots: Slot[]): string | null {
+  if (slots.length === 0) return 'Khung cần ít nhất 1 ô ảnh'
+  for (const [i, s] of slots.entries()) {
+    if (s.w <= 0 || s.h <= 0) return `Ô ${i + 1} có kích thước không hợp lệ`
+    if (s.x < 0 || s.y < 0 || s.x + s.w > 1.0001 || s.y + s.h > 1.0001) return `Ô ${i + 1} vượt ra ngoài khung`
+  }
+  return null
+}

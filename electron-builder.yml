@@ -1,0 +1,17 @@
+appId: vn.ronbooth.app
+productName: RonBooth
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: resources/camera-helper
+    to: camera-helper
+    filter: ["**/*"]
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

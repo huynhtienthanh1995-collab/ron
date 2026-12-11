@@ -1,0 +1,109 @@
+// Kiểu dữ liệu dùng chung giữa main process và giao diện.
+
+/** Ô ảnh trong khung, toạ độ tính theo tỉ lệ 0..1 của một dải/khổ in. */
+export interface Slot {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * Khổ in:
+ * - '4x6': một ảnh 4x6 inch (1200x1800 px @300dpi khi dọc).
+ * - '2x6': dải 2x6 inch, in hai dải cạnh nhau trên giấy 4x6 rồi máy DNP cắt đôi.
+ */
+export type PaperKind = '4x6' | '2x6'
+export type Orientation = 'portrait' | 'landscape'
+
+export interface Template {
+  id: string
+  name: string
+  paper: PaperKind
+  orientation: Orientation
+  /** Màu nền dưới ảnh. */
+  background: string
+  /** Ảnh PNG trong suốt phủ lên trên (đường dẫn tuyệt đối trên máy), có thể để trống. */
+  overlayPath?: string
+  slots: Slot[]
+  /** Vẽ tên sự kiện và ngày ở dải chân khung khi không có overlay. */
+  showCaption: boolean
+  /** Tên máy in riêng cho khung này (vd. bản sao máy DNP đã bật cắt 2 inch). Trống = máy in mặc định. */
+  printerName?: string
+}
+
+export interface BoothEvent {
+  id: string
+  name: string
+  /** Dòng phụ hiện trên màn chào, vd. "Lễ cưới Minh & Lan". */
+  welcomeText: string
+  date: string
+  templateIds: string[]
+  countdownSec: number
+  /** Số bản in mặc định mỗi lượt chụp. */
+  copies: number
+  /** Giới hạn tổng số tờ in của sự kiện, 0 = không giới hạn. */
+  printLimit: number
+  printCount: number
+  accentColor: string
+  createdAt: number
+}
+
+export type CameraDriverKind = 'webcam' | 'canon' | 'sony'
+
+export interface Settings {
+  adminPin: string
+  currentEventId: string | null
+  camera: {
+    driver: CameraDriverKind
+    /** deviceId của webcam / thẻ HDMI capture khi dùng driver webcam. */
+    webcamDeviceId?: string
+    mirrorLiveView: boolean
+  }
+  printer: {
+    name?: string
+    enabled: boolean
+  }
+  share: {
+    enabled: boolean
+    port: number
+    wifiName: string
+    wifiPassword: string
+  }
+  /** Giây không thao tác thì quay về màn chào. */
+  idleResetSec: number
+  kiosk: boolean
+}
+
+export interface SessionRecord {
+  id: string
+  eventId: string
+  templateId: string
+  createdAt: number
+  compositeFile: string
+  photoFiles: string[]
+  printed: number
+}
+
+export interface CameraStatus {
+  driver: CameraDriverKind
+  connected: boolean
+  model?: string
+  message?: string
+}
+
+export interface ShareInfo {
+  running: boolean
+  url?: string
+  ip?: string
+  port?: number
+  wifiName?: string
+  wifiPassword?: string
+}
+
+export interface PrintResult {
+  ok: boolean
+  error?: string
+  printCount?: number
+  limitReached?: boolean
+}

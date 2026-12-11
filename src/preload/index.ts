@@ -1,0 +1,62 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC, type RonBoothApi } from '@shared/ipc'
+
+const inv = ipcRenderer.invoke.bind(ipcRenderer)
+
+const api: RonBoothApi = {
+  settings: {
+    get: () => inv(IPC.settingsGet),
+    set: (p) => inv(IPC.settingsSet, p),
+    checkPin: (pin) => inv(IPC.settingsCheckPin, pin)
+  },
+  events: {
+    list: () => inv(IPC.eventsList),
+    save: (ev) => inv(IPC.eventsSave, ev),
+    remove: (id) => inv(IPC.eventsRemove, id),
+    current: () => inv(IPC.eventsCurrent),
+    setCurrent: (id) => inv(IPC.eventsSetCurrent, id),
+    resetPrintCount: (id) => inv(IPC.eventsResetPrint, id)
+  },
+  templates: {
+    list: () => inv(IPC.templatesList),
+    save: (t) => inv(IPC.templatesSave, t),
+    remove: (id) => inv(IPC.templatesRemove, id),
+    pickOverlay: () => inv(IPC.templatesPickOverlay),
+    readOverlay: (p) => inv(IPC.templatesReadOverlay, p)
+  },
+  camera: {
+    status: () => inv(IPC.cameraStatus),
+    connect: () => inv(IPC.cameraConnect),
+    disconnect: () => inv(IPC.cameraDisconnect),
+    startLiveView: () => inv(IPC.cameraStartLive),
+    stopLiveView: () => inv(IPC.cameraStopLive),
+    capture: () => inv(IPC.cameraCapture),
+    onLiveViewFrame: (cb) => {
+      const h = (_e: unknown, dataUrl: string): void => cb(dataUrl)
+      ipcRenderer.on(IPC.cameraFrame, h)
+      return () => ipcRenderer.off(IPC.cameraFrame, h)
+    }
+  },
+  session: {
+    save: (i) => inv(IPC.sessionSave, i),
+    list: (id) => inv(IPC.sessionList, id),
+    openFolder: (id) => inv(IPC.sessionOpenFolder, id)
+  },
+  printer: {
+    list: () => inv(IPC.printerList),
+    print: (i) => inv(IPC.printerPrint, i),
+    test: (n) => inv(IPC.printerTest, n)
+  },
+  share: {
+    info: () => inv(IPC.shareInfo),
+    restart: () => inv(IPC.shareRestart),
+    urlFor: (id) => inv(IPC.shareUrlFor, id)
+  },
+  app: {
+    version: () => inv(IPC.appVersion),
+    setKiosk: (on) => inv(IPC.appSetKiosk, on),
+    quit: () => inv(IPC.appQuit)
+  }
+}
+
+contextBridge.exposeInMainWorld('ronbooth', api)

@@ -1,0 +1,100 @@
+import type {
+  BoothEvent,
+  CameraStatus,
+  PrintResult,
+  SessionRecord,
+  Settings,
+  ShareInfo,
+  Template
+} from './types'
+
+/** API mà preload đưa ra cho giao diện qua window.ronbooth. */
+export interface RonBoothApi {
+  settings: {
+    get(): Promise<Settings>
+    set(patch: Partial<Settings>): Promise<Settings>
+    checkPin(pin: string): Promise<boolean>
+  }
+  events: {
+    list(): Promise<BoothEvent[]>
+    save(ev: BoothEvent): Promise<BoothEvent>
+    remove(id: string): Promise<void>
+    current(): Promise<BoothEvent | null>
+    setCurrent(id: string): Promise<void>
+    resetPrintCount(id: string): Promise<void>
+  }
+  templates: {
+    list(): Promise<Template[]>
+    save(t: Template): Promise<Template>
+    remove(id: string): Promise<void>
+    pickOverlay(): Promise<string | null>
+    /** Đọc ảnh overlay thành data URL để vẽ lên canvas. */
+    readOverlay(path: string): Promise<string | null>
+  }
+  camera: {
+    status(): Promise<CameraStatus>
+    connect(): Promise<CameraStatus>
+    disconnect(): Promise<void>
+    startLiveView(): Promise<void>
+    stopLiveView(): Promise<void>
+    /** Chụp bằng máy ảnh rời; trả về data URL JPEG. */
+    capture(): Promise<string>
+    onLiveViewFrame(cb: (dataUrl: string) => void): () => void
+  }
+  session: {
+    save(input: { eventId: string; templateId: string; composite: string; photos: string[] }): Promise<SessionRecord>
+    list(eventId: string): Promise<SessionRecord[]>
+    openFolder(eventId: string): Promise<void>
+  }
+  printer: {
+    list(): Promise<{ name: string; isDefault: boolean }[]>
+    print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
+    test(printerName?: string): Promise<PrintResult>
+  }
+  share: {
+    info(): Promise<ShareInfo>
+    restart(): Promise<ShareInfo>
+    urlFor(sessionId: string): Promise<string | null>
+  }
+  app: {
+    version(): Promise<string>
+    setKiosk(on: boolean): Promise<void>
+    quit(): Promise<void>
+  }
+}
+
+export const IPC = {
+  settingsGet: 'settings:get',
+  settingsSet: 'settings:set',
+  settingsCheckPin: 'settings:check-pin',
+  eventsList: 'events:list',
+  eventsSave: 'events:save',
+  eventsRemove: 'events:remove',
+  eventsCurrent: 'events:current',
+  eventsSetCurrent: 'events:set-current',
+  eventsResetPrint: 'events:reset-print',
+  templatesList: 'templates:list',
+  templatesSave: 'templates:save',
+  templatesRemove: 'templates:remove',
+  templatesPickOverlay: 'templates:pick-overlay',
+  templatesReadOverlay: 'templates:read-overlay',
+  cameraStatus: 'camera:status',
+  cameraConnect: 'camera:connect',
+  cameraDisconnect: 'camera:disconnect',
+  cameraStartLive: 'camera:start-live',
+  cameraStopLive: 'camera:stop-live',
+  cameraCapture: 'camera:capture',
+  cameraFrame: 'camera:frame',
+  sessionSave: 'session:save',
+  sessionList: 'session:list',
+  sessionOpenFolder: 'session:open-folder',
+  printerList: 'printer:list',
+  printerPrint: 'printer:print',
+  printerTest: 'printer:test',
+  shareInfo: 'share:info',
+  shareRestart: 'share:restart',
+  shareUrlFor: 'share:url-for',
+  appVersion: 'app:version',
+  appSetKiosk: 'app:set-kiosk',
+  appQuit: 'app:quit'
+} as const

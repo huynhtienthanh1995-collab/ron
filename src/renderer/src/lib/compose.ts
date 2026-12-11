@@ -1,0 +1,110 @@
+import { coverCrop, designSize, printSize, slotToRect } from '@shared/layout'
+import type { BoothEvent, Template } from '@shared/types'
+
+export function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Không đọc được ảnh'))
+    img.src = src
+  })
+}
+
+/** Vẽ một "trang thiết kế" (4x6 hoặc một dải 2x6) gồm ảnh, overlay và chú thích. */
+async function drawDesign(
+  ctx: CanvasRenderingContext2D,
+  tpl: Template,
+  photos: (HTMLImageElement | null)[],
+  overlay: HTMLImageElement | null,
+  ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
+  ox: number
+): Promise<void> {
+  const { width, height } = designSize(tpl.paper, tpl.orientation)
+  ctx.save()
+  ctx.translate(ox, 0)
+  ctx.fillStyle = tpl.background
+  ctx.fillRect(0, 0, width, height)
+
+  tpl.slots.forEach((slot, i) => {
+    const r = slotToRect(slot, width, height)
+    const img = photos[i]
+    if (!img) {
+      ctx.fillStyle = 'rgba(128,128,128,0.35)'
+      ctx.fillRect(r.x, r.y, r.w, r.h)
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'
+      ctx.font = `bold ${Math.round(r.h * 0.25)}px system-ui, sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(String(i + 1), r.x + r.w / 2, r.y + r.h / 2)
+      return
+    }
+    const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
+    ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
+  })
+
+  if (overlay) {
+    ctx.drawImage(overlay, 0, 0, width, height)
+  } else if (tpl.showCaption && ev) {
+    const last = tpl.slots.reduce((m, s) => Math.max(m, s.y + s.h), 0)
+    const footerTop = last * height
+    const footerH = height - footerTop
+    const dark = isDark(tpl.background)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = ev.accentColor || (dark ? '#fff' : '#111')
+    const titleSize = Math.min(footerH * 0.38, width / Math.max(8, ev.name.length * 0.62))
+    ctx.font = `600 ${Math.round(titleSize)}px "Segoe UI", system-ui, sans-serif`
+    ctx.fillText(ev.name, width / 2, footerTop + footerH * 0.42)
+    ctx.fillStyle = dark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.55)'
+    ctx.font = `${Math.round(titleSize * 0.5)}px "Segoe UI", system-ui, sans-serif`
+    ctx.fillText(formatDate(ev.date), width / 2, footerTop + footerH * 0.74)
+  }
+  ctx.restore()
+}
+
+/**
+ * Ghép ảnh thành tờ in hoàn chỉnh (JPEG data URL).
+ * Dải 2x6 được vẽ 2 lần cạnh nhau trên khổ 4x6 để máy in cắt đôi.
+ */
+export async function composePrint(
+  tpl: Template,
+  photoUrls: (string | null)[],
+  ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
+  opts: { scale?: number; quality?: number } = {}
+): Promise<string> {
+  const scale = opts.scale ?? 1
+  const { width, height } = printSize(tpl.paper, tpl.orientation)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(height * scale)
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(scale, scale)
+  ctx.imageSmoothingQuality = 'high'
+
+  const photos = await Promise.all(photoUrls.map((u) => (u ? loadImage(u) : Promise.resolve(null))))
+  let overlay: HTMLImageElement | null = null
+  if (tpl.overlayPath) {
+    const data = await window.ronbooth.templates.readOverlay(tpl.overlayPath)
+    if (data) overlay = await loadImage(data)
+  }
+
+  const copies = tpl.paper === '2x6' ? 2 : 1
+  const stripW = designSize(tpl.paper, tpl.orientation).width
+  for (let k = 0; k < copies; k++) await drawDesign(ctx, tpl, photos, overlay, ev, k * stripW)
+  return canvas.toDataURL('image/jpeg', opts.quality ?? 0.93)
+}
+
+function isDark(hex: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return false
+  const n = parseInt(m[1], 16)
+  const r = (n >> 16) & 255
+  const g = (n >> 8) & 255
+  const b = n & 255
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128
+}
+
+function formatDate(iso: string): string {
+  const [y, m, d] = iso.split('-')
+  return y && m && d ? `${d}.${m}.${y}` : iso
+}
