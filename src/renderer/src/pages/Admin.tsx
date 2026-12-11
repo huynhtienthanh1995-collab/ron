@@ -422,8 +422,9 @@ function PrinterTab(): React.JSX.Element {
         </select>
       </label>
       <p className="hint">
-        Khung dải 2x6: in 2 dải trên giấy 4x6 rồi cắt đôi. Với máy DNP, hãy thêm một bản sao máy in trong Windows, đặt khổ giấy
-        "PC_6x4" và bật "2inch cut" trong Printing Preferences, rồi chọn máy in đó ở mục "Máy in riêng" của khung dải.
+        Khung dải 2x6: in 2 dải trên giấy 4x6 rồi cắt đôi. Trên Windows: thêm một bản sao máy in DNP, bật "2inch cut" trong Printing
+        Preferences, rồi chọn máy in đó ở mục "Máy in riêng" của khung dải. Trên Mac: sửa khung dải, chọn khổ giấy có "div2" ở mục
+        "Khổ giấy của driver". Chi tiết trong docs/may-in.md.
       </p>
       <button
         onClick={async () => {

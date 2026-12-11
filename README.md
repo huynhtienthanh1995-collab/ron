@@ -1,6 +1,6 @@
 # RonBooth
 
-Phần mềm photobooth chạy trên Windows, dành cho dịch vụ cho thuê tại sự kiện (tiệc cưới, sự kiện nhãn hàng...).
+Phần mềm photobooth chạy trên Windows và macOS, dành cho dịch vụ cho thuê tại sự kiện (tiệc cưới, sự kiện nhãn hàng...).
 
 ## Giai đoạn 1 có gì
 
@@ -22,9 +22,10 @@ npm run dev        # chạy app ở chế độ phát triển
 npm test           # chạy kiểm thử
 npm run typecheck  # kiểm tra kiểu TypeScript
 npm run dist:win   # đóng gói bộ cài Windows (chạy trên máy Windows)
+npm run dist:mac   # đóng gói bản .dmg cho Mac (chạy trên máy Mac)
 ```
 
-Ảnh và dữ liệu được lưu trong `%APPDATA%\RonBooth\data` (mỗi sự kiện một thư mục trong `photos`).
+Ảnh và dữ liệu được lưu trong `%APPDATA%\RonBooth\data` (Windows) hoặc `~/Library/Application Support/RonBooth/data` (Mac), mỗi sự kiện một thư mục trong `photos`.
 
 ## Cấu trúc mã
 

@@ -1,9 +1,11 @@
-# Build các chương trình điều khiển máy ảnh cho RonBooth (Windows, MSVC x64).
+# Build các chương trình điều khiển máy ảnh cho RonBooth (Windows x64 hoặc macOS).
 #
-#   cmake -S native -B native/build -A x64 ^
-#         -DCANON_EDSDK_DIR=C:/sdk/EDSDK_v13 ^
-#         -DSONY_CRSDK_DIR=C:/sdk/CrSDK_v2
+# Windows (Visual Studio 2022):
+#   cmake -S native -B native/build -A x64 -DCANON_EDSDK_DIR=C:/sdk/EDSDK -DSONY_CRSDK_DIR=C:/sdk/CrSDK
 #   cmake --build native/build --config Release
+# macOS (Xcode Command Line Tools):
+#   cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release -DCANON_EDSDK_DIR=$HOME/sdk/EDSDK -DSONY_CRSDK_DIR=$HOME/sdk/CrSDK
+#   cmake --build native/build
 #
 # Kết quả được chép vào resources/camera-helper/<hãng>/ để electron-builder đóng gói.
 cmake_minimum_required(VERSION 3.20)
@@ -15,9 +17,14 @@ if(MSVC)
   add_compile_options(/utf-8 /W3 /EHsc)
   add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
+if(APPLE)
+  # Thư viện của SDK nằm cạnh file chạy.
+  set(CMAKE_BUILD_RPATH "@executable_path")
+  set(CMAKE_INSTALL_RPATH "@executable_path")
+endif()
 
-set(CANON_EDSDK_DIR "" CACHE PATH "Thư mục EDSDK của Canon (chứa EDSDK/Header và EDSDK_64)")
-set(SONY_CRSDK_DIR "" CACHE PATH "Thư mục Camera Remote SDK của Sony (chứa app/CRSDK và external/crsdk)")
+set(CANON_EDSDK_DIR "" CACHE PATH "Thư mục EDSDK của Canon")
+set(SONY_CRSDK_DIR "" CACHE PATH "Thư mục Camera Remote SDK của Sony")
 set(HELPER_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../resources/camera-helper")
 
 if(CANON_EDSDK_DIR)

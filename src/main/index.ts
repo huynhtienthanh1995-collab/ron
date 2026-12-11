@@ -5,7 +5,7 @@ import { IPC } from '@shared/ipc'
 import type { BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
 import { CameraManager } from './camera/manager'
-import { listPrinters, printImage } from './print'
+import { listCupsPageSizes, listPrinters, printImage } from './print'
 import { ShareServer } from './share'
 import { Store } from './store'
 
@@ -145,7 +145,8 @@ function registerIpc(): void {
         imageFile: rec.compositeFile,
         orientation: tpl?.orientation ?? 'portrait',
         copies,
-        printerName: input.printerName || tpl?.printerName || s.printer.name
+        printerName: input.printerName || tpl?.printerName || s.printer.name,
+        cupsPageSize: tpl?.cupsPageSize
       })
       const updated = store.addPrints(ev.id, copies)
       store.updateSession({ ...rec, printed: rec.printed + copies })
@@ -177,6 +178,8 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.handle(IPC.printerPageSizes, (_e, name?: string) => listCupsPageSizes(name || store.getSettings().printer.name))
+
   // Chia sẻ
   ipcMain.handle(IPC.shareInfo, () => {
     const s = store.getSettings()
@@ -191,6 +194,7 @@ function registerIpc(): void {
 
   // App
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
+  ipcMain.handle(IPC.appPlatform, () => process.platform)
   ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
     store.setSettings({ kiosk: on })
     mainWindow?.setKiosk(on)

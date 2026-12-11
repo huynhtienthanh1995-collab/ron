@@ -5,8 +5,12 @@
 //
 // Yêu cầu trên máy ảnh: bật "PC Remote" (Menu > Network/Setup > PC Remote Function),
 // kết nối USB chế độ "PC Remote", và đặt "Still Img. Save Dest." là "PC Only".
+//
+// Chạy được trên Windows và macOS. Khác biệt chính: CrChar là wchar_t trên Windows, char trên macOS.
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -14,6 +18,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -30,12 +35,26 @@ namespace {
 
 Responder out;
 
-std::string narrow(const wchar_t* w) {
-  if (!w) return {};
-  int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+// Chuỗi của SDK (CrChar) -> UTF-8.
+std::string fromCr(const CrChar* c) {
+  if (!c) return {};
+#ifdef _WIN32
+  int n = WideCharToMultiByte(CP_UTF8, 0, c, -1, nullptr, 0, nullptr, nullptr);
   std::string s(n > 0 ? n - 1 : 0, '\0');
-  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, c, -1, s.data(), n, nullptr, nullptr);
   return s;
+#else
+  return std::string(c);
+#endif
+}
+
+// Đường dẫn -> chuỗi kiểu của SDK.
+std::basic_string<CrChar> toCr(const fs::path& p) {
+#ifdef _WIN32
+  return p.wstring();
+#else
+  return p.string();
+#endif
 }
 
 std::string hex(CrInt32u v) {
@@ -75,7 +94,7 @@ class Callback : public SDK::IDeviceCallback {
   void OnLvPropertyChangedCodes(CrInt32u, CrInt32u*) {}
   void OnCompleteDownload(CrChar* filename, CrInt32u = 0) {
     std::lock_guard<std::mutex> l(mu);
-    lastFile = narrow(filename);
+    lastFile = fromCr(filename);
     ++downloads;
     cv.notify_all();
   }
@@ -123,7 +142,7 @@ std::string connect() {
     throw std::runtime_error("Không tìm thấy máy Sony. Kiểm tra cáp USB và bật PC Remote trên máy ảnh");
   }
   auto* info = enumInfo->GetCameraObjectInfo(0);
-  std::string model = narrow(reinterpret_cast<const wchar_t*>(info->GetModel()));
+  std::string model = fromCr(reinterpret_cast<const CrChar*>(info->GetModel()));
 
   {
     std::lock_guard<std::mutex> l(cb.mu);
@@ -144,7 +163,9 @@ std::string connect() {
   l.unlock();
 
   fs::create_directories(saveDir);
-  SDK::SetSaveInfo(handle, const_cast<CrChar*>(saveDir.wstring().c_str()), const_cast<CrChar*>(L"RB"), -1);
+  auto dir = toCr(saveDir);
+  auto prefix = toCr("RB");
+  SDK::SetSaveInfo(handle, dir.data(), prefix.data(), -1);
   setSaveToPc();
   return model.empty() ? "Sony" : model;
 }
@@ -191,10 +212,10 @@ std::string capture() {
 }  // namespace
 
 int main() {
+#ifdef _WIN32
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-  wchar_t tmp[MAX_PATH];
-  GetTempPathW(MAX_PATH, tmp);
-  saveDir = fs::path(tmp) / L"ronbooth-sony";
+#endif
+  saveDir = fs::temp_directory_path() / "ronbooth-sony";
 
   if (!SDK::Init()) {
     std::fprintf(stderr, "SCRSDK::Init failed\n");
@@ -235,6 +256,8 @@ int main() {
 
   releaseCamera();
   SDK::Release();
+#ifdef _WIN32
   CoUninitialize();
+#endif
   return 0;
 }

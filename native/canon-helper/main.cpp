@@ -3,12 +3,17 @@
 //
 // Lệnh hỗ trợ: connect, liveview, capture, disconnect, ping
 //
+// Chạy được trên Windows và macOS.
 // Mọi lời gọi EDSDK chạy trên luồng chính; luồng chính đồng thời gọi EdsGetEvent()
-// để nhận sự kiện tải ảnh từ máy (EDSDK trên Windows cần bơm sự kiện như vậy).
+// để nhận sự kiện tải ảnh từ máy (EDSDK cần bơm sự kiện như vậy).
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
+#include <cctype>
 #include <chrono>
+#include <stdexcept>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -42,7 +47,11 @@ std::string errStr(EdsError e) {
     case EDS_ERR_DEVICE_BUSY: return s + " (máy ảnh đang bận)";
     case EDS_ERR_TAKE_PICTURE_AF_NG: return s + " (không lấy nét được)";
     case EDS_ERR_TAKE_PICTURE_CARD_NG: return s + " (lỗi thẻ nhớ)";
+#ifdef __APPLE__
+    case EDS_ERR_COMM_PORT_IS_IN_USE: return s + " (cổng USB đang bị phần mềm khác dùng: tắt EOS Utility, Ảnh/Photos, Image Capture)";
+#else
     case EDS_ERR_COMM_PORT_IS_IN_USE: return s + " (cổng USB đang bị phần mềm khác dùng, hãy tắt EOS Utility)";
+#endif
     case EDS_ERR_SESSION_NOT_OPEN: return s + " (chưa mở phiên kết nối)";
     default: return s;
   }
@@ -64,7 +73,7 @@ EdsError downloadItem(EdsDirectoryItemRef item) {
   if (err == EDS_ERR_OK) {
     // Chỉ lấy JPEG; nếu máy đặt RAW+JPEG thì file RAW bị bỏ qua.
     auto ext = target.extension().string();
-    for (auto& c : ext) c = static_cast<char>(::tolower(c));
+    for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (ext == ".jpg" || ext == ".jpeg") {
       lastDownloaded = target.string();
       downloadPending = false;
@@ -93,11 +102,13 @@ void pump(std::chrono::milliseconds total) {
   auto until = std::chrono::steady_clock::now() + total;
   do {
     EdsGetEvent();
+#ifdef _WIN32
     MSG msg;
     while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
       TranslateMessage(&msg);
       DispatchMessage(&msg);
     }
+#endif
     std::this_thread::sleep_for(5ms);
   } while (std::chrono::steady_clock::now() < until);
 }
@@ -201,10 +212,10 @@ std::string capture() {
 }  // namespace
 
 int main() {
+#ifdef _WIN32
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  char tmp[MAX_PATH];
-  GetTempPathA(MAX_PATH, tmp);
-  saveDir = fs::path(tmp) / "ronbooth-canon";
+#endif
+  saveDir = fs::temp_directory_path() / "ronbooth-canon";
 
   EdsError err = EdsInitializeSDK();
   if (err != EDS_ERR_OK) {
@@ -249,6 +260,8 @@ int main() {
   stopEvf();
   closeCamera();
   EdsTerminateSDK();
+#ifdef _WIN32
   CoUninitialize();
+#endif
   return 0;
 }

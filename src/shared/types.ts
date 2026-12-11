@@ -30,6 +30,11 @@ export interface Template {
   showCaption: boolean
   /** Tên máy in riêng cho khung này (vd. bản sao máy DNP đã bật cắt 2 inch). Trống = máy in mặc định. */
   printerName?: string
+  /**
+   * Chỉ dùng trên macOS: khổ giấy CUPS của driver máy in cho khung này,
+   * vd. khổ 4x6 cắt đôi của DNP. Trống = khổ mặc định của driver.
+   */
+  cupsPageSize?: string
 }
 
 export interface BoothEvent {

@@ -24,10 +24,16 @@ const pct = (v: number): number => Math.round(v * 1000) / 10
 export default function TemplateEditor({ value, event, onSave, onCancel }: Props): React.JSX.Element {
   const [t, setT] = useState<Template>(value)
   const [printers, setPrinters] = useState<string[]>([])
+  const [platform, setPlatform] = useState('')
+  const [pageSizes, setPageSizes] = useState<{ value: string; label: string; isDefault: boolean }[]>([])
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
     void window.ronbooth.printer.list().then((l) => setPrinters(l.map((p) => p.name)))
+    void window.ronbooth.app.platform().then(setPlatform)
   }, [])
+  useEffect(() => {
+    if (platform === 'darwin') void window.ronbooth.printer.pageSizes(t.printerName).then(setPageSizes)
+  }, [platform, t.printerName])
 
   const set = <K extends keyof Template>(k: K, v: Template[K]): void => setT({ ...t, [k]: v })
   const setSlot = (i: number, k: keyof Slot, v: number): void =>
@@ -97,6 +103,20 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
             ))}
           </select>
         </label>
+        {platform === 'darwin' && (
+          <label>
+            Khổ giấy của driver (Mac). Với DNP, chọn khổ 4x6 có "div2" để máy cắt đôi dải 2x6
+            <select value={t.cupsPageSize ?? ''} onChange={(e) => set('cupsPageSize', e.target.value || undefined)}>
+              <option value="">Mặc định của driver</option>
+              {pageSizes.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                  {p.isDefault ? ' (mặc định)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <h3>Bố cục ô ảnh</h3>
         <div className="row wrap">

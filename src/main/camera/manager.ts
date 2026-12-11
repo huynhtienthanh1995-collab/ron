@@ -25,9 +25,9 @@ export class CameraManager {
   private create(kind: CameraDriverKind): CameraDriver | null {
     switch (kind) {
       case 'canon':
-        return new HelperDriver('canon', path.join(this.helperRoot, 'canon', 'ronbooth-canon-helper.exe'))
+        return new HelperDriver('canon', helperPath(this.helperRoot, 'canon'))
       case 'sony':
-        return new HelperDriver('sony', path.join(this.helperRoot, 'sony', 'ronbooth-sony-helper.exe'))
+        return new HelperDriver('sony', helperPath(this.helperRoot, 'sony'))
       default:
         return null
     }
@@ -62,4 +62,10 @@ export class CameraManager {
     if (!this.driver.status().connected) await this.driver.connect()
     return this.driver.capture()
   }
+}
+
+/** Đường dẫn chương trình điều khiển máy ảnh theo hệ điều hành (.exe trên Windows). */
+export function helperPath(root: string, brand: 'canon' | 'sony', platform: NodeJS.Platform = process.platform): string {
+  const exe = `ronbooth-${brand}-helper${platform === 'win32' ? '.exe' : ''}`
+  return path.join(root, brand, exe)
 }

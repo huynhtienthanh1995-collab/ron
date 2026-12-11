@@ -50,6 +50,8 @@ export interface RonBoothApi {
     list(): Promise<{ name: string; isDefault: boolean }[]>
     print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
     test(printerName?: string): Promise<PrintResult>
+    /** Danh sách khổ giấy CUPS của máy in (chỉ macOS, nơi khác trả mảng rỗng). */
+    pageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]>
   }
   share: {
     info(): Promise<ShareInfo>
@@ -58,6 +60,7 @@ export interface RonBoothApi {
   }
   app: {
     version(): Promise<string>
+    platform(): Promise<string>
     setKiosk(on: boolean): Promise<void>
     quit(): Promise<void>
   }
@@ -91,10 +94,12 @@ export const IPC = {
   printerList: 'printer:list',
   printerPrint: 'printer:print',
   printerTest: 'printer:test',
+  printerPageSizes: 'printer:page-sizes',
   shareInfo: 'share:info',
   shareRestart: 'share:restart',
   shareUrlFor: 'share:url-for',
   appVersion: 'app:version',
+  appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',
   appQuit: 'app:quit'
 } as const

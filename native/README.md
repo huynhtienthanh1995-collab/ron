@@ -7,24 +7,38 @@ RonBooth điều khiển máy ảnh qua một chương trình phụ cho mỗi h�
 | Canon EOS | `canon-helper/` | Canon EDSDK (Canon Developer Programme) |
 | Sony Alpha | `sony-helper/` | Sony Camera Remote SDK |
 
-Hai SDK này không được phép phân phối lại, nên **không nằm trong kho** (kể cả file .exe đã build kèm DLL của SDK). Bạn tự đăng ký tải rồi build trên máy Windows.
+Chạy được trên **Windows** và **macOS**. Hai SDK này không được phép phân phối lại, nên **không nằm trong kho** (kể cả file đã build kèm thư viện của SDK). Bạn tự đăng ký tải bản cho hệ điều hành mình dùng rồi build trên chính máy đó.
 
-> **Trạng thái:** mã C++ được viết theo tài liệu SDK nhưng **chưa được biên dịch và chưa chạy thử với máy thật** (môi trường phát triển hiện tại không có SDK). Lần build đầu có thể cần sửa vài chỗ cho khớp phiên bản SDK. Phần giao thức (`common/protocol.hpp`) và phía app đã được kiểm thử.
+> **Trạng thái:** mã C++ được viết theo tài liệu SDK, đã kiểm tra cú pháp với bản khai báo rút gọn của SDK, nhưng **chưa build với SDK thật và chưa chạy thử với máy thật**. Lần build đầu có thể cần sửa vài chỗ cho khớp phiên bản SDK. Phần giao thức (`common/protocol.hpp`) và phía app đã được kiểm thử.
 
 ## 1. Tải SDK
 
-- **Canon EDSDK**: đăng ký tại trang Canon Developer Programme của khu vực (Asia), yêu cầu quyền tải EDSDK cho Windows. Giải nén, ví dụ vào `C:\sdk\EDSDK`.
-- **Sony Camera Remote SDK**: đăng ký tải tại trang Camera Remote SDK của Sony (support.d-imaging.sony.co.jp). Giải nén, ví dụ vào `C:\sdk\CrSDK`.
+- **Canon EDSDK**: đăng ký tại trang Canon Developer Programme của khu vực (Asia), yêu cầu quyền tải EDSDK cho Windows và/hoặc macOS. Giải nén, ví dụ vào `C:\sdk\EDSDK` hoặc `~/sdk/EDSDK`.
+- **Sony Camera Remote SDK**: đăng ký tải tại trang Camera Remote SDK của Sony (support.d-imaging.sony.co.jp), chọn bản Windows hoặc macOS. Giải nén, ví dụ vào `C:\sdk\CrSDK` hoặc `~/sdk/CrSDK`.
 
-## 2. Build (Windows, Visual Studio 2022 có "Desktop development with C++", CMake 3.20+)
+## 2. Build
+
+**Windows** (Visual Studio 2022 có "Desktop development with C++", CMake 3.20+):
 
 ```bat
 cmake -S native -B native\build -A x64 -DCANON_EDSDK_DIR=C:/sdk/EDSDK -DSONY_CRSDK_DIR=C:/sdk/CrSDK
 cmake --build native\build --config Release
+npm run dist:win
 ```
 
-Chỉ có một SDK thì bỏ tham số của hãng kia. Sau khi build, file .exe và DLL của SDK được chép vào
-`resources/camera-helper/canon/` và `resources/camera-helper/sony/`, rồi `npm run dist:win` sẽ đóng gói kèm.
+**macOS** (cài Xcode Command Line Tools: `xcode-select --install`, và CMake: `brew install cmake`):
+
+```bash
+cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release -DCANON_EDSDK_DIR=$HOME/sdk/EDSDK -DSONY_CRSDK_DIR=$HOME/sdk/CrSDK
+cmake --build native/build
+npm run dist:mac
+```
+
+Chỉ có một SDK thì bỏ tham số của hãng kia. Sau khi build, chương trình và thư viện của SDK được chép vào
+`resources/camera-helper/canon/` và `resources/camera-helper/sony/`, rồi lệnh `dist` đóng gói kèm.
+
+Trên Mac, nếu SDK chỉ có bản Intel (x86_64) mà máy là Apple Silicon, thêm `-DCMAKE_OSX_ARCHITECTURES=x86_64` khi chạy cmake
+(chương trình chạy qua Rosetta). Bộ cài `.dmg` chưa ký số: lần đầu mở, bấm chuột phải vào RonBooth → Open.
 
 Khi chạy `npm run dev`, app cũng tìm helper ở `resources/camera-helper/`.
 
@@ -35,6 +49,11 @@ Khi chạy `npm run dev`, app cũng tìm helper ở `resources/camera-helper/`.
 - Đặt chế độ chụp M hoặc Av, chất lượng ảnh JPEG (nếu RAW+JPEG thì app chỉ lấy JPEG).
 - Tắt tự tắt nguồn, dùng pin giả cắm điện.
 
+**Riêng trên Mac**
+- macOS tự mở Ảnh (Photos) hoặc Image Capture khi cắm máy ảnh và chiếm cổng USB. Tắt tự mở trong Image Capture
+  (chọn máy ảnh → "Connecting this camera opens: No application").
+- Nếu vẫn báo "cổng USB đang bị dùng", chạy `killall ptpcamerad` trong Terminal rồi bấm Kết nối lại.
+
 **Sony**
 - Menu → Network/Setup → PC Remote Function: **PC Remote: On**, **PC Remote Cnct Method: USB**.
 - **Still Img. Save Dest.: PC Only** (ảnh chụp tự chuyển về máy tính).
@@ -43,7 +62,7 @@ Khi chạy `npm run dev`, app cũng tìm helper ở `resources/camera-helper/`.
 
 ## 4. Chạy thử riêng helper (không cần mở app)
 
-Mở cmd ở thư mục chứa .exe, gõ từng dòng:
+Mở cmd (Windows) hoặc Terminal (Mac) ở thư mục chứa chương trình, chạy `ronbooth-canon-helper` hoặc `ronbooth-sony-helper`, rồi gõ từng dòng:
 
 ```
 {"id":1,"cmd":"connect"}

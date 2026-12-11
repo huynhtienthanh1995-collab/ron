@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,6 +13,8 @@ export interface PrintJob {
   orientation: Orientation
   copies: number
   printerName?: string
+  /** Khổ giấy CUPS (chỉ macOS). */
+  cupsPageSize?: string
 }
 
 /** HTML in một ảnh tràn hết khổ giấy, không lề. */
@@ -30,6 +33,7 @@ img { display:block; width:100vw; height:100vh; object-fit:cover }
  * (xem docs/may-in.md: tạo bản sao máy in có bật "2 inch cut" rồi gán cho khung dải).
  */
 export async function printImage(job: PrintJob): Promise<void> {
+  if (process.platform === 'darwin') return printWithLp(job)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ronbooth-print-'))
   const img = path.join(dir, 'in.jpg')
   fs.copyFileSync(job.imageFile, img)
@@ -62,4 +66,65 @@ export async function printImage(job: PrintJob): Promise<void> {
 export async function listPrinters(win: BrowserWindow): Promise<{ name: string; isDefault: boolean }[]> {
   const list = await win.webContents.getPrintersAsync()
   return list.map((p) => ({ name: p.name, isDefault: !!(p as { isDefault?: boolean }).isDefault }))
+}
+
+// ---------------- macOS: in qua CUPS (lệnh lp) ----------------
+
+function run(cmd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) =>
+    execFile(cmd, args, { timeout: 30000 }, (err, stdout, stderr) =>
+      err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout)
+    )
+  )
+}
+
+/** Tham số cho lệnh lp: in ảnh vừa khít khổ giấy, chọn khổ CUPS nếu có (vd. khổ cắt đôi của DNP). */
+export function lpArgs(job: PrintJob): string[] {
+  const args: string[] = []
+  if (job.printerName) args.push('-d', job.printerName)
+  args.push('-n', String(Math.max(1, job.copies)))
+  args.push('-o', 'fit-to-page')
+  if (job.cupsPageSize) args.push('-o', `PageSize=${job.cupsPageSize}`)
+  if (job.orientation === 'landscape') args.push('-o', 'landscape')
+  args.push('--', job.imageFile)
+  return args
+}
+
+async function printWithLp(job: PrintJob): Promise<void> {
+  await run('lp', lpArgs(job))
+}
+
+/**
+ * Đọc dòng PageSize trong kết quả `lpoptions -p <máy in> -l`, ví dụ:
+ *   PageSize/Media Size: w288h432 *w288h432-div2 w360h504
+ * Dấu * là khổ đang mặc định.
+ */
+export function parseCupsPageSizes(output: string): { value: string; label: string; isDefault: boolean }[] {
+  const line = output.split(/\r?\n/).find((l) => /^PageSize\//.test(l) || /^PageSize:/.test(l))
+  if (!line) return []
+  const values = line.slice(line.indexOf(':') + 1).trim().split(/\s+/).filter(Boolean)
+  return values.map((v) => {
+    const isDefault = v.startsWith('*')
+    const value = isDefault ? v.slice(1) : v
+    return { value, label: describePageSize(value), isDefault }
+  })
+}
+
+/** Đổi tên khổ dạng w288h432-div2 thành mô tả dễ đọc. */
+export function describePageSize(value: string): string {
+  const m = /^w(\d+)h(\d+)(.*)$/.exec(value)
+  if (!m) return value
+  const inch = (pt: string): string => String(Math.round((Number(pt) / 72) * 10) / 10)
+  const rest = m[3] ? ` (${m[3].replace(/^[-_]/, '')})` : ''
+  return `${inch(m[1])}x${inch(m[2])} inch${rest} – ${value}`
+}
+
+export async function listCupsPageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]> {
+  if (process.platform !== 'darwin') return []
+  try {
+    const args = printerName ? ['-p', printerName, '-l'] : ['-l']
+    return parseCupsPageSizes(await run('lpoptions', args))
+  } catch {
+    return []
+  }
 }

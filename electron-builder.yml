@@ -15,3 +15,11 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+mac:
+  # Đóng gói theo kiến trúc của máy Mac đang build (Apple Silicon hoặc Intel),
+  # để khớp với chương trình điều khiển máy ảnh build trên cùng máy.
+  target: dmg
+  category: public.app-category.photography
+  # Cần khi dùng webcam; máy ảnh USB qua SDK không cần quyền này.
+  extendInfo:
+    NSCameraUsageDescription: RonBooth dùng camera để chụp ảnh cho khách.

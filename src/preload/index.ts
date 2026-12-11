@@ -45,7 +45,8 @@ const api: RonBoothApi = {
   printer: {
     list: () => inv(IPC.printerList),
     print: (i) => inv(IPC.printerPrint, i),
-    test: (n) => inv(IPC.printerTest, n)
+    test: (n) => inv(IPC.printerTest, n),
+    pageSizes: (n) => inv(IPC.printerPageSizes, n)
   },
   share: {
     info: () => inv(IPC.shareInfo),
@@ -54,6 +55,7 @@ const api: RonBoothApi = {
   },
   app: {
     version: () => inv(IPC.appVersion),
+    platform: () => inv(IPC.appPlatform),
     setKiosk: (on) => inv(IPC.appSetKiosk, on),
     quit: () => inv(IPC.appQuit)
   }
