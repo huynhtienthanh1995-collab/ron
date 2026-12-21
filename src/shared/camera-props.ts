@@ -1,6 +1,6 @@
 /** Thông số chụp chỉnh từ app: đổi mã thô của SDK Canon/Sony ra chữ dễ đọc. */
 
-export type CameraPropKey = 'mode' | 'iso' | 'av' | 'tv' | 'ev' | 'wb' | 'kelvin'
+export type CameraPropKey = 'mode' | 'iso' | 'av' | 'tv' | 'ev' | 'wb' | 'kelvin' | 'tint'
 
 export const PROP_LABELS: Record<CameraPropKey, string> = {
   mode: 'Chế độ chụp',
@@ -9,7 +9,13 @@ export const PROP_LABELS: Record<CameraPropKey, string> = {
   tv: 'Tốc độ màn trập',
   ev: 'Bù sáng',
   wb: 'Cân bằng trắng',
-  kelvin: 'Nhiệt độ màu (K)'
+  kelvin: 'Nhiệt độ màu (K)',
+  tint: 'Tint (xanh lá ↔ hồng)'
+}
+
+/** Tint trục G/M của Canon: số dương lệch hồng (M), số âm lệch xanh lá (G). Đã thử trên EOS M50. */
+export function tintLabel(v: number): string {
+  return v === 0 ? '0' : v > 0 ? `M${v} (hồng)` : `G${-v} (xanh lá)`
 }
 
 /** Mã "Nhiệt độ màu" trong mục cân bằng trắng của từng hãng. */
@@ -91,6 +97,7 @@ function canonLabel(key: CameraPropKey, v: number): string {
     case 'wb': return CANON_WB[v] ?? `Khác (${v})`
     case 'mode': return CANON_MODE[v] ?? `Khác (${v})`
     case 'kelvin': return `${v}K`
+    case 'tint': return tintLabel(v)
   }
 }
 
@@ -128,13 +135,14 @@ export function sonyLabel(key: CameraPropKey, v: number): string {
     case 'wb': return SONY_WB[v] ?? `Khác (${v})`
     case 'mode': return SONY_MODE[v] ?? `Khác (0x${v.toString(16)})`
     case 'kelvin': return `${v}K`
+    case 'tint': return tintLabel(v)
   }
 }
 
 /** Đổi phản hồi thô của helper ra danh sách để hiện trên giao diện. */
 export function describeProps(brand: 'canon' | 'sony', raw: RawProp[]): CameraProp[] {
   const fmt = brand === 'canon' ? canonLabel : sonyLabel
-  const order: CameraPropKey[] = ['mode', 'iso', 'av', 'tv', 'ev', 'wb', 'kelvin']
+  const order: CameraPropKey[] = ['mode', 'iso', 'av', 'tv', 'ev', 'wb', 'kelvin', 'tint']
   return raw
     .filter((p) => order.includes(p.key))
     .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))

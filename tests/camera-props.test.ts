@@ -65,3 +65,12 @@ END`
     expect(p[1].options[2].value).toBe('iso=400')
   })
 })
+
+describe('tint', () => {
+  it('dương là hồng, âm là xanh lá', async () => {
+    const { tintLabel } = await import('../src/shared/camera-props')
+    expect(tintLabel(3)).toBe('M3 (hồng)')
+    expect(tintLabel(-2)).toBe('G2 (xanh lá)')
+    expect(tintLabel(0)).toBe('0')
+  })
+})

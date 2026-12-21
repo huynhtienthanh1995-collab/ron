@@ -261,10 +261,27 @@ std::string propsJson() {
     }
     j += "]}";
   }
+  // Tint: chỉnh lệch màu trục xanh lá/hồng (G/M) trong WhiteBalanceShift = {B/A, G/M}.
+  EdsInt32 shift[2] = {0, 0};
+  if (EdsGetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift) == EDS_ERR_OK) {
+    if (!first) j += ",";
+    j += "{\"key\":\"tint\",\"value\":" + std::to_string(shift[1]) + ",\"options\":[";
+    for (int v = -9; v <= 9; ++v) j += (v > -9 ? "," : "") + std::to_string(v);
+    j += "]}";
+  }
   return j + "]";
 }
 
 void setProp(const std::string& key, EdsInt32 value) {
+  if (key == "tint") {
+    EdsInt32 shift[2] = {0, 0};
+    EdsGetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift);
+    shift[1] = value < -9 ? -9 : value > 9 ? 9 : value;
+    EdsError err = EdsSetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift);
+    if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+    pump(100ms);
+    return;
+  }
   for (const auto& p : kProps) {
     if (key != p.key) continue;
     EdsError err = EdsSetPropertyData(camera, p.id, 0, sizeof(value), &value);
