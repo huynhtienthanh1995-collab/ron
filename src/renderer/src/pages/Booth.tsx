@@ -19,6 +19,10 @@ export default function Booth(): React.JSX.Element {
   const [tpl, setTpl] = useState<Template | null>(null)
   const [step, setStep] = useState<Step>('template')
   const [photos, setPhotos] = useState<string[]>([])
+  // Ô đang chụp lại riêng (khách chạm một ảnh ở màn xem lại); null là chụp cả khung.
+  const [redo, setRedo] = useState<number | null>(null)
+  const photosRef = useRef<string[]>([])
+  photosRef.current = photos
   const [count, setCount] = useState<number | null>(null)
   const [flash, setFlash] = useState(false)
   const [shotError, setShotError] = useState<string | null>(null)
@@ -55,15 +59,18 @@ export default function Booth(): React.JSX.Element {
   }, [])
 
   // Chụp lần lượt từng ô: đếm ngược, chớp sáng, chụp, nghỉ ngắn.
+  // Khi chụp lại riêng một ô thì giữ nguyên các ảnh khác, chỉ thay ảnh của ô đó.
   const runShoot = useCallback(async () => {
     if (!tpl || shooting.current) return
     shooting.current = true
     setShotError(null)
-    const shots: string[] = []
-    setPhotos([])
+    const only = redo !== null && redo < photosRef.current.length ? redo : null
+    const shots: string[] = only !== null ? [...photosRef.current] : []
+    if (only === null) setPhotos([])
+    const order = only !== null ? [only] : tpl.slots.map((_, i) => i)
     try {
       await sleep(800)
-      for (let i = 0; i < tpl.slots.length; i++) {
+      for (const i of order) {
         for (let n = ev?.countdownSec ?? 3; n > 0; n--) {
           setCount(n)
           await sleep(1000)
@@ -72,11 +79,12 @@ export default function Booth(): React.JSX.Element {
         setFlash(true)
         const shot = await live.current!.capture()
         setTimeout(() => setFlash(false), 250)
-        shots.push(shot)
+        shots[i] = shot
         setPhotos([...shots])
         await sleep(1200)
       }
       setComposite(await composePrint(tpl, shots, ev))
+      setRedo(null)
       setStep('review')
     } catch (e) {
       setCount(null)
@@ -85,7 +93,7 @@ export default function Booth(): React.JSX.Element {
     } finally {
       shooting.current = false
     }
-  }, [tpl, ev])
+  }, [tpl, ev, redo])
 
   useEffect(() => {
     if (step === 'shoot' && settings) void runShoot()
@@ -146,7 +154,7 @@ export default function Booth(): React.JSX.Element {
           {flash && <div className="flash" />}
           <div className="shot-strip">
             {tpl.slots.map((_, i) => (
-              <div key={i} className={`shot ${photos[i] ? 'has' : ''}`}>
+              <div key={i} className={`shot ${photos[i] ? 'has' : ''} ${redo === i ? 'redo' : ''}`}>
                 {photos[i] ? <img src={photos[i]} alt="" /> : i + 1}
               </div>
             ))}
@@ -168,6 +176,28 @@ export default function Booth(): React.JSX.Element {
           <img className="preview" src={composite} alt="" />
           <div className="actions">
             <h2>Ảnh của bạn đây!</h2>
+            {photos.length > 1 && (
+              <div className="redo-pick">
+                <p>Chưa ưng ảnh nào? Chạm vào ảnh đó để chụp lại</p>
+                <div className="redo-strip">
+                  {photos.map((src, i) => (
+                    <button
+                      key={i}
+                      className="redo-shot"
+                      disabled={busy}
+                      onClick={() => {
+                        setRedo(i)
+                        setComposite(null)
+                        setStep('shoot')
+                      }}
+                    >
+                      <img src={src} alt={`Ảnh ${i + 1}`} />
+                      <span>{i + 1}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {settings.printer.enabled && (
               <div className="copies">
                 <span>Số bản in</span>
@@ -188,11 +218,12 @@ export default function Booth(): React.JSX.Element {
               className="ghost"
               disabled={busy}
               onClick={() => {
+                setRedo(null)
                 setComposite(null)
                 setStep('shoot')
               }}
             >
-              Chụp lại
+              {photos.length > 1 ? 'Chụp lại tất cả' : 'Chụp lại'}
             </button>
           </div>
         </section>

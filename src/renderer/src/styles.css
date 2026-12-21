@@ -67,6 +67,13 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .shot-strip { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; }
 .shot { width: 120px; height: 80px; border-radius: 8px; background: #0008; border: 2px solid #fff6; display: flex; align-items: center; justify-content: center; font-size: 28px; overflow: hidden; }
 .shot.has { border-color: var(--accent); }
+.shot.redo { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+.redo-pick p { margin: 0 0 8px; opacity: 0.8; }
+.redo-strip { display: flex; gap: 10px; flex-wrap: wrap; }
+.redo-shot { position: relative; width: 110px; height: 74px; padding: 0; border-radius: 8px; overflow: hidden; border: 2px solid #fff4; background: #000; }
+.redo-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.redo-shot span { position: absolute; left: 6px; top: 4px; font-size: 14px; font-weight: 700; text-shadow: 0 1px 3px #000; }
+.redo-shot:hover, .redo-shot:active { border-color: var(--accent); }
 .shot img { width: 100%; height: 100%; object-fit: cover; }
 .shot-error { position: absolute; inset: 0; background: #000c; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; font-size: 22px; }
 
