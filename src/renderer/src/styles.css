@@ -38,7 +38,7 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .welcome .brand { letter-spacing: 0.4em; text-transform: uppercase; color: var(--muted); font-size: 14px; }
 .welcome h1 { font-size: clamp(40px, 7vw, 96px); margin: 16px 0 8px; }
 .welcome .sub { font-size: clamp(18px, 2.4vw, 30px); color: #ddd; margin: 0 0 60px; }
-.welcome .tap { display: inline-block; padding: 22px 48px; border-radius: 999px; background: var(--accent); font-size: 28px; font-weight: 600; }
+.welcome .tap { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 480px; height: 84px; padding: 0 32px; border-radius: 999px; background: var(--accent); font-size: 28px; font-weight: 600; }
 .welcome .warn { color: #ffb4b4; margin-top: 24px; }
 .pulse { animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.06); } }
@@ -136,7 +136,7 @@ tr.current td { background: #1f1f26; }
 .slots input { width: 80px; }
 
 /* In ảnh từ điện thoại */
-.welcome .phone-btn { margin: 22px auto 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px 44px; border-radius: 999px; border: 2px solid var(--accent); background: #ffffff12; color: #fff; font: inherit; font-size: 26px; font-weight: 600; cursor: pointer; position: relative; z-index: 4; box-shadow: 0 8px 30px #0006; backdrop-filter: blur(6px); transition: background 0.2s, transform 0.2s; }
+.welcome .phone-btn { margin: 22px auto 0; display: flex; box-sizing: border-box; width: 480px; height: 84px; align-items: center; justify-content: center; gap: 12px; padding: 0 32px; border-radius: 999px; border: 2px solid var(--accent); background: #ffffff12; color: #fff; font: inherit; font-size: 28px; font-weight: 600; cursor: pointer; position: relative; z-index: 4; box-shadow: 0 8px 30px #0006; backdrop-filter: blur(6px); transition: background 0.2s, transform 0.2s; }
 .welcome .phone-btn:hover, .welcome .phone-btn:active { background: var(--accent); transform: scale(1.03); }
 .welcome .phone-btn svg { flex: none; }
 .step.upload { display: flex; align-items: center; justify-content: center; gap: 48px; }
