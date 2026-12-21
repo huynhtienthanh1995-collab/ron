@@ -666,6 +666,7 @@ function ShareTab(): React.JSX.Element {
   const [info, setInfo] = useState<ShareInfo | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [draft, setDraft] = useState<Settings['share'] | null>(null)
+  const [saved, setSaved] = useState<string | null>(null)
   useEffect(() => {
     void window.ronbooth.share.info().then(setInfo)
   }, [])
@@ -725,12 +726,17 @@ function ShareTab(): React.JSX.Element {
       <button
         className="primary"
         onClick={async () => {
+          setSaved(null)
           await save({ share: draft })
           setInfo(await window.ronbooth.share.restart())
+          setSaved(
+            `Đã lưu lúc ${new Date().toLocaleTimeString('vi-VN')}. Mã QR từng ảnh sẽ mở ${draft.qrSource === 'drive' ? 'ảnh trên Google Drive' : 'trang tải ảnh trên máy này'}.`
+          )
         }}
       >
         Lưu và khởi động lại
       </button>
+      {saved && <p className="ok">{saved}</p>}
       <p className={info?.url ? 'ok' : 'err'}>{info?.url ? `Đang chạy tại ${info.url}` : 'Chưa chạy (kiểm tra đã kết nối mạng LAN/Wi‑Fi chưa)'}</p>
       {qr && (
         <div>
