@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { TrialBadge } from '../components/License'
 import { useNavigate } from 'react-router-dom'
 import type { BoothEvent } from '@shared/types'
 import PinPad from '../components/PinPad'
@@ -47,6 +48,7 @@ export default function Welcome(): React.JSX.Element {
           <path d="M8 11V7a4 4 0 0 1 8 0v4" />
         </svg>
       </button>
+      <TrialBadge />
       <div className="welcome-inner">
         <div className="brand">RonBooth</div>
         <h1>{ev?.name ?? 'Chưa chọn sự kiện'}</h1>

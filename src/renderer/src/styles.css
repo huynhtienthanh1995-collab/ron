@@ -21,7 +21,7 @@ button.primary { background: var(--accent); color: #fff; font-weight: 600; }
 button.ghost { background: transparent; border: 1px solid var(--line); }
 button.danger { background: #5a1f24; }
 button.link { background: none; color: var(--muted); }
-input, select { font: inherit; color: var(--text); background: #0f0f12; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+input, select, textarea { font: inherit; color: var(--text); background: #0f0f12; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 
 .screen { height: 100%; width: 100%; }
@@ -168,3 +168,20 @@ tr.current td { background: #1f1f26; }
 .album-qr p { margin: 0; opacity: 0.85; }
 .album-card { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 40px; border-radius: 20px; background: #1b1b1f; text-align: center; }
 .album-card h2 { margin: 0; }
+
+/* Bản quyền */
+.license-screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 30% 20%, #3a1a10, #0d0d10 70%); }
+.license-card { width: 460px; background: var(--panel); border-radius: 20px; padding: 36px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 20px 60px #0008; }
+.license-card .brand { letter-spacing: 0.4em; text-transform: uppercase; color: #f25500; font-size: 13px; font-weight: 700; }
+.license-card h1 { margin: 0; font-size: 30px; }
+.license-card label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
+.license-card button.link, .panel button.link { background: none; border: none; color: var(--muted); text-decoration: underline; padding: 4px; cursor: pointer; }
+.license-form { display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
+.license-form textarea { font-family: ui-monospace, monospace; font-size: 13px; resize: vertical; }
+.license-err { color: #ff8a8a; margin: 0; font-size: 14px; }
+.machine-code { display: flex; align-items: center; gap: 12px; background: #ffffff0d; border-radius: 12px; padding: 10px 14px; max-width: 560px; }
+.machine-code span { color: var(--muted); font-size: 14px; }
+.machine-code code { flex: 1; white-space: nowrap; font-size: 19px; letter-spacing: 0.08em; font-weight: 700; }
+.issued-key { display: flex; gap: 12px; align-items: center; margin-top: 12px; max-width: 760px; }
+.issued-key code { flex: 1; word-break: break-all; font-size: 12px; background: #ffffff0d; padding: 10px; border-radius: 10px; }
+.trial-badge { position: fixed; left: 16px; bottom: 20px; z-index: 5; font-size: 13px; color: #fff; opacity: 0.45; pointer-events: none; }

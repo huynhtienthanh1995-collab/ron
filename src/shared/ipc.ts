@@ -1,6 +1,7 @@
 import type {
   AlbumStatus,
   BoothEvent,
+  LicenseStatus,
   CameraStatus,
   PrintResult,
   SessionRecord,
@@ -76,6 +77,15 @@ export interface RonBoothApi {
     /** Chép ngay mọi ảnh còn thiếu của sự kiện đang chạy. */
     syncNow(): Promise<AlbumStatus>
   }
+  /** Bản quyền: dùng thử và kích hoạt key. */
+  license: {
+    status(): Promise<LicenseStatus>
+    startTrial(name: string, phone: string): Promise<LicenseStatus>
+    activate(key: string): Promise<{ ok: boolean; reason?: string; status: LicenseStatus }>
+    /** Máy này có khoá bí mật để cấp key không (chỉ máy chủ phần mềm). */
+    canIssue(): Promise<boolean>
+    issue(input: { name: string; machineCode: string; days: number }): Promise<string>
+  }
   app: {
     version(): Promise<string>
     platform(): Promise<string>
@@ -123,6 +133,11 @@ export const IPC = {
   albumStatus: 'album:status',
   albumPickFolder: 'album:pick-folder',
   albumSyncNow: 'album:sync-now',
+  licenseStatus: 'license:status',
+  licenseStartTrial: 'license:start-trial',
+  licenseActivate: 'license:activate',
+  licenseCanIssue: 'license:can-issue',
+  licenseIssue: 'license:issue',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',

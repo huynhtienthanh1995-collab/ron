@@ -68,6 +68,13 @@ const api: RonBoothApi = {
     pickFolder: () => inv(IPC.albumPickFolder),
     syncNow: () => inv(IPC.albumSyncNow)
   },
+  license: {
+    status: () => inv(IPC.licenseStatus),
+    startTrial: (n, p) => inv(IPC.licenseStartTrial, n, p),
+    activate: (k) => inv(IPC.licenseActivate, k),
+    canIssue: () => inv(IPC.licenseCanIssue),
+    issue: (i) => inv(IPC.licenseIssue, i)
+  },
   app: {
     version: () => inv(IPC.appVersion),
     platform: () => inv(IPC.appPlatform),

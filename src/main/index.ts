@@ -6,12 +6,18 @@ import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
 import { driveFolderUrl, ensureEventFolders, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager } from './camera/manager'
+import { issueKey, License, ownerKeyFile } from './license'
 import { listCupsPageSizes, listPrinters, printImage } from './print'
 import { ShareServer } from './share'
 import { Store } from './store'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
+const license = new License(path.join(app.getPath('userData'), 'license.json'))
+const NOT_LICENSED = 'Hết thời gian dùng thử. Vào Admin > Bản quyền để nhập key.'
+function requireLicense(): void {
+  if (!license.usable()) throw new Error(NOT_LICENSED)
+}
 const helperRoot = app.isPackaged
   ? path.join(process.resourcesPath, 'camera-helper')
   : path.join(app.getAppPath(), 'resources', 'camera-helper')
@@ -184,7 +190,10 @@ function registerIpc(): void {
     })
   )
   ipcMain.handle(IPC.cameraStopLive, () => camera.stopLiveView())
-  ipcMain.handle(IPC.cameraCapture, async () => `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`)
+  ipcMain.handle(IPC.cameraCapture, async () => {
+    requireLicense()
+    return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`
+  })
 
   // Lượt chụp
   ipcMain.handle(IPC.sessionSave, (_e, input) => {
@@ -213,6 +222,7 @@ function registerIpc(): void {
   // Máy in
   ipcMain.handle(IPC.printerList, () => listPrinters(mainWindow!))
   ipcMain.handle(IPC.printerPrint, async (_e, input: { sessionId: string; eventId: string; copies: number; printerName?: string }) => {
+    if (!license.usable()) return { ok: false, error: NOT_LICENSED }
     const s = store.getSettings()
     if (!s.printer.enabled) return { ok: false, error: 'Chức năng in đang tắt' }
     const ev = store.getEvent(input.eventId)
@@ -295,6 +305,12 @@ function registerIpc(): void {
     })
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
   })
+
+  ipcMain.handle(IPC.licenseStatus, () => license.status())
+  ipcMain.handle(IPC.licenseStartTrial, (_e, name: string, phone: string) => license.startTrial(name, phone))
+  ipcMain.handle(IPC.licenseActivate, (_e, key: string) => license.activate(key))
+  ipcMain.handle(IPC.licenseCanIssue, () => fs.existsSync(ownerKeyFile()))
+  ipcMain.handle(IPC.licenseIssue, (_e, input: { name: string; machineCode: string; days: number }) => issueKey(input))
 
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)

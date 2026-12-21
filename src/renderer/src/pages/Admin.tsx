@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LicenseTab } from '../components/License'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import type { AlbumStatus, BoothEvent, CameraStatus, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
@@ -24,6 +25,7 @@ export default function Admin(): React.JSX.Element {
         <NavLink to="/admin/share">Chia sẻ QR</NavLink>
         <NavLink to="/admin/gallery">Ảnh đã chụp</NavLink>
         <NavLink to="/admin/album">Album Drive / NAS</NavLink>
+        <NavLink to="/admin/license">Bản quyền</NavLink>
         <NavLink to="/admin/system">Hệ thống</NavLink>
         <div className="spacer" />
         <button className="primary" onClick={() => nav('/')}>
@@ -40,6 +42,7 @@ export default function Admin(): React.JSX.Element {
           <Route path="share" element={<ShareTab />} />
           <Route path="gallery" element={<GalleryTab />} />
           <Route path="album" element={<AlbumTab />} />
+          <Route path="license" element={<LicenseTab />} />
           <Route path="system" element={<SystemTab />} />
         </Routes>
       </main>

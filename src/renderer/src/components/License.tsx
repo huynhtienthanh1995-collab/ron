@@ -1,0 +1,204 @@
+import { useEffect, useState } from 'react'
+import type { LicenseStatus } from '@shared/types'
+
+const fmtDate = (t?: number): string => (t ? new Date(t).toLocaleDateString('vi-VN') : '')
+
+/** Ô nhập key kích hoạt, dùng ở màn khoá và trong Admin. */
+export function ActivateForm({ onDone }: { onDone: (s: LicenseStatus) => void }): React.JSX.Element {
+  const [key, setKey] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const submit = async (): Promise<void> => {
+    const r = await window.ronbooth.license.activate(key)
+    if (r.ok) onDone(r.status)
+    else setErr(r.reason ?? 'Key không hợp lệ.')
+  }
+  return (
+    <div className="license-form">
+      <textarea rows={3} placeholder="Dán key vào đây (RB1....)" value={key} onChange={(e) => setKey(e.target.value)} />
+      {err && <p className="license-err">{err}</p>}
+      <button disabled={!key.trim()} onClick={() => void submit()}>
+        Kích hoạt
+      </button>
+    </div>
+  )
+}
+
+function MachineCode({ code }: { code: string }): React.JSX.Element {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="machine-code">
+      <span>Mã máy</span>
+      <code>{code}</code>
+      <button
+        className="ghost"
+        onClick={() => {
+          void navigator.clipboard.writeText(code)
+          setCopied(true)
+        }}
+      >
+        {copied ? 'Đã chép' : 'Chép'}
+      </button>
+    </div>
+  )
+}
+
+/**
+ * Chặn app khi chưa đăng ký dùng thử hoặc đã hết hạn dùng thử; còn lại hiện app bình thường.
+ */
+export function LicenseGate({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const [st, setSt] = useState<LicenseStatus | null>(null)
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [haveKey, setHaveKey] = useState(false)
+  useEffect(() => {
+    void window.ronbooth.license.status().then(setSt)
+    // Kiểm tra lại mỗi giờ: app chạy liền nhiều ngày vẫn khoá đúng lúc hết hạn.
+    const t = setInterval(() => void window.ronbooth.license.status().then(setSt), 60 * 60 * 1000)
+    return () => clearInterval(t)
+  }, [])
+  if (!st) return <div />
+  if (st.state === 'trial' || st.state === 'licensed') return <>{children}</>
+  const signup = st.state === 'unregistered'
+  return (
+    <div className="license-screen">
+      <div className="license-card">
+        <div className="brand">RonBooth</div>
+        {signup && !haveKey ? (
+          <>
+            <h1>Đăng ký dùng thử</h1>
+            <p className="hint">Dùng thử đầy đủ tính năng trong {st.trialDays ?? 7} ngày. Sau đó nhập key để tiếp tục sử dụng.</p>
+            <label>
+              Tên của bạn / studio
+              <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            </label>
+            <label>
+              Số điện thoại
+              <input value={phone} inputMode="tel" onChange={(e) => setPhone(e.target.value)} />
+            </label>
+            <button disabled={!name.trim() || phone.replace(/\D/g, '').length < 9} onClick={() => void window.ronbooth.license.startTrial(name, phone).then(setSt)}>
+              Bắt đầu dùng thử
+            </button>
+            <button className="link" onClick={() => setHaveKey(true)}>
+              Tôi đã có key
+            </button>
+          </>
+        ) : (
+          <>
+            <h1>{signup ? 'Kích hoạt RonBooth' : 'Hết thời gian dùng thử'}</h1>
+            <p className="hint">
+              {signup ? '' : `Bản dùng thử đã hết hạn ngày ${fmtDate(st.trialEndsAt)}. `}
+              Gửi <b>mã máy</b> bên dưới cho RonBooth để nhận key, rồi dán key vào ô dưới.
+            </p>
+            <MachineCode code={st.machineCode} />
+            <ActivateForm onDone={setSt} />
+            {signup && (
+              <button className="link" onClick={() => setHaveKey(false)}>
+                Quay lại đăng ký dùng thử
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Dòng nhỏ báo đang dùng thử, đặt ở màn chờ. */
+export function TrialBadge(): React.JSX.Element | null {
+  const [st, setSt] = useState<LicenseStatus | null>(null)
+  useEffect(() => {
+    void window.ronbooth.license.status().then(setSt)
+  }, [])
+  if (st?.state !== 'trial') return null
+  return <div className="trial-badge">Bản dùng thử · còn {st.daysLeft} ngày</div>
+}
+
+const DURATIONS: { label: string; days: number }[] = [
+  { label: '1 tháng', days: 30 },
+  { label: '3 tháng', days: 90 },
+  { label: '6 tháng', days: 182 },
+  { label: '1 năm', days: 365 },
+  { label: 'Vĩnh viễn', days: 0 }
+]
+
+/** Tab Admin: tình trạng bản quyền, nhập key; trên máy chủ phần mềm có thêm phần cấp key. */
+export function LicenseTab(): React.JSX.Element {
+  const [st, setSt] = useState<LicenseStatus | null>(null)
+  const [canIssue, setCanIssue] = useState(false)
+  const [who, setWho] = useState('')
+  const [code, setCode] = useState('')
+  const [days, setDays] = useState(365)
+  const [issued, setIssued] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    void window.ronbooth.license.status().then(setSt)
+    void window.ronbooth.license.canIssue().then(setCanIssue)
+  }, [])
+  if (!st) return <div />
+  return (
+    <div className="panel">
+      <h2>Bản quyền</h2>
+      <MachineCode code={st.machineCode} />
+      {st.state === 'licensed' && (
+        <p>
+          Đã kích hoạt cho <b>{st.licensedTo}</b>, {st.expiresAt ? `hạn đến ${fmtDate(st.expiresAt)}` : 'vĩnh viễn'}.
+        </p>
+      )}
+      {st.state === 'trial' && (
+        <p>
+          Đang dùng thử, còn <b>{st.daysLeft} ngày</b> (đến {fmtDate(st.trialEndsAt)}).
+        </p>
+      )}
+      {st.state === 'expired' && <p>Đã hết thời gian dùng thử.</p>}
+      <h3>{st.state === 'licensed' ? 'Nhập key khác (gia hạn)' : 'Nhập key'}</h3>
+      <ActivateForm onDone={setSt} />
+
+      {canIssue && (
+        <>
+          <h3 style={{ marginTop: 32 }}>Cấp key cho khách</h3>
+          <p className="hint">Chỉ hiện trên máy của bạn (máy có khoá bí mật). Khách gửi mã máy, bạn tạo key rồi gửi lại cho khách.</p>
+          <label>
+            Tên khách / studio
+            <input value={who} onChange={(e) => setWho(e.target.value)} />
+          </label>
+          <label>
+            Mã máy của khách (để trống = key dùng được trên mọi máy)
+            <input value={code} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+          </label>
+          <label>
+            Thời hạn
+            <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+              {DURATIONS.map((d) => (
+                <option key={d.days} value={d.days}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            disabled={!who.trim()}
+            onClick={() => {
+              setCopied(false)
+              void window.ronbooth.license.issue({ name: who, machineCode: code, days }).then(setIssued)
+            }}
+          >
+            Tạo key
+          </button>
+          {issued && (
+            <div className="issued-key">
+              <code>{issued}</code>
+              <button
+                onClick={() => {
+                  void navigator.clipboard.writeText(issued)
+                  setCopied(true)
+                }}
+              >
+                {copied ? 'Đã chép' : 'Chép key'}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

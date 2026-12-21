@@ -140,3 +140,18 @@ export interface PrintResult {
   printCount?: number
   limitReached?: boolean
 }
+
+/** Tình trạng bản quyền của máy. */
+export interface LicenseStatus {
+  /** unregistered: chưa đăng ký dùng thử; trial: đang dùng thử; expired: hết dùng thử; licensed: đã kích hoạt key. */
+  state: 'unregistered' | 'trial' | 'expired' | 'licensed'
+  machineCode: string
+  name?: string
+  phone?: string
+  trialDays?: number
+  trialEndsAt?: number
+  daysLeft?: number
+  licensedTo?: string
+  /** Ngày hết hạn của key (không có = vĩnh viễn). */
+  expiresAt?: number
+}
