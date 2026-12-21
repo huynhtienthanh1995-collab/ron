@@ -352,13 +352,17 @@ function registerIpc(): void {
       return { ok: false, limitReached: true, printCount: ev.printCount, error: 'Đã hết lượt in của sự kiện' }
     }
     const tpl = store.getTemplate(rec.templateId)
+    // Khung dải 2x6 ra máy in thứ 2 (cắt đôi) nếu đã cài; khung riêng của từng khung vẫn được ưu tiên.
+    const st = s.printer.strip
+    const toStrip = tpl?.paper === '2x6' && !!(st?.name || st?.cupsPageSize)
+    const dest = toStrip ? { name: st?.name || s.printer.name, size: st?.cupsPageSize } : { name: s.printer.name, size: s.printer.cupsPageSize }
     try {
       await printImage({
         imageFile: rec.compositeFile,
         orientation: tpl?.orientation ?? 'portrait',
         copies,
-        printerName: input.printerName || tpl?.printerName || s.printer.name,
-        cupsPageSize: tpl?.cupsPageSize
+        printerName: input.printerName || tpl?.printerName || dest.name,
+        cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size)
       })
       const updated = store.addPrints(ev.id, copies)
       store.updateSession({ ...rec, printed: rec.printed + copies })
@@ -377,7 +381,7 @@ function registerIpc(): void {
       process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.Print-Scanner-Settings.extension' : 'ms-settings:printers'
     )
   )
-  ipcMain.handle(IPC.printerTest, async (_e, printerName?: string) => {
+  ipcMain.handle(IPC.printerTest, async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean) => {
     const s = store.getSettings()
     const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
     // Ảnh thử: tờ 4x6 trắng có chữ, do giao diện tạo sẵn thì tốt hơn; ở đây in một khung đơn giản.
@@ -386,12 +390,21 @@ function registerIpc(): void {
       await win.loadURL(
         'data:text/html;charset=utf-8,' +
           encodeURIComponent(
-            '<body style="margin:0;width:1200px;height:1800px;display:flex;align-items:center;justify-content:center;border:20px solid #000;box-sizing:border-box;font:bold 90px sans-serif">RonBooth - in thử</body>'
+            strip
+              ? '<body style="margin:0;width:1200px;height:1800px;display:flex;font:bold 80px sans-serif">' +
+                  [1, 2]
+                    .map(
+                      (n) =>
+                        `<div style="flex:1;border:16px solid #000;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl">Dải ${n} - in thử cắt đôi</div>`
+                    )
+                    .join('') +
+                  '</body>'
+              : '<body style="margin:0;width:1200px;height:1800px;display:flex;align-items:center;justify-content:center;border:20px solid #000;box-sizing:border-box;font:bold 90px sans-serif">RonBooth - in thử</body>'
           )
       )
       const img = await win.webContents.capturePage()
       fs.writeFileSync(sample, img.toJPEG(92))
-      await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name })
+      await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize })
       return { ok: true }
     } catch (e) {
       return { ok: false, error: (e as Error).message }

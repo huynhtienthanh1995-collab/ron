@@ -113,8 +113,16 @@ export interface Settings {
     autoDetect?: boolean
   }
   printer: {
+    /** Máy in chính: khung 4x6 (không cắt). */
     name?: string
+    /** Khổ giấy CUPS của máy in chính (chỉ Mac). */
+    cupsPageSize?: string
     enabled: boolean
+    /**
+     * Máy in thứ 2 cho khung dải 2x6 (cắt đôi): bản sao máy DNP đã bật cắt, hoặc cùng máy nhưng khổ "div2" trên Mac.
+     * Trống = khung dải in ra máy in chính.
+     */
+    strip?: { name?: string; cupsPageSize?: string }
   }
   share: {
     enabled: boolean

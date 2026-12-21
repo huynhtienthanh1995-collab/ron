@@ -677,7 +677,6 @@ function CameraTab(): React.JSX.Element {
 function PrinterTab(): React.JSX.Element {
   const [s, save] = useSettings()
   const [printers, setPrinters] = useState<{ name: string; isDefault: boolean }[]>([])
-  const [msg, setMsg] = useState<string | null>(null)
   useEffect(() => {
     void window.ronbooth.printer.list().then(setPrinters)
   }, [])
@@ -689,10 +688,71 @@ function PrinterTab(): React.JSX.Element {
         <input type="checkbox" checked={s.printer.enabled} onChange={(e) => void save({ printer: { ...s.printer, enabled: e.target.checked } })} />
         Bật in ảnh
       </label>
+      <div className="printer-pair">
+        <PrinterBox
+          title="Máy in chính"
+          sub="Khung 4x6 (không cắt)"
+          printers={printers}
+          value={{ name: s.printer.name, cupsPageSize: s.printer.cupsPageSize }}
+          onChange={(v) => void save({ printer: { ...s.printer, name: v.name, cupsPageSize: v.cupsPageSize } })}
+          emptyLabel="Máy in mặc định của máy"
+        />
+        <PrinterBox
+          title="Máy in thứ 2"
+          sub="Khung dải 2x6 (cắt đôi)"
+          printers={printers}
+          strip
+          value={s.printer.strip ?? {}}
+          onChange={(v) => void save({ printer: { ...s.printer, strip: v.name || v.cupsPageSize ? v : undefined } })}
+          emptyLabel="Không dùng (in ra máy in chính)"
+        />
+      </div>
+      <p className="hint">
+        Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
+        trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows thêm một bản sao máy in DNP,
+        bật &quot;2inch cut&quot; trong Printing Preferences rồi chọn bản sao đó. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
+        thì vẫn theo máy in riêng đó.
+      </p>
+      <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
+    </div>
+  )
+}
+
+function PrinterBox({
+  title,
+  sub,
+  printers,
+  value,
+  onChange,
+  emptyLabel,
+  strip
+}: {
+  title: string
+  sub: string
+  printers: { name: string; isDefault: boolean }[]
+  value: { name?: string; cupsPageSize?: string }
+  onChange: (v: { name?: string; cupsPageSize?: string }) => void
+  emptyLabel: string
+  strip?: boolean
+}): React.JSX.Element {
+  const [platform, setPlatform] = useState('')
+  const [sizes, setSizes] = useState<{ value: string; label: string; isDefault: boolean }[]>([])
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    void window.ronbooth.app.platform().then(setPlatform)
+  }, [])
+  useEffect(() => {
+    if (platform === 'darwin') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
+  }, [platform, value.name])
+  const off = strip && !value.name && !value.cupsPageSize
+  return (
+    <div className="printer-box">
+      <h3>{title}</h3>
+      <p className="hint">{sub}</p>
       <label>
-        Máy in mặc định
-        <select value={s.printer.name ?? ''} onChange={(e) => void save({ printer: { ...s.printer, name: e.target.value || undefined } })}>
-          <option value="">Máy in mặc định của máy</option>
+        Máy in
+        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined })}>
+          <option value="">{emptyLabel}</option>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
               {p.name}
@@ -701,22 +761,31 @@ function PrinterTab(): React.JSX.Element {
           ))}
         </select>
       </label>
-      <p className="hint">
-        Khung dải 2x6: in 2 dải trên giấy 4x6 rồi cắt đôi. Trên Windows: thêm một bản sao máy in DNP, bật "2inch cut" trong Printing
-        Preferences, rồi chọn máy in đó ở mục "Máy in riêng" của khung dải. Trên Mac: sửa khung dải, chọn khổ giấy có "div2" ở mục
-        "Khổ giấy của driver". Chi tiết trong docs/may-in.md.
-      </p>
+      {platform === 'darwin' && sizes.length > 0 && (
+        <label>
+          Khổ giấy của driver
+          <select value={value.cupsPageSize ?? ''} onChange={(e) => onChange({ ...value, cupsPageSize: e.target.value || undefined })}>
+            <option value="">Khổ mặc định của driver</option>
+            {sizes.map((z) => (
+              <option key={z.value} value={z.value}>
+                {z.label}
+                {/div2|cut/i.test(z.value) ? ' (cắt đôi)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <button
+        disabled={off}
         onClick={async () => {
           setMsg('Đang gửi lệnh in thử…')
-          const r = await window.ronbooth.printer.test(s.printer.name)
+          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip)
           setMsg(r.ok ? 'Đã gửi lệnh in thử' : `Lỗi: ${r.error}`)
         }}
       >
         In thử
       </button>
       {msg && <p>{msg}</p>}
-      <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
     </div>
   )
 }
