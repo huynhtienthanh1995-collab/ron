@@ -42,6 +42,79 @@ function MachineCode({ code }: { code: string }): React.JSX.Element {
   )
 }
 
+/** Đăng ký / đăng nhập bằng email: nhận mã 6 số qua mail rồi nhập vào. */
+function EmailLogin({ onDone, onHaveKey }: { onDone: (s: LicenseStatus) => void; onHaveKey: () => void }): React.JSX.Element {
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const send = async (): Promise<void> => {
+    setBusy(true)
+    setErr(null)
+    const r = await window.ronbooth.license.requestCode(email)
+    setBusy(false)
+    if (r.ok) setSent(true)
+    else setErr(r.error ?? 'Không gửi được mã.')
+  }
+  const verify = async (): Promise<void> => {
+    setBusy(true)
+    setErr(null)
+    const r = await window.ronbooth.license.verifyCode({ email, code, name, phone })
+    setBusy(false)
+    if (r.ok && r.status) onDone(r.status)
+    else setErr(r.error ?? 'Mã không đúng.')
+  }
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  return !sent ? (
+    <>
+      <h1>Đăng ký dùng thử</h1>
+      <p className="hint">Dùng thử đầy đủ tính năng trong 7 ngày. Đã có tài khoản thì nhập đúng email cũ để đăng nhập.</p>
+      <label>
+        Email (Gmail hoặc email bất kỳ)
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+      </label>
+      <label>
+        Tên của bạn / studio
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        Số điện thoại
+        <input value={phone} inputMode="tel" onChange={(e) => setPhone(e.target.value)} />
+      </label>
+      {err && <p className="license-err">{err}</p>}
+      <button disabled={!emailOk || busy} onClick={() => void send()}>
+        {busy ? 'Đang gửi…' : 'Gửi mã xác nhận vào email'}
+      </button>
+      <button className="link" onClick={onHaveKey}>
+        Tôi đã có key
+      </button>
+    </>
+  ) : (
+    <>
+      <h1>Nhập mã xác nhận</h1>
+      <p className="hint">
+        Mã 6 số đã gửi tới <b>{email.trim()}</b>. Không thấy thì xem thư mục Spam / Quảng cáo.
+      </p>
+      <input className="otp" value={code} inputMode="numeric" maxLength={6} autoFocus onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+      {err && <p className="license-err">{err}</p>}
+      <button disabled={code.length !== 6 || busy} onClick={() => void verify()}>
+        {busy ? 'Đang kiểm tra…' : 'Xác nhận'}
+      </button>
+      <div className="row between">
+        <button className="link" onClick={() => setSent(false)}>
+          Đổi email
+        </button>
+        <button className="link" disabled={busy} onClick={() => void send()}>
+          Gửi lại mã
+        </button>
+      </div>
+    </>
+  )
+}
+
 /**
  * Chặn app khi chưa đăng ký dùng thử hoặc đã hết hạn dùng thử; còn lại hiện app bình thường.
  */
@@ -63,7 +136,9 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
     <div className="license-screen">
       <div className="license-card">
         <div className="brand">RonBooth</div>
-        {signup && !haveKey ? (
+        {signup && !haveKey && st.server ? (
+          <EmailLogin onDone={setSt} onHaveKey={() => setHaveKey(true)} />
+        ) : signup && !haveKey ? (
           <>
             <h1>Đăng ký dùng thử</h1>
             <p className="hint">Dùng thử đầy đủ tính năng trong {st.trialDays ?? 7} ngày. Sau đó nhập key để tiếp tục sử dụng.</p>
@@ -84,11 +159,22 @@ export function LicenseGate({ children }: { children: React.ReactNode }): React.
           </>
         ) : (
           <>
-            <h1>{signup ? 'Kích hoạt RonBooth' : 'Hết thời gian dùng thử'}</h1>
+            <h1>{signup ? 'Kích hoạt RonBooth' : st.expiresAt ? 'Bản quyền đã hết hạn' : 'Hết thời gian dùng thử'}</h1>
             <p className="hint">
-              {signup ? '' : `Bản dùng thử đã hết hạn ngày ${fmtDate(st.trialEndsAt)}. `}
-              Gửi <b>mã máy</b> bên dưới cho RonBooth để nhận key, rồi dán key vào ô dưới.
+              {st.email && <>Tài khoản <b>{st.email}</b>. </>}
+              {signup ? '' : st.expiresAt ? `Bản quyền hết hạn ngày ${fmtDate(st.expiresAt)}. ` : st.trialEndsAt ? `Bản dùng thử đã hết hạn ngày ${fmtDate(st.trialEndsAt)}. ` : ''}
+              {st.email
+                ? 'Liên hệ RonBooth để gia hạn, sau đó bấm Kiểm tra lại. Hoặc dán key vào ô dưới.'
+                : 'Gửi mã máy bên dưới cho RonBooth để nhận key, rồi dán key vào ô dưới.'}
             </p>
+            {st.email && (
+              <div className="row">
+                <button onClick={() => void window.ronbooth.license.refresh().then(setSt)}>Kiểm tra lại</button>
+                <button className="ghost" onClick={() => void window.ronbooth.license.logout().then(setSt)}>
+                  Đăng nhập email khác
+                </button>
+              </div>
+            )}
             <MachineCode code={st.machineCode} />
             <ActivateForm onDone={setSt} />
             {signup && (
@@ -150,6 +236,16 @@ export function LicenseTab(): React.JSX.Element {
         </p>
       )}
       {st.state === 'expired' && <p>Đã hết thời gian dùng thử.</p>}
+      {st.email && (
+        <div className="row">
+          <span>
+            Tài khoản: <b>{st.email}</b>
+          </span>
+          <button className="ghost" onClick={() => void window.ronbooth.license.refresh().then(setSt)}>
+            Kiểm tra lại với máy chủ
+          </button>
+        </div>
+      )}
       <h3>{st.state === 'licensed' ? 'Nhập key khác (gia hạn)' : 'Nhập key'}</h3>
       <ActivateForm onDone={setSt} />
 

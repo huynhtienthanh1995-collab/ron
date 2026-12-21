@@ -1,0 +1,7 @@
+{
+  "name": "ronbooth-license-server",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node index.mjs" },
+  "dependencies": { "nodemailer": "^7.0.0" }
+}

@@ -73,7 +73,11 @@ const api: RonBoothApi = {
     startTrial: (n, p) => inv(IPC.licenseStartTrial, n, p),
     activate: (k) => inv(IPC.licenseActivate, k),
     canIssue: () => inv(IPC.licenseCanIssue),
-    issue: (i) => inv(IPC.licenseIssue, i)
+    issue: (i) => inv(IPC.licenseIssue, i),
+    requestCode: (e) => inv(IPC.licenseRequestCode, e),
+    verifyCode: (i) => inv(IPC.licenseVerifyCode, i),
+    refresh: () => inv(IPC.licenseRefresh),
+    logout: () => inv(IPC.licenseLogout)
   },
   app: {
     version: () => inv(IPC.appVersion),

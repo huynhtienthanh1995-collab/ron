@@ -85,6 +85,11 @@ export interface RonBoothApi {
     /** Máy này có khoá bí mật để cấp key không (chỉ máy chủ phần mềm). */
     canIssue(): Promise<boolean>
     issue(input: { name: string; machineCode: string; days: number }): Promise<string>
+    /** Đăng ký / đăng nhập bằng email qua máy chủ tài khoản. Lỗi thì trả về error. */
+    requestCode(email: string): Promise<{ ok: boolean; error?: string }>
+    verifyCode(input: { email: string; code: string; name?: string; phone?: string }): Promise<{ ok: boolean; error?: string; status?: LicenseStatus }>
+    refresh(): Promise<LicenseStatus>
+    logout(): Promise<LicenseStatus>
   }
   app: {
     version(): Promise<string>
@@ -138,6 +143,10 @@ export const IPC = {
   licenseActivate: 'license:activate',
   licenseCanIssue: 'license:can-issue',
   licenseIssue: 'license:issue',
+  licenseRequestCode: 'license:request-code',
+  licenseVerifyCode: 'license:verify-code',
+  licenseRefresh: 'license:refresh',
+  licenseLogout: 'license:logout',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',

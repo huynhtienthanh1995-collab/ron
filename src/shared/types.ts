@@ -154,4 +154,8 @@ export interface LicenseStatus {
   licensedTo?: string
   /** Ngày hết hạn của key (không có = vĩnh viễn). */
   expiresAt?: number
+  /** Email tài khoản đã đăng nhập. */
+  email?: string
+  /** Có máy chủ tài khoản thì đăng ký bằng email; không thì dùng thử tính trên máy. */
+  server?: string
 }

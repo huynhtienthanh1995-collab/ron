@@ -311,6 +311,23 @@ function registerIpc(): void {
   ipcMain.handle(IPC.licenseActivate, (_e, key: string) => license.activate(key))
   ipcMain.handle(IPC.licenseCanIssue, () => fs.existsSync(ownerKeyFile()))
   ipcMain.handle(IPC.licenseIssue, (_e, input: { name: string; machineCode: string; days: number }) => issueKey(input))
+  ipcMain.handle(IPC.licenseRequestCode, async (_e, email: string) => {
+    try {
+      await license.requestCode(email)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  })
+  ipcMain.handle(IPC.licenseVerifyCode, async (_e, input: { email: string; code: string; name?: string; phone?: string }) => {
+    try {
+      return { ok: true, status: await license.verifyCode(input) }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  })
+  ipcMain.handle(IPC.licenseRefresh, () => license.refresh())
+  ipcMain.handle(IPC.licenseLogout, () => license.logout())
 
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)
@@ -331,6 +348,9 @@ app.whenReady().then(async () => {
   // Chép bù ảnh còn thiếu (vd. lúc trước NAS chưa kết nối), rồi kiểm tra lại mỗi 5 phút.
   void albumSyncCurrent()
   setInterval(() => void albumSyncCurrent(), 5 * 60 * 1000)
+  // Lấy key mới từ máy chủ tài khoản (gia hạn, khoá) lúc mở app và mỗi 6 giờ.
+  void license.refresh()
+  setInterval(() => void license.refresh(), 6 * 60 * 60 * 1000)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
