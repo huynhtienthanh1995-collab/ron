@@ -6,6 +6,7 @@ import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
 import { driveFolderUrl, ensureEventFolders, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager } from './camera/manager'
+import type { CameraPropKey } from '@shared/camera-props'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listCupsPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
@@ -193,6 +194,8 @@ function registerIpc(): void {
     })
   )
   ipcMain.handle(IPC.cameraStopLive, () => camera.stopLiveView())
+  ipcMain.handle(IPC.cameraProps, () => camera.props())
+  ipcMain.handle(IPC.cameraSetProp, (_e, key: CameraPropKey, value: string) => camera.setProp(key, String(value)))
   ipcMain.handle(IPC.cameraCapture, async () => {
     requireLicense()
     return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`

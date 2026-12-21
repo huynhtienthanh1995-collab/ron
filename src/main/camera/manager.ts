@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { CameraProp, CameraPropKey } from '@shared/camera-props'
 import type { CameraDriverKind, CameraStatus } from '@shared/types'
 import { GPhotoDriver } from './gphoto'
 import { HelperDriver } from './helper'
@@ -58,6 +59,16 @@ export class CameraManager {
 
   async stopLiveView(): Promise<void> {
     await this.driver?.stopLiveView()
+  }
+
+  async props(): Promise<CameraProp[]> {
+    if (!this.driver?.props) return []
+    return this.driver.props()
+  }
+
+  async setProp(key: CameraPropKey, value: string): Promise<CameraProp[]> {
+    if (!this.driver?.setProp) throw new Error('Máy ảnh này không chỉnh thông số được từ app')
+    return this.driver.setProp(key, value)
   }
 
   async capture(): Promise<Buffer> {

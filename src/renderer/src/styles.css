@@ -206,3 +206,10 @@ tr.current td { background: #1f1f26; }
 button.link { background: none; border: none; padding: 0; color: #f25500; text-decoration: underline; cursor: pointer; font: inherit; }
 .driver-row button { white-space: nowrap; flex-shrink: 0; }
 .driver-box > .row { display: flex; align-items: center; gap: 12px; }
+
+/* Thông số chụp */
+.cam-controls { margin: 20px 0; display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+.cam-controls > .row { display: flex; align-items: center; gap: 12px; }
+.cam-controls h3 { margin: 0; }
+.cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.cam-readonly { padding: 10px 12px; border-radius: 8px; background: #ffffff08; color: var(--muted); }

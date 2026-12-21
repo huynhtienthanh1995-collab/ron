@@ -1,7 +1,7 @@
 // ronbooth-sony-helper: điều khiển máy ảnh Sony Alpha qua USB bằng Sony Camera Remote SDK.
 // Nói chuyện với RonBooth qua stdin/stdout theo native/common/protocol.hpp.
 //
-// Lệnh hỗ trợ: connect, liveview, capture, disconnect, ping
+// Lệnh hỗ trợ: connect, liveview, capture, disconnect, ping, props, set
 //
 // Yêu cầu trên máy ảnh: bật "PC Remote" (Menu > Network/Setup > PC Remote Function),
 // kết nối USB chế độ "PC Remote", và đặt "Still Img. Save Dest." là "PC Only".
@@ -15,8 +15,12 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
+#include <iterator>
+#include <thread>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -135,6 +139,98 @@ void setSaveToPc() {
   SDK::SetDeviceProperty(handle, &prop);
 }
 
+// Cho phép app đổi thông số chụp (thay vì nút xoay trên máy).
+void setPcRemotePriority() {
+  SDK::CrDeviceProperty prop;
+  prop.SetCode(SDK::CrDevicePropertyCode::CrDeviceProperty_PriorityKeySettings);
+  prop.SetCurrentValue(SDK::CrPriorityKeySettings::CrPriorityKey_PCRemote);
+  prop.SetValueType(SDK::CrDataType::CrDataType_UInt32Array);
+  SDK::SetDeviceProperty(handle, &prop);
+}
+
+// Thông số chụp chỉnh được từ app. Helper chỉ trả mã thô của SDK; app đổi mã ra chữ (src/shared/camera-props.ts).
+struct PropDef {
+  const char* key;
+  CrInt32u code;
+};
+const PropDef kProps[] = {
+    {"mode", SDK::CrDevicePropertyCode::CrDeviceProperty_ExposureProgramMode},
+    {"iso", SDK::CrDevicePropertyCode::CrDeviceProperty_IsoSensitivity},
+    {"av", SDK::CrDevicePropertyCode::CrDeviceProperty_FNumber},
+    {"tv", SDK::CrDevicePropertyCode::CrDeviceProperty_ShutterSpeed},
+    {"ev", SDK::CrDevicePropertyCode::CrDeviceProperty_ExposureBiasCompensation},
+    {"wb", SDK::CrDevicePropertyCode::CrDeviceProperty_WhiteBalance},
+};
+std::map<std::string, SDK::CrDataType> propTypes;
+
+long long readElem(const CrInt8u* p, int size, bool sign) {
+  unsigned long long v = 0;
+  std::memcpy(&v, p, size);
+  if (sign && size < 8 && (v >> (size * 8 - 1)) & 1) v |= ~0ULL << (size * 8);
+  return static_cast<long long>(v);
+}
+
+std::string propsJson() {
+  CrInt32u codes[std::size(kProps)];
+  for (size_t i = 0; i < std::size(kProps); ++i) codes[i] = kProps[i].code;
+  SDK::CrDeviceProperty* props = nullptr;
+  CrInt32 n = 0;
+  auto err = SDK::GetSelectDeviceProperties(handle, static_cast<CrInt32u>(std::size(kProps)), codes, &props, &n);
+  if (CR_FAILED(err) || !props) throw std::runtime_error("Không đọc được thông số máy Sony " + hex(err));
+  std::string j = "\"props\":[";
+  bool first = true;
+  for (CrInt32 i = 0; i < n; ++i) {
+    const auto& p = props[i];
+    const char* key = nullptr;
+    for (const auto& d : kProps) if (d.code == p.GetCode()) key = d.key;
+    if (!key || !p.IsGetEnableCurrentValue()) continue;
+    auto type = p.GetValueType();
+    propTypes[key] = type;
+    const int base = type & 0x0F;
+    const int size = base == 1 ? 1 : base == 2 ? 2 : base == 3 ? 4 : 8;
+    const bool sign = (type & SDK::CrDataType::CrDataType_SignBit) != 0;
+    if (!first) j += ",";
+    first = false;
+    const CrInt64u cur = p.GetCurrentValue();
+    const long long value = sign ? readElem(reinterpret_cast<const CrInt8u*>(&cur), size, true) : static_cast<long long>(cur);
+    j += "{\"key\":\"" + std::string(key) + "\",\"value\":" + std::to_string(value);
+    j += ",\"writable\":" + std::string(p.IsSetEnableCurrentValue() ? "true" : "false") + ",\"options\":[";
+    const CrInt8u* vals = p.GetSetValues();
+    CrInt32u bytes = p.GetSetValueSize();
+    if (!vals || bytes == 0) {
+      vals = p.GetValues();
+      bytes = p.GetValueSize();
+    }
+    if (type & SDK::CrDataType::CrDataType_RangeBit) bytes = 0;  // dạng khoảng: chỉ hiện giá trị hiện tại
+    for (CrInt32u off = 0; vals && off + size <= bytes; off += size) {
+      if (off) j += ",";
+      j += std::to_string(readElem(vals + off, size, sign));
+    }
+    j += "]}";
+  }
+  SDK::ReleaseDeviceProperties(handle, props);
+  return j + "]";
+}
+
+void setProp(const std::string& key, long long value) {
+  for (const auto& d : kProps) {
+    if (key != d.key) continue;
+    auto it = propTypes.find(key);
+    if (it == propTypes.end()) propsJson();
+    it = propTypes.find(key);
+    if (it == propTypes.end()) throw std::runtime_error("Máy ảnh không có thông số " + key);
+    SDK::CrDeviceProperty prop;
+    prop.SetCode(d.code);
+    prop.SetCurrentValue(static_cast<CrInt64u>(value));
+    prop.SetValueType(static_cast<SDK::CrDataType>(it->second & ~(SDK::CrDataType::CrDataType_ArrayBit | SDK::CrDataType::CrDataType_RangeBit)));
+    auto err = SDK::SetDeviceProperty(handle, &prop);
+    if (CR_FAILED(err)) throw std::runtime_error("Máy Sony không cho đổi " + key + " " + hex(err));
+    std::this_thread::sleep_for(300ms);  // máy cần chút thời gian để áp giá trị mới
+    return;
+  }
+  throw std::runtime_error("Thông số không hỗ trợ: " + key);
+}
+
 std::string connect() {
   releaseCamera();
   auto err = SDK::EnumCameraObjects(&enumInfo);
@@ -167,6 +263,7 @@ std::string connect() {
   auto prefix = toCr("RB");
   SDK::SetSaveInfo(handle, dir.data(), prefix.data(), -1);
   setSaveToPc();
+  setPcRemotePriority();
   return model.empty() ? "Sony" : model;
 }
 
@@ -242,6 +339,16 @@ int main() {
         if (!handle) throw std::runtime_error("Chưa kết nối máy ảnh");
         auto path = capture();
         out.ok(c->id, Responder::field("path", path) + ",\"temp\":true");
+      } else if (c->cmd == "props") {
+        if (!handle) throw std::runtime_error("Chưa kết nối máy ảnh");
+        out.ok(c->id, propsJson());
+      } else if (c->cmd == "set") {
+        if (!handle) throw std::runtime_error("Chưa kết nối máy ảnh");
+        auto key = ronbooth::jsonField(c->raw, "key");
+        auto value = ronbooth::jsonField(c->raw, "value");
+        if (!key || !value) throw std::runtime_error("Thiếu key hoặc value");
+        setProp(*key, std::stoll(*value));
+        out.ok(c->id, propsJson());
       } else if (c->cmd == "disconnect") {
         releaseCamera();
         out.ok(c->id);

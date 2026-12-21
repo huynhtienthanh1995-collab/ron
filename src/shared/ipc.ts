@@ -1,3 +1,4 @@
+import type { CameraProp, CameraPropKey } from './camera-props'
 import type { UsbPrinter } from './printer-drivers'
 import type {
   AlbumStatus,
@@ -43,6 +44,9 @@ export interface RonBoothApi {
     stopLiveView(): Promise<void>
     /** Chụp bằng máy ảnh rời; trả về data URL JPEG. */
     capture(): Promise<string>
+    /** Thông số chụp của máy ảnh rời (ISO, khẩu độ, tốc độ, bù sáng, cân bằng trắng). */
+    props(): Promise<CameraProp[]>
+    setProp(key: CameraPropKey, value: string): Promise<CameraProp[]>
     onLiveViewFrame(cb: (dataUrl: string) => void): () => void
   }
   session: {
@@ -134,6 +138,8 @@ export const IPC = {
   cameraStartLive: 'camera:start-live',
   cameraStopLive: 'camera:stop-live',
   cameraCapture: 'camera:capture',
+  cameraProps: 'camera:props',
+  cameraSetProp: 'camera:set-prop',
   cameraFrame: 'camera:frame',
   sessionSave: 'session:save',
   sessionList: 'session:list',

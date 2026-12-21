@@ -1,7 +1,7 @@
 // ronbooth-canon-helper: điều khiển máy ảnh Canon EOS qua USB bằng Canon EDSDK.
 // Nói chuyện với RonBooth qua stdin/stdout theo native/common/protocol.hpp.
 //
-// Lệnh hỗ trợ: connect, liveview, capture, disconnect, ping
+// Lệnh hỗ trợ: connect, liveview, capture, disconnect, ping, props, set
 //
 // Chạy được trên Windows và macOS.
 // Mọi lời gọi EDSDK chạy trên luồng chính; luồng chính đồng thời gọi EdsGetEvent()
@@ -228,6 +228,52 @@ std::string capture() {
   return lastDownloaded;
 }
 
+// Thông số chụp chỉnh được từ app. Helper chỉ trả mã thô của EDSDK; app đổi mã ra chữ (src/shared/camera-props.ts).
+struct PropDef {
+  const char* key;
+  EdsPropertyID id;
+};
+const PropDef kProps[] = {
+    {"mode", kEdsPropID_AEMode},
+    {"iso", kEdsPropID_ISOSpeed},
+    {"av", kEdsPropID_Av},
+    {"tv", kEdsPropID_Tv},
+    {"ev", kEdsPropID_ExposureCompensation},
+    {"wb", kEdsPropID_WhiteBalance},
+};
+
+std::string propsJson() {
+  pump(50ms);
+  std::string j = "\"props\":[";
+  bool first = true;
+  for (const auto& p : kProps) {
+    EdsInt32 value = 0;
+    if (EdsGetPropertyData(camera, p.id, 0, sizeof(value), &value) != EDS_ERR_OK) continue;
+    EdsPropertyDesc desc = {};
+    EdsGetPropertyDesc(camera, p.id, &desc);
+    if (!first) j += ",";
+    first = false;
+    j += "{\"key\":\"" + std::string(p.key) + "\",\"value\":" + std::to_string(value) + ",\"options\":[";
+    for (int i = 0; i < desc.numElements && i < 128; ++i) {
+      if (i) j += ",";
+      j += std::to_string(desc.propDesc[i]);
+    }
+    j += "]}";
+  }
+  return j + "]";
+}
+
+void setProp(const std::string& key, EdsInt32 value) {
+  for (const auto& p : kProps) {
+    if (key != p.key) continue;
+    EdsError err = EdsSetPropertyData(camera, p.id, 0, sizeof(value), &value);
+    if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err) + (err == EDS_ERR_DEVICE_BUSY ? "" : " (máy ảnh không cho đổi thông số này ở chế độ chụp hiện tại)"));
+    pump(100ms);
+    return;
+  }
+  throw std::runtime_error("Thông số không hỗ trợ: " + key);
+}
+
 }  // namespace
 
 int main() {
@@ -263,6 +309,16 @@ int main() {
         if (!sessionOpen) throw std::runtime_error("Chưa kết nối máy ảnh");
         auto path = capture();
         out.ok(c->id, Responder::field("path", path) + ",\"temp\":true");
+      } else if (c->cmd == "props") {
+        if (!sessionOpen) throw std::runtime_error("Chưa kết nối máy ảnh");
+        out.ok(c->id, propsJson());
+      } else if (c->cmd == "set") {
+        if (!sessionOpen) throw std::runtime_error("Chưa kết nối máy ảnh");
+        auto key = ronbooth::jsonField(c->raw, "key");
+        auto value = ronbooth::jsonField(c->raw, "value");
+        if (!key || !value) throw std::runtime_error("Thiếu key hoặc value");
+        setProp(*key, static_cast<EdsInt32>(std::stoll(*value)));
+        out.ok(c->id, propsJson());
       } else if (c->cmd == "disconnect") {
         stopEvf();
         closeCamera();

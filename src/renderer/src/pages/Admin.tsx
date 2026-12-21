@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CameraControls } from '../components/CameraControls'
 import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
@@ -496,6 +497,7 @@ function CameraTab(): React.JSX.Element {
           </button>
         </div>
       )}
+      {s.camera.driver !== 'webcam' && <CameraControls driver={s.camera.driver} />}
       {status && (
         <p className={status.connected ? 'ok' : 'err'}>
           {status.connected ? `Đã kết nối ${status.model ?? ''}` : `Chưa kết nối${status.message ? `: ${status.message}` : ''}`}

@@ -27,6 +27,7 @@ namespace ronbooth {
 struct Command {
   long long id = 0;
   std::string cmd;
+  std::string raw;  // cả dòng lệnh, để đọc thêm tham số (key, value…)
 };
 
 // Lấy giá trị của một khoá trong JSON phẳng (đủ dùng cho lệnh đơn giản của app).
@@ -59,6 +60,7 @@ inline std::optional<Command> parseCommand(const std::string& line) {
     return std::nullopt;
   }
   c.cmd = *cmd;
+  c.raw = line;
   return c;
 }
 

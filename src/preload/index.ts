@@ -31,6 +31,8 @@ const api: RonBoothApi = {
     startLiveView: () => inv(IPC.cameraStartLive),
     stopLiveView: () => inv(IPC.cameraStopLive),
     capture: () => inv(IPC.cameraCapture),
+    props: () => inv(IPC.cameraProps),
+    setProp: (k, v) => inv(IPC.cameraSetProp, k, v),
     onLiveViewFrame: (cb) => {
       const h = (_e: unknown, dataUrl: string): void => cb(dataUrl)
       ipcRenderer.on(IPC.cameraFrame, h)

@@ -1,3 +1,4 @@
+import type { CameraProp, CameraPropKey } from '@shared/camera-props'
 import type { CameraDriverKind, CameraStatus } from '@shared/types'
 
 /** Một driver máy ảnh chạy ở main process (máy ảnh rời qua USB). */
@@ -11,4 +12,7 @@ export interface CameraDriver {
   stopLiveView(): Promise<void>
   /** Chụp một tấm và trả về JPEG gốc. */
   capture(): Promise<Buffer>
+  /** Thông số chụp (ISO, khẩu độ, tốc độ…), nếu driver hỗ trợ. */
+  props?(): Promise<CameraProp[]>
+  setProp?(key: CameraPropKey, value: string): Promise<CameraProp[]>
 }

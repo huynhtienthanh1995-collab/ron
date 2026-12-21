@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
 import readline from 'node:readline'
+import { describeProps, type CameraProp, type CameraPropKey, type RawProp } from '@shared/camera-props'
 import type { CameraDriverKind, CameraStatus } from '@shared/types'
 import type { CameraDriver } from './types'
 
@@ -73,7 +74,7 @@ export class HelperDriver implements CameraDriver {
     else p.reject(new Error(msg.error || 'Lỗi máy ảnh'))
   }
 
-  private call(cmd: string, timeoutMs = 10000): Promise<HelperReply> {
+  private call(cmd: string, timeoutMs = 10000, extra: Record<string, string | number> = {}): Promise<HelperReply> {
     const proc = this.ensureProc()
     const id = this.nextId++
     return new Promise((resolve, reject) => {
@@ -82,7 +83,7 @@ export class HelperDriver implements CameraDriver {
         reject(new Error(`Máy ảnh không phản hồi lệnh "${cmd}"`))
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
-      proc.stdin.write(JSON.stringify({ id, cmd }) + '\n')
+      proc.stdin.write(JSON.stringify({ id, cmd, ...extra }) + '\n')
     })
   }
 
@@ -127,6 +128,22 @@ export class HelperDriver implements CameraDriver {
     this.liveTimer = null
   }
 
+  private brand(): 'canon' | 'sony' {
+    return this.kind === 'sony' ? 'sony' : 'canon'
+  }
+
+  async props(): Promise<CameraProp[]> {
+    if (!this.st.connected) await this.connect()
+    const r = await this.call('props', 10000)
+    return describeProps(this.brand(), r.props ?? [])
+  }
+
+  async setProp(key: CameraPropKey, value: string): Promise<CameraProp[]> {
+    if (!/^-?\d+$/.test(value)) throw new Error('Giá trị không hợp lệ')
+    const r = await this.call('set', 10000, { key, value: Number(value) })
+    return describeProps(this.brand(), r.props ?? [])
+  }
+
   async capture(): Promise<Buffer> {
     const r = await this.call('capture', 30000)
     if (r.jpeg) return Buffer.from(r.jpeg, 'base64')
@@ -148,4 +165,5 @@ interface HelperReply {
   jpeg?: string
   path?: string
   temp?: boolean
+  props?: RawProp[]
 }

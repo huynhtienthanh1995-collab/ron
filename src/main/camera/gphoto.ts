@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { CameraProp, CameraPropKey } from '@shared/camera-props'
 import type { CameraStatus } from '@shared/types'
 import type { CameraDriver } from './types'
 
@@ -57,6 +58,53 @@ export function parseAutoDetect(out: string): { model: string; port: string }[] 
 export function liveViewArgs(model?: string): string[] {
   const big = /canon/i.test(model ?? '') ? ['--set-config', 'liveviewsize=0'] : []
   return [...big, '--capture-movie', '--stdout']
+}
+
+/** Tên mục cài đặt của gphoto2 cho từng thông số (mỗi hãng đặt tên hơi khác). */
+const GP_NAMES: Record<CameraPropKey, string[]> = {
+  mode: ['autoexposuremode', 'expprogram', 'exposureprogram'],
+  iso: ['iso', 'isospeed'],
+  av: ['aperture', 'f-number', 'fnumber'],
+  tv: ['shutterspeed', 'shutterspeed2'],
+  ev: ['exposurecompensation', 'exposurecompensation2'],
+  wb: ['whitebalance']
+}
+
+/** Đọc kết quả `gphoto2 --list-all-config` thành danh sách thông số chụp. */
+export function parseGphotoConfig(out: string): CameraProp[] {
+  const blocks = new Map<string, { label: string; current: string; choices: string[]; readonly: boolean; type: string }>()
+  let name = ''
+  let cur: { label: string; current: string; choices: string[]; readonly: boolean; type: string } | null = null
+  for (const line of out.split(/\r?\n/)) {
+    if (line.startsWith('/')) {
+      name = line.trim().split('/').pop() ?? ''
+      cur = { label: '', current: '', choices: [], readonly: false, type: '' }
+      blocks.set(name, cur)
+    } else if (cur) {
+      const m = /^(\w+):\s?(.*)$/.exec(line)
+      if (!m) continue
+      if (m[1] === 'Label') cur.label = m[2]
+      else if (m[1] === 'Current') cur.current = m[2]
+      else if (m[1] === 'Readonly') cur.readonly = m[2].trim() === '1'
+      else if (m[1] === 'Type') cur.type = m[2].trim()
+      else if (m[1] === 'Choice') cur.choices.push(m[2].replace(/^\d+\s/, ''))
+    }
+  }
+  const props: CameraProp[] = []
+  for (const key of Object.keys(GP_NAMES) as CameraPropKey[]) {
+    const n = GP_NAMES[key].find((x) => blocks.has(x))
+    if (!n) continue
+    const b = blocks.get(n)!
+    const choices = [...new Set(b.choices)]
+    props.push({
+      key,
+      value: `${n}=${b.current}`,
+      label: b.current,
+      options: choices.map((c) => ({ value: `${n}=${c}`, label: c })),
+      writable: key !== 'mode' && !b.readonly && (b.type === 'RADIO' || b.type === 'MENU') && choices.length > 1
+    })
+  }
+  return props
 }
 
 export function findGphoto2(candidates = ['/opt/homebrew/bin/gphoto2', '/usr/local/bin/gphoto2', '/usr/bin/gphoto2']): string {
@@ -167,6 +215,36 @@ export class GPhotoDriver implements CameraDriver {
       })
       p.kill('SIGINT')
     })
+  }
+
+  /** Đọc thông số chụp (tạm dừng live view vì gphoto2 cần cổng USB). */
+  props(): Promise<CameraProp[]> {
+    return this.exclusive(async () => parseGphotoConfig(await this.gp(['--list-all-config'], 30000)))
+  }
+
+  /** value có dạng "tên-mục=giá-trị" như props() trả về. */
+  setProp(_key: CameraPropKey, value: string): Promise<CameraProp[]> {
+    return this.exclusive(async () => {
+      await this.gp(['--set-config', value], 20000)
+      return parseGphotoConfig(await this.gp(['--list-all-config'], 30000))
+    })
+  }
+
+  /** Chạy một việc cần cổng USB: dừng live view, làm, rồi bật lại. */
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const job = this.busy.then(async () => {
+      const resume = this.onFrame
+      await this.stopProc()
+      try {
+        await sleep(this.settleMs)
+        await this.freeUsb()
+        return await fn()
+      } finally {
+        if (resume) void this.startLiveView(resume)
+      }
+    })
+    this.busy = job.catch(() => undefined)
+    return job
   }
 
   capture(): Promise<Buffer> {
