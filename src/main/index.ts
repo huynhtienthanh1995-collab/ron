@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { BoothEvent, Settings, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
+import { syncEvent, syncSession } from './album'
 import { CameraManager } from './camera/manager'
 import { listCupsPageSizes, listPrinters, printImage } from './print'
 import { ShareServer } from './share'
@@ -19,6 +20,37 @@ const share = new ShareServer(
   (id) => store.findSession(id),
   (rec) => store.getEvent(rec.eventId)?.name ?? 'RonBooth'
 )
+
+// ---- Album (Google Drive / NAS qua thư mục đồng bộ) ----
+const albumState: Omit<AlbumStatus, 'folders'> = { lastRun: null, copied: 0, errors: [] }
+let albumBusy: Promise<unknown> = Promise.resolve()
+
+function albumStatus(): AlbumStatus {
+  return { folders: store.getSettings().album.folders, ...albumState }
+}
+
+/** Xếp hàng các lần chép để không chạy chồng lên nhau. */
+function albumJob(run: (folders: string[]) => Promise<{ copied: number; errors: string[] }>): Promise<AlbumStatus> {
+  const job = albumBusy.then(async () => {
+    const folders = store.getSettings().album.folders.filter(Boolean)
+    if (folders.length === 0) return albumStatus()
+    const r = await run(folders)
+    albumState.lastRun = Date.now()
+    albumState.copied += r.copied
+    albumState.errors = r.errors
+    if (r.errors.length) console.warn('[album]', r.errors.join('; '))
+    return albumStatus()
+  })
+  albumBusy = job.catch(() => undefined)
+  return job
+}
+
+/** Chép mọi lượt còn thiếu của sự kiện đang chạy (khi mở app, mỗi 5 phút, hoặc bấm nút). */
+function albumSyncCurrent(): Promise<AlbumStatus> {
+  const ev = store.getEvent(store.getSettings().currentEventId)
+  if (!ev) return Promise.resolve(albumStatus())
+  return albumJob((folders) => syncEvent(store.listSessions(ev.id), ev, folders))
+}
 
 function createWindow(): void {
   const s = store.getSettings()
@@ -119,7 +151,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cameraCapture, async () => `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`)
 
   // Lượt chụp
-  ipcMain.handle(IPC.sessionSave, (_e, input) => store.saveSession(input))
+  ipcMain.handle(IPC.sessionSave, (_e, input) => {
+    const rec = store.saveSession(input)
+    const ev = store.getEvent(rec.eventId)
+    // Chép vào album ở nền, không bắt khách chờ.
+    if (ev) void albumJob((folders) => syncSession(rec, ev, folders))
+    return rec
+  })
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
   ipcMain.handle(IPC.sessionImage, (_e, eventId: string, sessionId: string, width: number) => {
     const rec = store.getSession(eventId, sessionId)
@@ -211,6 +249,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.uploadStop, () => share.closeInbox())
 
   // App
+  // Album
+  ipcMain.handle(IPC.albumStatus, () => albumStatus())
+  ipcMain.handle(IPC.albumSyncNow, () => albumSyncCurrent())
+  ipcMain.handle(IPC.albumPickFolder, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Chọn thư mục album (Google Drive, NAS...)',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
+  })
+
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)
   ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
@@ -227,6 +276,9 @@ app.whenReady().then(async () => {
   registerIpc()
   await startShare()
   createWindow()
+  // Chép bù ảnh còn thiếu (vd. lúc trước NAS chưa kết nối), rồi kiểm tra lại mỗi 5 phút.
+  void albumSyncCurrent()
+  setInterval(() => void albumSyncCurrent(), 5 * 60 * 1000)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

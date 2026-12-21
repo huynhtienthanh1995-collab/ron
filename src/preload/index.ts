@@ -63,6 +63,11 @@ const api: RonBoothApi = {
       return () => ipcRenderer.off(IPC.uploadPhoto, h)
     }
   },
+  album: {
+    status: () => inv(IPC.albumStatus),
+    pickFolder: () => inv(IPC.albumPickFolder),
+    syncNow: () => inv(IPC.albumSyncNow)
+  },
   app: {
     version: () => inv(IPC.appVersion),
     platform: () => inv(IPC.appPlatform),

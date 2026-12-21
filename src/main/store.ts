@@ -34,6 +34,7 @@ export function defaultSettings(): Settings {
     camera: { driver: 'webcam', mirrorLiveView: true },
     printer: { enabled: true },
     share: { enabled: true, port: 8686, wifiName: '', wifiPassword: '' },
+    album: { folders: [] },
     idleResetSec: 90,
     kiosk: false
   }
@@ -93,7 +94,8 @@ export class Store {
       ...s,
       camera: { ...d.camera, ...s.camera },
       printer: { ...d.printer, ...s.printer },
-      share: { ...d.share, ...s.share }
+      share: { ...d.share, ...s.share },
+      album: { ...d.album, ...s.album }
     }
   }
 
@@ -104,7 +106,8 @@ export class Store {
       ...patch,
       camera: { ...cur.camera, ...(patch.camera ?? {}) },
       printer: { ...cur.printer, ...(patch.printer ?? {}) },
-      share: { ...cur.share, ...(patch.share ?? {}) }
+      share: { ...cur.share, ...(patch.share ?? {}) },
+      album: { ...cur.album, ...(patch.album ?? {}) }
     }
     this.settingsFile.write(next)
     return next

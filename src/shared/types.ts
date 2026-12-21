@@ -79,6 +79,13 @@ export interface Settings {
     wifiName: string
     wifiPassword: string
   }
+  /**
+   * Album: sau mỗi lượt chụp, chép ảnh vào các thư mục này (thư mục Google Drive trên Mac,
+   * thư mục đồng bộ với NAS...). App đồng bộ lo việc đẩy lên mạng.
+   */
+  album: {
+    folders: string[]
+  }
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number
   kiosk: boolean
@@ -108,6 +115,14 @@ export interface ShareInfo {
   port?: number
   wifiName?: string
   wifiPassword?: string
+}
+
+export interface AlbumStatus {
+  folders: string[]
+  /** Lần chép gần nhất (ms), null nếu chưa chép lần nào từ khi mở app. */
+  lastRun: number | null
+  copied: number
+  errors: string[]
 }
 
 export interface PrintResult {

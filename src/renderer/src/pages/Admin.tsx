@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { BoothEvent, CameraStatus, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, CameraStatus, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 
@@ -23,6 +23,7 @@ export default function Admin(): React.JSX.Element {
         <NavLink to="/admin/printer">Máy in</NavLink>
         <NavLink to="/admin/share">Chia sẻ QR</NavLink>
         <NavLink to="/admin/gallery">Ảnh đã chụp</NavLink>
+        <NavLink to="/admin/album">Album Drive / NAS</NavLink>
         <NavLink to="/admin/system">Hệ thống</NavLink>
         <div className="spacer" />
         <button className="primary" onClick={() => nav('/')}>
@@ -38,6 +39,7 @@ export default function Admin(): React.JSX.Element {
           <Route path="printer" element={<PrinterTab />} />
           <Route path="share" element={<ShareTab />} />
           <Route path="gallery" element={<GalleryTab />} />
+          <Route path="album" element={<AlbumTab />} />
           <Route path="system" element={<SystemTab />} />
         </Routes>
       </main>
@@ -52,6 +54,77 @@ function useSettings(): [Settings | null, (p: Partial<Settings>) => Promise<void
   }, [])
   const save = async (p: Partial<Settings>): Promise<void> => setS(await window.ronbooth.settings.set(p))
   return [s, save]
+}
+
+// ---------------- Album ----------------
+function AlbumTab(): React.JSX.Element {
+  const [s, save] = useSettings()
+  const [st, setSt] = useState<AlbumStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void window.ronbooth.album.status().then(setSt)
+  }, [])
+  if (!s) return <div />
+  const folders = s.album.folders
+  const setFolders = async (f: string[]): Promise<void> => {
+    await save({ album: { folders: f } })
+    setSt(await window.ronbooth.album.status())
+  }
+  return (
+    <div className="panel">
+      <h2>Album trên Google Drive / NAS</h2>
+      <p className="hint">
+        Sau mỗi lượt chụp, RonBooth tự chép ảnh in và ảnh lẻ vào các thư mục dưới đây, mỗi sự kiện một thư mục con. Chọn thư mục do app đồng bộ
+        quản lý thì ảnh tự lên mạng: <b>Google Drive cho máy tính</b> (thư mục trong &quot;Google Drive&quot; ở Finder), <b>Synology Drive Client</b>{' '}
+        hoặc QNAP Qsync, hoặc ổ NAS đã kết nối trong Finder. Mất mạng ở sự kiện thì ảnh vẫn nằm trên máy, có mạng lại là tự đẩy lên. App cũng tự chép bù
+        ảnh còn thiếu khi mở và mỗi 5 phút.
+      </p>
+      {folders.length === 0 && <p>Chưa chọn thư mục nào.</p>}
+      {folders.map((f, i) => (
+        <div key={f} className="row">
+          <code style={{ flex: 1, wordBreak: 'break-all' }}>{f}</code>
+          <button className="ghost" onClick={() => void setFolders(folders.filter((_, j) => j !== i))}>
+            Bỏ
+          </button>
+        </div>
+      ))}
+      <div className="row">
+        <button
+          onClick={async () => {
+            const p = await window.ronbooth.album.pickFolder()
+            if (p && !folders.includes(p)) await setFolders([...folders, p])
+          }}
+        >
+          + Thêm thư mục
+        </button>
+        <button
+          className="primary"
+          disabled={busy || folders.length === 0}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              setSt(await window.ronbooth.album.syncNow())
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? 'Đang chép…' : 'Chép ngay ảnh còn thiếu'}
+        </button>
+      </div>
+      {st?.lastRun && (
+        <p className={st.errors.length ? 'err' : 'ok'}>
+          Lần chép gần nhất lúc {new Date(st.lastRun).toLocaleTimeString('vi-VN')}, đã chép {st.copied} file từ khi mở app.
+          {st.errors.map((e) => (
+            <span key={e}>
+              <br />
+              {e}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  )
 }
 
 // ---------------- Sự kiện ----------------

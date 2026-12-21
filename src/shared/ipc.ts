@@ -1,4 +1,5 @@
 import type {
+  AlbumStatus,
   BoothEvent,
   CameraStatus,
   PrintResult,
@@ -67,6 +68,14 @@ export interface RonBoothApi {
     stop(): Promise<void>
     onPhoto(cb: (dataUrl: string) => void): () => void
   }
+  /** Album trên Google Drive / NAS qua thư mục đồng bộ. */
+  album: {
+    status(): Promise<AlbumStatus>
+    /** Chọn thư mục (hộp thoại của hệ điều hành); null nếu huỷ. */
+    pickFolder(): Promise<string | null>
+    /** Chép ngay mọi ảnh còn thiếu của sự kiện đang chạy. */
+    syncNow(): Promise<AlbumStatus>
+  }
   app: {
     version(): Promise<string>
     platform(): Promise<string>
@@ -111,6 +120,9 @@ export const IPC = {
   uploadStart: 'upload:start',
   uploadStop: 'upload:stop',
   uploadPhoto: 'upload:photo',
+  albumStatus: 'album:status',
+  albumPickFolder: 'album:pick-folder',
+  albumSyncNow: 'album:sync-now',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',
