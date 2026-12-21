@@ -7,12 +7,14 @@ import { validateSlots } from '@shared/layout'
 import { driveFolderUrl, ensureEventFolders, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager } from './camera/manager'
 import { issueKey, License, ownerKeyFile } from './license'
+import { Updater } from './updater'
 import { listCupsPageSizes, listPrinters, printImage } from './print'
 import { ShareServer } from './share'
 import { Store } from './store'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
+let updater: Updater
 const license = new License(path.join(app.getPath('userData'), 'license.json'))
 const NOT_LICENSED = 'Hết thời gian dùng thử. Vào Admin > Bản quyền để nhập key.'
 function requireLicense(): void {
@@ -329,6 +331,10 @@ function registerIpc(): void {
   ipcMain.handle(IPC.licenseRefresh, () => license.refresh())
   ipcMain.handle(IPC.licenseLogout, () => license.logout())
 
+  ipcMain.handle(IPC.updateStatus, () => updater.status())
+  ipcMain.handle(IPC.updateCheck, () => updater.check())
+  ipcMain.handle(IPC.updateInstall, () => updater.install())
+
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)
   ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
@@ -339,6 +345,7 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(async () => {
+  updater = new Updater()
   // Cho phép giao diện dùng camera (webcam / HDMI capture).
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
   camera.setKind(store.getSettings().camera.driver)
@@ -351,6 +358,9 @@ app.whenReady().then(async () => {
   // Lấy key mới từ máy chủ tài khoản (gia hạn, khoá) lúc mở app và mỗi 6 giờ.
   void license.refresh()
   setInterval(() => void license.refresh(), 6 * 60 * 60 * 1000)
+  // Kiểm tra bản mới lúc mở app và mỗi 6 giờ (chỉ báo, không tự cài giữa sự kiện).
+  void updater.check()
+  setInterval(() => void updater.check(), 6 * 60 * 60 * 1000)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

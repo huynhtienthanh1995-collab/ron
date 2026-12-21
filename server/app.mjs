@@ -36,6 +36,10 @@ const norm = (e) => String(e ?? '').trim().toLowerCase()
  */
 export function createApp(opts) {
   const now = opts.now ?? (() => Date.now())
+  const publicKey = crypto.createPublicKey(opts.privateKeyPem)
+  const updatesDir = path.join(opts.dataDir, 'updates')
+  const PLATFORM_RE = /^[a-z0-9-]{3,30}$/
+  const FILE_RE = /^RonBooth-[0-9A-Za-z.-]+\.zip$/
   const trialDays = opts.trialDays ?? 7
   const db = new Db(path.join(opts.dataDir, 'db.json'))
   db.data.config ??= {}
@@ -212,6 +216,62 @@ export function createApp(opts) {
       return res.end(adminPage())
     }
     if (req.method === 'GET' && url.pathname === '/api/health') return send(200, { ok: true })
+
+    // Bản cập nhật mới nhất cho một nền tảng (manifest kèm chữ ký; app tự kiểm chữ ký).
+    if (req.method === 'GET' && url.pathname === '/api/update') {
+      const platform = url.searchParams.get('platform') ?? ''
+      if (!PLATFORM_RE.test(platform)) return send(400, { error: 'Sai nền tảng.' })
+      try {
+        return send(200, JSON.parse(fs.readFileSync(path.join(updatesDir, `latest-${platform}.json`), 'utf8')))
+      } catch {
+        return send(404, { error: 'Chưa có bản cập nhật.' })
+      }
+    }
+    if (req.method === 'GET' && url.pathname.startsWith('/updates/')) {
+      const name = decodeURIComponent(url.pathname.slice('/updates/'.length))
+      const file = path.join(updatesDir, name)
+      if (!FILE_RE.test(name) || !fs.existsSync(file)) return send(404, { error: 'Không tìm thấy.' })
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-length': fs.statSync(file).size })
+      return fs.createReadStream(file).pipe(res)
+    }
+    // Phát hành bản mới: thân là file zip, header x-manifest (base64 JSON) + x-signature ký bằng khoá bí mật.
+    if (req.method === 'POST' && url.pathname === '/api/release') {
+      try {
+        const manifestB64 = String(req.headers['x-manifest'] ?? '')
+        const sig = Buffer.from(String(req.headers['x-signature'] ?? ''), 'base64url')
+        const body = Buffer.from(manifestB64, 'base64url')
+        if (!crypto.verify(null, body, publicKey, sig)) return send(401, { error: 'Sai chữ ký phát hành.' })
+        const m = JSON.parse(body.toString('utf8'))
+        if (!PLATFORM_RE.test(m.platform) || !FILE_RE.test(m.file) || Math.abs(now() - m.date) > 3600000) return send(400, { error: 'Manifest không hợp lệ.' })
+        fs.mkdirSync(updatesDir, { recursive: true })
+        const tmp = path.join(updatesDir, m.file + '.part')
+        const hash = crypto.createHash('sha256')
+        let size = 0
+        await new Promise((resolve, reject) => {
+          const out = fs.createWriteStream(tmp)
+          req.on('data', (c) => {
+            hash.update(c)
+            size += c.length
+          })
+          req.pipe(out)
+          out.on('finish', resolve)
+          out.on('error', reject)
+          req.on('error', reject)
+        })
+        if (hash.digest('hex') !== m.sha256 || size !== m.size) {
+          fs.rmSync(tmp, { force: true })
+          return send(400, { error: 'File tải lên bị lỗi (sai mã kiểm tra).' })
+        }
+        fs.renameSync(tmp, path.join(updatesDir, m.file))
+        fs.writeFileSync(path.join(updatesDir, `latest-${m.platform}.json`), JSON.stringify({ manifest: manifestB64, signature: sig.toString('base64url') }))
+        // Giữ 3 bản gần nhất cho mỗi nền tảng.
+        const old = fs.readdirSync(updatesDir).filter((f) => FILE_RE.test(f) && f.includes(m.platform)).map((f) => [f, fs.statSync(path.join(updatesDir, f)).mtimeMs]).sort((a, b) => b[1] - a[1]).slice(3)
+        for (const [f] of old) fs.rmSync(path.join(updatesDir, f), { force: true })
+        return send(200, { ok: true, version: m.version })
+      } catch (e) {
+        return send(500, { error: 'Lỗi phát hành: ' + (e?.message ?? e) })
+      }
+    }
     const fn = api[`${req.method} ${url.pathname}`]
     if (!fn) return send(404, { error: 'Không tìm thấy.' })
     if (url.pathname.startsWith('/api/admin/') && !checkAdmin(req)) return send(401, { error: 'Sai mật khẩu quản lý.' })

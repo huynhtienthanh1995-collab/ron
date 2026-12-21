@@ -76,3 +76,31 @@ describe('máy chủ tài khoản', () => {
     expect((await post('/api/license/refresh', { email: 'lan@gmail.com', token, machineCode: 'AAAA-BBBB-CCCC' })).status).toBe(403)
   })
 })
+
+describe('phát hành bản cập nhật', () => {
+  it('chỉ nhận bản có chữ ký đúng, app đọc được manifest', async () => {
+    const zip = Buffer.from('PK fake zip')
+    const m = { version: '9.9.9', platform: 'mac-arm64', file: 'RonBooth-9.9.9-mac-arm64.zip', sha256: crypto.createHash('sha256').update(zip).digest('hex'), size: zip.length, notes: 'mới', date: t }
+    const body = Buffer.from(JSON.stringify(m))
+    const send = (sig: Buffer): Promise<Response> =>
+      fetch(base + '/api/release', { method: 'POST', headers: { 'x-manifest': body.toString('base64url'), 'x-signature': sig.toString('base64url') }, body: zip })
+    const other = crypto.generateKeyPairSync('ed25519').privateKey
+    expect((await send(crypto.sign(null, body, other))).status).toBe(401)
+    expect((await send(crypto.sign(null, body, privateKey))).status).toBe(200)
+    const latest = await (await fetch(base + '/api/update?platform=mac-arm64')).json()
+    const { readManifest } = await import('../src/main/update-manifest')
+    expect(readManifest(latest, PUB)).toMatchObject({ version: '9.9.9' })
+    const dl = await fetch(base + '/updates/RonBooth-9.9.9-mac-arm64.zip')
+    expect(Buffer.from(await dl.arrayBuffer()).toString()).toBe('PK fake zip')
+    expect((await fetch(base + '/updates/..%2Fdb.json')).status).toBe(404)
+  })
+})
+
+describe('so sánh phiên bản', () => {
+  it('đúng thứ tự', async () => {
+    const { compareVersions } = await import('../src/main/update-manifest')
+    expect(compareVersions('0.1.10', '0.1.9')).toBeGreaterThan(0)
+    expect(compareVersions('0.1.0', '0.1.0')).toBe(0)
+    expect(compareVersions('0.1.0', '1.0.0')).toBeLessThan(0)
+  })
+})

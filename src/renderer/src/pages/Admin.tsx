@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
@@ -31,6 +32,7 @@ export default function Admin(): React.JSX.Element {
         <button className="primary" onClick={() => nav('/')}>
           Vào chế độ chụp
         </button>
+        <UpdateBadge onOpen={() => nav('/admin/system')} />
         <small>Phiên bản {version}</small>
       </aside>
       <main>
@@ -680,6 +682,7 @@ function SystemTab(): React.JSX.Element {
   return (
     <div className="panel">
       <h2>Hệ thống</h2>
+      <UpdateSection />
       <label>
         Tự quay về màn chào sau (giây không thao tác)
         <input type="number" min={15} value={s.idleResetSec} onChange={(e) => void save({ idleResetSec: Number(e.target.value) })} />

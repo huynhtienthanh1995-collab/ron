@@ -7,10 +7,12 @@ CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dir
 APP="$(ls -d dist/mac*/RonBooth.app | head -1)"
 # Ký tạm (ad-hoc) để macOS cho chạy app tự build.
 codesign --force --deep -s - "$APP"
-pkill -x RonBooth 2>/dev/null || true
-rm -rf /Applications/RonBooth.app
-ditto "$APP" /Applications/RonBooth.app
-echo "Đã cài /Applications/RonBooth.app"
+if [ -z "${BUILD_ONLY:-}" ]; then
+  pkill -x RonBooth 2>/dev/null || true
+  rm -rf /Applications/RonBooth.app
+  ditto "$APP" /Applications/RonBooth.app
+  echo "Đã cài /Applications/RonBooth.app"
+fi
 
 # File cài đặt cho máy khác: RonBooth-<phiên bản>-mac.dmg trong dist/.
 if [ "${1:-}" = "--dmg" ]; then

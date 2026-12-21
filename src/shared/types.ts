@@ -159,3 +159,16 @@ export interface LicenseStatus {
   /** Có máy chủ tài khoản thì đăng ký bằng email; không thì dùng thử tính trên máy. */
   server?: string
 }
+
+/** Tình trạng cập nhật app. */
+export interface UpdateStatus {
+  current: string
+  state: 'idle' | 'none' | 'available' | 'downloading' | 'installing' | 'error'
+  latest?: string
+  notes?: string
+  size?: number
+  progress?: number
+  canInstall?: boolean
+  checkedAt?: number
+  error?: string
+}

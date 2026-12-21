@@ -2,6 +2,7 @@ import type {
   AlbumStatus,
   BoothEvent,
   LicenseStatus,
+  UpdateStatus,
   CameraStatus,
   PrintResult,
   SessionRecord,
@@ -91,6 +92,12 @@ export interface RonBoothApi {
     refresh(): Promise<LicenseStatus>
     logout(): Promise<LicenseStatus>
   }
+  /** Cập nhật app từ máy chủ RonBooth. */
+  update: {
+    status(): Promise<UpdateStatus>
+    check(): Promise<UpdateStatus>
+    install(): Promise<UpdateStatus>
+  }
   app: {
     version(): Promise<string>
     platform(): Promise<string>
@@ -147,6 +154,9 @@ export const IPC = {
   licenseVerifyCode: 'license:verify-code',
   licenseRefresh: 'license:refresh',
   licenseLogout: 'license:logout',
+  updateStatus: 'update:status',
+  updateCheck: 'update:check',
+  updateInstall: 'update:install',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',

@@ -186,3 +186,10 @@ tr.current td { background: #1f1f26; }
 .issued-key code { flex: 1; word-break: break-all; font-size: 12px; background: #ffffff0d; padding: 10px; border-radius: 10px; }
 .trial-badge { position: fixed; left: 16px; bottom: 20px; z-index: 5; font-size: 13px; color: #fff; opacity: 0.45; pointer-events: none; }
 .license-card input.otp { font-size: 34px; letter-spacing: 0.5em; text-align: center; font-weight: 700; }
+
+/* Cập nhật */
+.update-box { background: #ffffff08; border-radius: 12px; padding: 14px 16px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; max-width: 620px; }
+.update-box h3, .update-box p { margin: 0; }
+.update-box progress { width: 100%; }
+.update-notes { white-space: pre-wrap; font: inherit; font-size: 14px; color: var(--muted); margin: 0; }
+.update-badge { background: #f25500; color: #fff; border: none; border-radius: 8px; padding: 6px 10px; font-weight: 600; cursor: pointer; margin-bottom: 6px; }

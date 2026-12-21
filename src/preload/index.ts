@@ -79,6 +79,11 @@ const api: RonBoothApi = {
     refresh: () => inv(IPC.licenseRefresh),
     logout: () => inv(IPC.licenseLogout)
   },
+  update: {
+    status: () => inv(IPC.updateStatus),
+    check: () => inv(IPC.updateCheck),
+    install: () => inv(IPC.updateInstall)
+  },
   app: {
     version: () => inv(IPC.appVersion),
     platform: () => inv(IPC.appPlatform),
