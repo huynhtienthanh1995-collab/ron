@@ -33,6 +33,8 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
   background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 35%, #000) 0%, #000 70%);
 }
 .welcome .corner { position: fixed; top: 0; left: 0; width: 90px; height: 90px; z-index: 5; }
+.welcome .admin-lock { position: fixed; right: 16px; bottom: 16px; z-index: 5; width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; background: #ffffff14; color: #fff; opacity: 0.35; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.welcome .admin-lock:hover { opacity: 0.9; }
 .welcome .brand { letter-spacing: 0.4em; text-transform: uppercase; color: var(--muted); font-size: 14px; }
 .welcome h1 { font-size: clamp(40px, 7vw, 96px); margin: 16px 0 8px; }
 .welcome .sub { font-size: clamp(18px, 2.4vw, 30px); color: #ddd; margin: 0 0 60px; }

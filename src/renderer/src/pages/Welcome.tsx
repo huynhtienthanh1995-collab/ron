@@ -33,6 +33,20 @@ export default function Welcome(): React.JSX.Element {
   return (
     <div className="welcome" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }} onPointerUp={start}>
       <div className="corner" onPointerUp={cornerTap} />
+      <button
+        className="admin-lock"
+        aria-label="Mở khoá vào trang quản trị"
+        title="Quản trị"
+        onPointerUp={(e) => {
+          e.stopPropagation()
+          setAskPin(true)
+        }}
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="5" y="11" width="14" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      </button>
       <div className="welcome-inner">
         <div className="brand">RonBooth</div>
         <h1>{ev?.name ?? 'Chưa chọn sự kiện'}</h1>
