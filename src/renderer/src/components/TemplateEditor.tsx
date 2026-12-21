@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { detectSlots, guessPaper } from '@shared/detect'
 import { gridSlots, validateSlots } from '@shared/layout'
 import type { BoothEvent, Slot, Template } from '@shared/types'
 import TemplateThumb from './TemplateThumb'
@@ -21,12 +22,58 @@ const PRESETS: { label: string; cols: number; rows: number }[] = [
 
 const pct = (v: number): number => Math.round(v * 1000) / 10
 
+/** Đọc ảnh khung, thu nhỏ còn khoảng 400 px rồi dò các vùng trong suốt làm ô ảnh. */
+async function analyzeOverlay(path: string): Promise<{ slots: Slot[]; width: number; height: number } | null> {
+  const src = await window.ronbooth.templates.readOverlay(path)
+  if (!src) return null
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image()
+    i.onload = () => resolve(i)
+    i.onerror = () => reject(new Error('Không đọc được ảnh khung'))
+    i.src = src
+  })
+  const k = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight))
+  const w = Math.max(1, Math.round(img.naturalWidth * k))
+  const h = Math.max(1, Math.round(img.naturalHeight * k))
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d')!
+  ctx.drawImage(img, 0, 0, w, h)
+  const data = ctx.getImageData(0, 0, w, h).data
+  const alpha = new Uint8Array(w * h)
+  for (let i = 0; i < w * h; i++) alpha[i] = data[i * 4 + 3]
+  return { slots: detectSlots(alpha, w, h), width: img.naturalWidth, height: img.naturalHeight }
+}
+
 export default function TemplateEditor({ value, event, onSave, onCancel }: Props): React.JSX.Element {
   const [t, setT] = useState<Template>(value)
   const [printers, setPrinters] = useState<string[]>([])
   const [platform, setPlatform] = useState('')
   const [pageSizes, setPageSizes] = useState<{ value: string; label: string; isDefault: boolean }[]>([])
   const [err, setErr] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+
+  // Dò ô ảnh và khổ in từ ảnh khung, áp vào khung đang sửa.
+  const autoFit = async (base: Template, overlayPath: string): Promise<void> => {
+    setErr(null)
+    try {
+      const r = await analyzeOverlay(overlayPath)
+      if (!r) return setT({ ...base, overlayPath })
+      const paper = guessPaper(r.width, r.height)
+      const next: Template = { ...base, overlayPath, ...(paper ?? {}) }
+      if (r.slots.length > 0) next.slots = r.slots
+      setT(next)
+      const parts = [
+        r.slots.length > 0 ? `Đã tự đặt ${r.slots.length} ô ảnh theo chỗ trong suốt của khung` : 'Không thấy chỗ trong suốt nào trong ảnh khung, giữ nguyên các ô cũ',
+        paper ? `khổ ${paper.paper === '2x6' ? 'dải 2x6' : paper.orientation === 'portrait' ? '4x6 dọc' : '6x4 ngang'}` : `ảnh ${r.width}x${r.height} không đúng tỉ lệ khổ in nào, giữ khổ cũ`
+      ]
+      setNote(parts.join(', ') + '. Xem hình bên phải, chỉnh tay nếu cần.')
+    } catch (e) {
+      setT({ ...base, overlayPath })
+      setErr((e as Error).message)
+    }
+  }
   useEffect(() => {
     void window.ronbooth.printer.list().then((l) => setPrinters(l.map((p) => p.name)))
     void window.ronbooth.app.platform().then(setPlatform)
@@ -78,11 +125,14 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
             <button
               onClick={async () => {
                 const p = await window.ronbooth.templates.pickOverlay()
-                if (p) set('overlayPath', p)
+                if (p) await autoFit(t, p)
               }}
             >
               Chọn ảnh…
             </button>
+            {t.overlayPath && (
+              <button onClick={() => void autoFit(t, t.overlayPath!)}>Tự dò lại ô ảnh</button>
+            )}
             {t.overlayPath && (
               <button className="ghost" onClick={() => set('overlayPath', undefined)}>
                 Bỏ ảnh khung
@@ -118,6 +168,7 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
           </label>
         )}
 
+        {note && <p className="hint">{note}</p>}
         <h3>Bố cục ô ảnh</h3>
         <div className="row wrap">
           {PRESETS.map((p) => (
