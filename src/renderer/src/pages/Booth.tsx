@@ -66,6 +66,10 @@ export default function Booth(): React.JSX.Element {
   const [motionMsg, setMotionMsg] = useState<string | null>(null)
   const [qrNote, setQrNote] = useState<string | null>(null)
   const [viaDrive, setViaDrive] = useState(false)
+  const [isMac, setIsMac] = useState(false)
+  useEffect(() => {
+    void window.ronbooth.app.platform().then((p) => setIsMac(p === 'darwin'))
+  }, [])
 
   const gs = ev?.greenScreen
   const chromaOn = !!gs?.enabled && !phone && !motion
@@ -626,6 +630,11 @@ export default function Booth(): React.JSX.Element {
               </>
             ) : (
               record && !qrNote && <p>Ảnh đã được lưu.</p>
+            )}
+            {isMac && record && ev?.airdrop !== false && (
+              <button className="airdrop" onClick={() => void window.ronbooth.share.airdrop({ sessionId: record.id, eventId: record.eventId })}>
+                AirDrop sang iPhone
+              </button>
             )}
             <button className="primary" onClick={home}>
               Xong

@@ -339,6 +339,16 @@ function EventsTab(): React.JSX.Element {
           </label>
           <p className="hint">Áp lên ảnh in và ảnh động. Ảnh gốc từng tấm vẫn giữ nguyên, không lọc.</p>
         </fieldset>
+        <fieldset>
+          <legend>Gửi ảnh cho khách</legend>
+          <label className="check">
+            <input type="checkbox" checked={edit.airdrop !== false} onChange={(e) => set('airdrop', e.target.checked)} />
+            Nút &quot;AirDrop sang iPhone&quot; ở màn cảm ơn (chỉ máy Mac)
+          </label>
+          <p className="hint">
+            Trang tải ảnh khi khách quét QR luôn có nút &quot;Gửi qua Zalo / chia sẻ&quot;. Khách chụp ảnh xong quét QR, bấm nút đó để gửi ảnh vào Zalo.
+          </p>
+        </fieldset>
         <GreenScreenEditor value={edit.greenScreen} onChange={(g) => set('greenScreen', g)} settings={gsSettings} />
         <fieldset>
           <legend>Ảnh động</legend>

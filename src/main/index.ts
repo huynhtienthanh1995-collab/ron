@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
@@ -372,6 +372,14 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle(IPC.printerUsb, () => listUsbPrinters())
+  // AirDrop (chỉ Mac): mở menu chia sẻ của macOS với ảnh của lượt chụp, khách chọn AirDrop rồi chọn iPhone của mình.
+  ipcMain.handle(IPC.shareAirdrop, (_e, input: { sessionId: string; eventId: string }) => {
+    if (process.platform !== 'darwin' || !mainWindow) return false
+    const rec = store.getSession(input.eventId, input.sessionId)
+    if (!rec || !fs.existsSync(rec.compositeFile)) return false
+    new ShareMenu({ filePaths: [rec.compositeFile] }).popup({ window: mainWindow })
+    return true
+  })
   ipcMain.handle(IPC.printerDriverPage, (_e, id: string) => {
     const d = PRINTER_DRIVERS.find((x) => x.id === id)
     if (d) void shell.openExternal(d.url)

@@ -290,3 +290,4 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .printer-box h3 { margin: 0; }
 .printer-box .hint { margin: 0; }
 .printer-box label { width: 100%; }
+.step.done .airdrop { background: #1e88ff; color: #fff; border: 0; }

@@ -36,8 +36,17 @@ export function sessionPage(rec: SessionRecord, title: string): string {
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#111;color:#fff;text-align:center}
 h1{font-size:20px;margin:20px 12px 4px}p{color:#aaa;font-size:14px;margin:0 12px 16px}
 figure{margin:0 12px 24px}img{max-width:100%;border-radius:8px;display:block;margin:0 auto 10px}
-.btn{display:inline-block;background:#fff;color:#111;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:600}
-</style></head><body><h1>${esc(title)}</h1><p>Nhấn giữ ảnh hoặc bấm nút để lưu về máy</p>${items}</body></html>`
+.btn{display:inline-block;background:#fff;color:#111;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:600;border:0;font-size:16px;font-family:inherit}
+.zalo{background:#0068ff;color:#fff;margin:0 0 22px}#zt{display:none;color:#ddd;font-size:14px;margin:-10px 16px 22px;line-height:1.5}#zt a{color:#6aa8ff}
+</style></head><body><h1>${esc(title)}</h1><p>Nhấn giữ ảnh hoặc bấm nút để lưu về máy</p>
+<button class="btn zalo" id="zb">Gửi qua Zalo / chia sẻ</button><div id="zt">Nhấn giữ ảnh bên dưới, chọn <b>Lưu ảnh</b> (hoặc bấm nút Tải), rồi mở Zalo và gửi ảnh từ thư viện.<br><a href="zalo://">Mở Zalo</a></div>
+${items}
+<script>
+document.getElementById('zb').onclick=async()=>{const u='/f/${rec.id}/${encodeURIComponent(files[0])}';
+try{if(navigator.canShare){const b=await (await fetch(u)).blob();const f=new File([b],${JSON.stringify(`${rec.id}-${files[0]}`)},{type:b.type});
+if(navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}}catch(e){if(e&&e.name==='AbortError')return}
+document.getElementById('zt').style.display='block'};
+</script></body></html>`
 }
 
 /**

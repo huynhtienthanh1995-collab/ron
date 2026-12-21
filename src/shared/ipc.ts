@@ -82,6 +82,8 @@ export interface RonBoothApi {
     urlFor(sessionId: string): Promise<string | null>
     /** Link Google Drive của ảnh lượt chụp (chờ chép và đồng bộ xong, tối đa ~1 phút), null nếu không lấy được. */
     driveLink(sessionId: string): Promise<string | null>
+    /** Mac: mở menu chia sẻ (AirDrop) với ảnh của lượt chụp. */
+    airdrop(input: { sessionId: string; eventId: string }): Promise<boolean>
   }
   /** Khách gửi ảnh từ điện thoại qua mã QR (máy chủ chia sẻ phải đang bật). */
   upload: {
@@ -152,6 +154,7 @@ export const IPC = {
   cameraFrame: 'camera:frame',
   cameraAuto: 'camera:auto',
   sessionSave: 'session:save',
+  shareAirdrop: 'share:airdrop',
   templatesPickBackgrounds: 'templates:pick-backgrounds',
   sessionExportCsv: 'session:export-csv',
   sessionList: 'session:list',
