@@ -10,3 +10,4 @@ native/sony-helper/sdk/
 resources/camera-helper/canon/
 resources/camera-helper/sony/
 native/build/
+native/build-*/

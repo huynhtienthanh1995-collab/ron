@@ -123,7 +123,26 @@ void closeCamera() {
   evfOn = false;
 }
 
+std::string connectOnce();
+
+// Trên macOS, EDSDK đi qua dịch vụ ImageCapture của hệ thống: ngay sau khi cắm/bật máy, hoặc khi
+// dịch vụ vừa khởi động lại, máy có thể chưa hiện trong danh sách hoặc mở phiên bị từ chối
+// (0x2003). Thử lại vài lần, mỗi lần chờ và xử lý sự kiện của SDK.
 std::string connect() {
+  std::string lastErr;
+  for (int attempt = 0; attempt < 6; ++attempt) {
+    if (attempt > 0) pump(1000ms);
+    try {
+      return connectOnce();
+    } catch (const std::exception& e) {
+      lastErr = e.what();
+      closeCamera();
+    }
+  }
+  throw std::runtime_error(lastErr);
+}
+
+std::string connectOnce() {
   closeCamera();
   EdsCameraListRef list = nullptr;
   EdsUInt32 count = 0;
