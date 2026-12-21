@@ -163,3 +163,8 @@ tr.current td { background: #1f1f26; }
 .gallery-card .preview { max-height: 86vh; max-width: 52vw; border-radius: 10px; }
 .gallery-card .preview.ph { width: 400px; height: 600px; background: #ffffff10; }
 .gallery-card .qr { width: 220px; height: 220px; align-self: center; background: #fff; padding: 8px; border-radius: 12px; }
+.album-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.album-qr img { background: #fff; padding: 8px; border-radius: 12px; }
+.album-qr p { margin: 0; opacity: 0.85; }
+.album-card { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 40px; border-radius: 20px; background: #1b1b1f; text-align: center; }
+.album-card h2 { margin: 0; }

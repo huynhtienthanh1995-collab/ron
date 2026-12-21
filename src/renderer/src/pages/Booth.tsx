@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import AlbumQr from '../components/AlbumQr'
 import LiveView, { type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { composePrint } from '../lib/compose'
@@ -354,6 +355,7 @@ export default function Booth(): React.JSX.Element {
             ) : (
               record && <p>Ảnh đã được lưu.</p>
             )}
+            {ev?.albumUrl && <AlbumQr url={ev.albumUrl} size={160} />}
             <button className="primary" onClick={home}>
               Xong
             </button>

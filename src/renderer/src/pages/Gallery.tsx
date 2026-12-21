@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo } from '@shared/types'
+import AlbumQr from '../components/AlbumQr'
 import { useIdle } from '../lib/useIdle'
 
 /** Số lượt hiện mỗi lần; khách kéo xuống cuối thì bấm "Xem thêm". */
@@ -20,6 +21,7 @@ export default function Gallery(): React.JSX.Element {
   const [shown, setShown] = useState(PAGE)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [open, setOpen] = useState<SessionRecord | null>(null)
+  const [showAlbum, setShowAlbum] = useState(false)
 
   useIdle(settings?.idleResetSec ?? 90, home)
 
@@ -56,9 +58,16 @@ export default function Gallery(): React.JSX.Element {
     <div className="screen gallery" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }}>
       <header className="gallery-head">
         <h2>Ảnh đã chụp</h2>
-        <button className="ghost" onClick={home}>
-          Về màn chờ
-        </button>
+        <div className="row">
+          {ev?.albumUrl && (
+            <button className="primary" onClick={() => setShowAlbum(true)}>
+              Album cả sự kiện
+            </button>
+          )}
+          <button className="ghost" onClick={home}>
+            Về màn chờ
+          </button>
+        </div>
       </header>
       {sessions.length === 0 ? (
         <p className="gallery-empty">Chưa có ảnh nào. Hãy chụp tấm đầu tiên nhé!</p>
@@ -77,6 +86,18 @@ export default function Gallery(): React.JSX.Element {
               Xem thêm ({sessions.length - shown})
             </button>
           )}
+        </div>
+      )}
+      {showAlbum && ev?.albumUrl && (
+        <div className="gallery-detail" onClick={() => setShowAlbum(false)}>
+          <div className="album-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Album ảnh cả sự kiện</h2>
+            <AlbumQr url={ev.albumUrl} size={320} />
+            <p className="hint">Điện thoại cần có internet (4G hoặc Wi‑Fi có mạng) để mở album.</p>
+            <button className="ghost" onClick={() => setShowAlbum(false)}>
+              Đóng
+            </button>
+          </div>
         </div>
       )}
       {open && ev && <Detail rec={open} ev={ev} settings={settings} onClose={() => setOpen(null)} />}

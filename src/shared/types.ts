@@ -56,6 +56,11 @@ export interface BoothEvent {
   phoneUpload?: boolean
   /** Cho khách xem lại ảnh đã chụp của sự kiện trên màn hình (in lại, lấy lại mã QR). Mặc định bật. */
   guestGallery?: boolean
+  /**
+   * Link album cả sự kiện (thư mục Google Drive đã chia sẻ "Bất kỳ ai có đường liên kết", album Synology Photos...).
+   * Có link thì màn cảm ơn và màn xem ảnh hiện thêm mã QR mở album. Khách cần có internet để mở.
+   */
+  albumUrl?: string
 }
 
 export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
