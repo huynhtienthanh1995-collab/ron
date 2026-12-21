@@ -290,8 +290,8 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .printer-box h3 { margin: 0; }
 .printer-box .hint { margin: 0; }
 .printer-box label { width: 100%; }
-.step.done .airdrop { background: #1e88ff; color: #fff; border: 0; }
-.step.done .zalo-btn { background: #0068ff; color: #fff; border: 0; }
+.airdrop { background: #1e88ff; color: #fff; border: 0; }
+.zalo-btn { background: #0068ff; color: #fff; border: 0; }
 .zalo-modal { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 50; }
 .zalo-box { background: #16161a; border-radius: 20px; padding: 32px 40px; max-width: 640px; text-align: center; }
 .zalo-box h2 { color: #4d94ff; margin-top: 0; }

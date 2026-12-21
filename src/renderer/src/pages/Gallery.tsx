@@ -4,6 +4,7 @@ import type { BoothEvent, SessionRecord, Settings, ShareInfo } from '@shared/typ
 import AlbumQr from '../components/AlbumQr'
 import { useIdle } from '../lib/useIdle'
 import { sessionQr } from '../lib/qr'
+import { ShareButtons } from '../components/ShareButtons'
 
 /** Số lượt hiện mỗi lần; khách kéo xuống cuối thì bấm "Xem thêm". */
 const PAGE = 24
@@ -174,6 +175,7 @@ function Detail({ rec, ev, settings, onClose }: { rec: SessionRecord; ev: BoothE
               </button>
             </>
           )}
+          <ShareButtons rec={rec} ev={ev} qr={qr} share={share} viaDrive={viaDrive} />
           {msg && <p>{msg}</p>}
           <button className="ghost" onClick={onClose}>
             Đóng
