@@ -87,6 +87,8 @@ export interface BoothEvent {
   filter?: string
   /** Làm mịn da 0..10, 0 = tắt. */
   beauty?: number
+  /** Phông xanh: tách nền màu và thay bằng ảnh nền. */
+  greenScreen?: GreenScreen
   /** Chế độ ảnh động GIF (4 tấm nối nhau) trên màn chào. */
   gifMode?: boolean
   /** Chế độ Boomerang (clip ngắn chạy tới rồi lui) trên màn chào. */
@@ -137,6 +139,20 @@ export interface Settings {
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number
   kiosk: boolean
+}
+
+export interface GreenScreen {
+  enabled: boolean
+  /** Màu nền cần xoá, dạng #rrggbb. */
+  color: string
+  /** Độ nhạy 0..100: cao thì xoá rộng hơn quanh màu nền. */
+  tolerance: number
+  /** Độ mịn viền 0..100. */
+  smoothness: number
+  /** Ảnh nền (đường dẫn trong thư mục dữ liệu). */
+  backgrounds: string[]
+  /** Khách chọn nền ở màn xem lại, hoặc tự đổi lần lượt mỗi lượt chụp. */
+  pick: 'guest' | 'cycle'
 }
 
 export type SessionKind = 'photo' | 'gif' | 'boomerang'

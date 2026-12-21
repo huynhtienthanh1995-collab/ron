@@ -264,7 +264,23 @@ function registerIpc(): void {
     const dir = path.join(store.dataDir, 'overlays')
     const full = path.resolve(p)
     if (!full.startsWith(dir + path.sep) || !fs.existsSync(full)) return null
-    return `data:image/png;base64,${fs.readFileSync(full).toString('base64')}`
+    const mime = /\.jpe?g$/i.test(full) ? 'image/jpeg' : 'image/png'
+    return `data:${mime};base64,${fs.readFileSync(full).toString('base64')}`
+  })
+  ipcMain.handle(IPC.templatesPickBackgrounds, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Chọn ảnh nền cho phông xanh',
+      filters: [{ name: 'Ảnh', extensions: ['jpg', 'jpeg', 'png'] }],
+      properties: ['openFile', 'multiSelections']
+    })
+    if (r.canceled) return []
+    const dir = path.join(store.dataDir, 'overlays')
+    fs.mkdirSync(dir, { recursive: true })
+    return r.filePaths.map((f, i) => {
+      const dst = path.join(dir, `${Date.now()}-${i}-${path.basename(f)}`)
+      fs.copyFileSync(f, dst)
+      return dst
+    })
   })
 
   // Máy ảnh

@@ -3,6 +3,9 @@ import type { Settings } from '@shared/types'
 import { grabFrame, openWebcam, stopStream } from '../lib/webcam'
 import { friendlyError } from '../lib/errors'
 import { rotateDataUrl } from '../lib/rotate'
+import { keyCanvas } from '../lib/chroma'
+import { coverCrop } from '@shared/layout'
+import type { KeyOptions } from '@shared/chroma'
 
 export interface LiveViewHandle {
   /** Chụp một tấm, trả về JPEG data URL. */
@@ -20,13 +23,15 @@ interface Props {
   aspect?: number
   /** Ẩn hình (vẫn chạy để chụp được). */
   hidden?: boolean
+  /** Phông xanh: xem trước đã tách phông trên ảnh nền. */
+  chroma?: (KeyOptions & { bg: HTMLImageElement | null }) | null
 }
 
 /**
  * Khung live view. Webcam/HDMI capture: dùng getUserMedia.
  * Canon/Sony: nhận ảnh JPEG từ main process và hiện lên thẻ img.
  */
-const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className, filter, aspect, hidden }, ref) {
+const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className, filter, aspect, hidden, chroma }, ref) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [frame, setFrame] = useState<string | null>(null)
   const frameRef = useRef<string | null>(null)
@@ -36,6 +41,9 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
   const mirror = settings.camera.mirrorLiveView
   const rotate = settings.camera.rotate ?? 0
   const boxRef = useRef<HTMLDivElement>(null)
+  const imgRef = useRef<HTMLImageElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const frameSize = useRef({ w: 0, h: 0 })
   const [box, setBox] = useState({ w: 0, h: 0 })
   useEffect(() => {
     const el = boxRef.current
@@ -103,6 +111,62 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     if (box.w / box.h > aspect) fw = box.h * aspect
     else fh = box.w / aspect
   }
+  frameSize.current = { w: fw, h: fh }
+
+  // Xem trước phông xanh: mỗi khung hình vẽ lại (đã xoay, lật gương, cắt) rồi tách phông, đặt lên ảnh nền.
+  useEffect(() => {
+    if (!chroma) return
+    let raf = 0
+    let last = 0
+    const tmp = document.createElement('canvas')
+    const work = document.createElement('canvas')
+    const loop = (t: number): void => {
+      raf = requestAnimationFrame(loop)
+      if (t - last < 40) return
+      last = t
+      const out = canvasRef.current
+      const src = driver === 'webcam' ? videoRef.current : imgRef.current
+      if (!out || !src) return
+      const sw = (src as HTMLVideoElement).videoWidth || (src as HTMLImageElement).naturalWidth
+      const sh = (src as HTMLVideoElement).videoHeight || (src as HTMLImageElement).naturalHeight
+      const { w: fw0, h: fh0 } = frameSize.current
+      if (!sw || !sh || !fw0 || !fh0) return
+      const W = Math.min(720, Math.round(fw0))
+      const H = Math.round((W * fh0) / fw0)
+      const sw2 = rotate === 90 || rotate === 270
+      const rw = sw2 ? sh : sw
+      const rh = sw2 ? sw : sh
+      const k = Math.max(W / rw, H / rh)
+      tmp.width = Math.round(rw * k)
+      tmp.height = Math.round(rh * k)
+      const t2 = tmp.getContext('2d')!
+      t2.save()
+      t2.translate(tmp.width / 2, tmp.height / 2)
+      if (mirror) t2.scale(-1, 1)
+      t2.rotate((rotate * Math.PI) / 180)
+      t2.drawImage(src, (-sw * k) / 2, (-sh * k) / 2, sw * k, sh * k)
+      t2.restore()
+      work.width = W
+      work.height = H
+      work.getContext('2d', { willReadFrequently: true })!.drawImage(tmp, (tmp.width - W) / 2, (tmp.height - H) / 2, W, H, 0, 0, W, H)
+      keyCanvas(work, chroma)
+      if (out.width !== W) out.width = W
+      if (out.height !== H) out.height = H
+      const o = out.getContext('2d')!
+      o.clearRect(0, 0, W, H)
+      if (chroma.bg) {
+        const c = coverCrop(chroma.bg.naturalWidth, chroma.bg.naturalHeight, W, H)
+        o.drawImage(chroma.bg, c.x, c.y, c.w, c.h, 0, 0, W, H)
+      } else {
+        o.fillStyle = '#fff'
+        o.fillRect(0, 0, W, H)
+      }
+      o.drawImage(work, 0, 0)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [chroma, driver, rotate, mirror])
+
   const swap = rotate === 90 || rotate === 270
   const style: React.CSSProperties = {
     position: 'absolute',
@@ -114,16 +178,30 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     objectFit: 'cover'
   }
   if (filter && filter !== 'none') style.filter = filter
-  if (hidden) style.visibility = 'hidden'
+  if (hidden || chroma) style.visibility = 'hidden'
   return (
     <div ref={boxRef} className={`liveview ${className ?? ''}`}>
       <div className="lv-frame" style={{ width: fw, height: fh }} />
       {driver === 'webcam' ? (
         <video ref={videoRef} muted playsInline style={style} />
       ) : frame ? (
-        <img src={frame} style={style} alt="" />
+        <img ref={imgRef} src={frame} style={style} alt="" />
       ) : (
         <div className="lv-wait">Đang kết nối máy ảnh…</div>
+      )}
+      {chroma && !hidden && (
+        <canvas
+          ref={canvasRef}
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
+            width: fw,
+            height: fh,
+            transform: 'translate(-50%, -50%)',
+            filter: filter && filter !== 'none' ? filter : undefined
+          }}
+        />
       )}
       {error && <div className="lv-error">{error}</div>}
     </div>

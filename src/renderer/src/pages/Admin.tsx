@@ -5,6 +5,7 @@ import { CameraControls } from '../components/CameraControls'
 import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
+import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import type { AlbumStatus, BoothEvent, CameraStatus, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
@@ -155,6 +156,7 @@ function EventsTab(): React.JSX.Element {
   const [templates, setTemplates] = useState<Template[]>([])
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [edit, setEdit] = useState<BoothEvent | null>(null)
+  const [gsSettings] = useSettings()
 
   const load = async (): Promise<void> => {
     const [e, t, s] = await Promise.all([
@@ -337,6 +339,7 @@ function EventsTab(): React.JSX.Element {
           </label>
           <p className="hint">Áp lên ảnh in và ảnh động. Ảnh gốc từng tấm vẫn giữ nguyên, không lọc.</p>
         </fieldset>
+        <GreenScreenEditor value={edit.greenScreen} onChange={(g) => set('greenScreen', g)} settings={gsSettings} />
         <fieldset>
           <legend>Ảnh động</legend>
           <label className="check">

@@ -2,12 +2,16 @@ import { coverCrop, designSize, printSize, slotToRect } from '@shared/layout'
 import type { BoothEvent, Template } from '@shared/types'
 import { filterCss } from '@shared/filters'
 import { smoothSkin } from './effects'
+import type { KeyOptions } from '@shared/chroma'
+import { keyCanvas, overBackground } from './chroma'
 
 export interface Look {
   /** Mã bộ lọc màu (FILTERS). */
   filter?: string
   /** Làm mịn da 0..10. */
   beauty?: number
+  /** Phông xanh: tách phông rồi đặt lên ảnh nền. */
+  chroma?: KeyOptions & { bg: HTMLImageElement | null }
 }
 
 export function loadImage(src: string): Promise<HTMLImageElement> {
@@ -51,7 +55,7 @@ async function drawDesign(
     }
     const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
     const css = filterCss(look.filter)
-    if (!look.beauty && css === 'none') {
+    if (!look.beauty && css === 'none' && !look.chroma) {
       ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
       return
     }
@@ -59,15 +63,27 @@ async function drawDesign(
     const key = `${i}`
     let done = cache.get(key)
     if (!done) {
-      done = document.createElement('canvas')
-      done.width = Math.max(1, Math.round(r.w))
-      done.height = Math.max(1, Math.round(r.h))
-      const dctx = done.getContext('2d', { willReadFrequently: true })!
-      dctx.imageSmoothingQuality = 'high'
-      dctx.filter = css
-      dctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, done.width, done.height)
-      dctx.filter = 'none'
-      if (look.beauty) smoothSkin(done, look.beauty)
+      let work = document.createElement('canvas')
+      work.width = Math.max(1, Math.round(r.w))
+      work.height = Math.max(1, Math.round(r.h))
+      const wctx = work.getContext('2d', { willReadFrequently: true })!
+      wctx.imageSmoothingQuality = 'high'
+      wctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, work.width, work.height)
+      if (look.chroma) {
+        keyCanvas(work, look.chroma)
+        work = overBackground(work, look.chroma.bg)
+      }
+      if (css !== 'none') {
+        const f = document.createElement('canvas')
+        f.width = work.width
+        f.height = work.height
+        const fctx = f.getContext('2d', { willReadFrequently: true })!
+        fctx.filter = css
+        fctx.drawImage(work, 0, 0)
+        work = f
+      }
+      if (look.beauty) smoothSkin(work, look.beauty)
+      done = work
       cache.set(key, done)
     }
     ctx.drawImage(done, r.x, r.y, r.w, r.h)

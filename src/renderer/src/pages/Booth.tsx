@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
@@ -10,6 +10,7 @@ import { sessionQr } from '../lib/qr'
 import { rotateDataUrl } from '../lib/rotate'
 import { friendlyError } from '../lib/errors'
 import { designSize } from '@shared/layout'
+import type { KeyOptions } from '@shared/chroma'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { useIdle } from '../lib/useIdle'
 
@@ -58,10 +59,22 @@ export default function Booth(): React.JSX.Element {
   const [curSlot, setCurSlot] = useState(0)
   const [cheeseImg, setCheeseImg] = useState<string | null>(null)
   const [filter, setFilter] = useState('none')
+  // Phông xanh: ảnh nền đã tải và nền đang chọn.
+  const [bgs, setBgs] = useState<HTMLImageElement[]>([])
+  const [bgIdx, setBgIdx] = useState(0)
   const [recomposing, setRecomposing] = useState(false)
   const [motionMsg, setMotionMsg] = useState<string | null>(null)
   const [qrNote, setQrNote] = useState<string | null>(null)
   const [viaDrive, setViaDrive] = useState(false)
+
+  const gs = ev?.greenScreen
+  const chromaOn = !!gs?.enabled && !phone && !motion
+  const chromaFor = (i: number): (KeyOptions & { bg: HTMLImageElement | null }) | undefined =>
+    chromaOn && gs ? { color: gs.color, tolerance: gs.tolerance, smoothness: gs.smoothness, bg: bgs[i] ?? null } : undefined
+  const liveChroma = useMemo(
+    () => (chromaOn && gs ? { color: gs.color, tolerance: gs.tolerance, smoothness: gs.smoothness, bg: bgs[bgIdx] ?? null } : null),
+    [chromaOn, gs, bgs, bgIdx]
+  )
 
   const home = useCallback(() => nav('/'), [nav])
   useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot')
@@ -77,6 +90,24 @@ export default function Booth(): React.JSX.Element {
       setEv(e)
       setCopies(e?.copies ?? 1)
       setFilter(startFilter(e))
+      const gs = e?.greenScreen
+      if (gs?.enabled && !phone && !motion) {
+        const imgs = (
+          await Promise.all(
+            gs.backgrounds.map(async (b) => {
+              const u = await window.ronbooth.templates.readOverlay(b)
+              return u ? loadImage(u).catch(() => null) : null
+            })
+          )
+        ).filter((x): x is HTMLImageElement => !!x)
+        setBgs(imgs)
+        if (gs.pick === 'cycle' && imgs.length) {
+          const k = `ronbooth-gs-${e!.id}`
+          const n = Number(localStorage.getItem(k) ?? '0')
+          setBgIdx(n % imgs.length)
+          localStorage.setItem(k, String(n + 1))
+        }
+      }
       if (e?.cheeseImagePath) setCheeseImg(await window.ronbooth.templates.readOverlay(e.cheeseImagePath))
       if (motion) {
         setStep('shoot')
@@ -140,7 +171,7 @@ export default function Booth(): React.JSX.Element {
           await sleep(300)
         } else await sleep(1200)
       }
-      setComposite(await composePrint(tpl, shots, ev, { filter, beauty: ev?.beauty }))
+      setComposite(await composePrint(tpl, shots, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
       setRedo(null)
       setStep('review')
     } catch (e) {
@@ -154,7 +185,7 @@ export default function Booth(): React.JSX.Element {
     }
     // filter cố ý không đưa vào: đổi bộ lọc ở màn xem lại không được chụp lại.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tpl, ev, redo])
+  }, [tpl, ev, redo, filter, bgs, bgIdx])
 
   // GIF: 4 tấm cách nhau ngắn. Boomerang: quay liên tục ~1,6 giây từ live view.
   const runMotion = useCallback(async () => {
@@ -236,6 +267,18 @@ export default function Booth(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, settings, runShoot])
 
+  // Khách đổi ảnh nền phông xanh ở màn xem lại.
+  const pickBg = async (i: number): Promise<void> => {
+    if (i === bgIdx || !tpl || recomposing) return
+    setBgIdx(i)
+    setRecomposing(true)
+    try {
+      setComposite(await composePrint(tpl, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(i) }))
+    } finally {
+      setRecomposing(false)
+    }
+  }
+
   // Khách đổi bộ lọc ở màn xem lại: ghép lại ảnh in.
   const pickFilter = async (id: string): Promise<void> => {
     if (id === filter || !tpl || recomposing) return
@@ -243,7 +286,7 @@ export default function Booth(): React.JSX.Element {
     if (motion) return
     setRecomposing(true)
     try {
-      setComposite(await composePrint(tpl, photos, ev, { filter: id, beauty: ev?.beauty }))
+      setComposite(await composePrint(tpl, photos, ev, { filter: id, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
     } finally {
       setRecomposing(false)
     }
@@ -266,7 +309,7 @@ export default function Booth(): React.JSX.Element {
       // Có ảnh mới là khách vẫn đang dùng: báo cho bộ đếm "không thao tác" đếm lại từ đầu.
       window.dispatchEvent(new Event('keydown'))
       if (got.length === need) {
-        void composePrint(tpl, got, ev, { filter, beauty: ev?.beauty }).then((c) => {
+        void composePrint(tpl, got, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }).then((c) => {
           if (!alive) return
           setComposite(c)
           setStep('review')
@@ -364,6 +407,7 @@ export default function Booth(): React.JSX.Element {
             filter={filterCss(filter)}
             hidden={ev?.shootLiveView === false}
             aspect={slotAspect}
+            chroma={liveChroma}
           />
           {justShot && (
             <div className="just-shot">
@@ -480,6 +524,16 @@ export default function Booth(): React.JSX.Element {
                   <button key={f.id} className={f.id === filter ? 'on' : ''} disabled={busy} onClick={() => void pickFilter(f.id)}>
                     <img src={photos[0]} alt="" style={{ filter: f.css }} />
                     <span>{f.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {chromaOn && gs?.pick === 'guest' && bgs.length > 1 && (
+              <div className="filter-pick bg-pick">
+                {bgs.map((b, i) => (
+                  <button key={i} className={i === bgIdx ? 'on' : ''} disabled={busy} onClick={() => void pickBg(i)}>
+                    <img src={b.src} alt="" />
+                    <span>Nền {i + 1}</span>
                   </button>
                 ))}
               </div>

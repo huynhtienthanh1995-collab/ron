@@ -22,7 +22,8 @@ const api: RonBoothApi = {
     save: (t) => inv(IPC.templatesSave, t),
     remove: (id) => inv(IPC.templatesRemove, id),
     pickOverlay: () => inv(IPC.templatesPickOverlay),
-    readOverlay: (p) => inv(IPC.templatesReadOverlay, p)
+    readOverlay: (p) => inv(IPC.templatesReadOverlay, p),
+    pickBackgrounds: () => inv(IPC.templatesPickBackgrounds)
   },
   camera: {
     status: () => inv(IPC.cameraStatus),

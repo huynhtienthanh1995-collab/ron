@@ -36,6 +36,8 @@ export interface RonBoothApi {
     pickOverlay(): Promise<string | null>
     /** Đọc ảnh overlay thành data URL để vẽ lên canvas. */
     readOverlay(path: string): Promise<string | null>
+    /** Chọn nhiều ảnh nền (JPG/PNG) cho phông xanh, chép vào thư mục dữ liệu; trả về đường dẫn mới. */
+    pickBackgrounds(): Promise<string[]>
   }
   camera: {
     status(): Promise<CameraStatus>
@@ -150,6 +152,7 @@ export const IPC = {
   cameraFrame: 'camera:frame',
   cameraAuto: 'camera:auto',
   sessionSave: 'session:save',
+  templatesPickBackgrounds: 'templates:pick-backgrounds',
   sessionExportCsv: 'session:export-csv',
   sessionList: 'session:list',
   sessionOpenFolder: 'session:open-folder',
