@@ -67,6 +67,7 @@ export default function Booth(): React.JSX.Element {
   const [qrNote, setQrNote] = useState<string | null>(null)
   const [viaDrive, setViaDrive] = useState(false)
   const [isMac, setIsMac] = useState(false)
+  const [zaloOpen, setZaloOpen] = useState(false)
   useEffect(() => {
     void window.ronbooth.app.platform().then((p) => setIsMac(p === 'darwin'))
   }, [])
@@ -604,6 +605,32 @@ export default function Booth(): React.JSX.Element {
         </section>
       )}
 
+      {step === 'done' && zaloOpen && qr && (
+        <div className="zalo-modal" onClick={() => setZaloOpen(false)}>
+          <div className="zalo-box" onClick={(e) => e.stopPropagation()}>
+            <h2>Gửi ảnh qua Zalo</h2>
+            <img className="qr" src={qr} alt="QR" />
+            <ol>
+              <li>
+                Mở <b>Zalo</b>, bấm biểu tượng <b>quét mã QR</b> ở góc trên
+              </li>
+              <li>Quét mã này, ảnh mở ngay trong Zalo</li>
+              <li>
+                Nhấn giữ ảnh, chọn <b>Chia sẻ</b> để gửi cho bạn bè, hoặc <b>Lưu</b> về máy
+              </li>
+            </ol>
+            {!viaDrive && share?.wifiName && (
+              <p className="wifi">
+                Nhớ kết nối Wi‑Fi <b>{share.wifiName}</b> trước khi quét
+              </p>
+            )}
+            <button className="primary" onClick={() => setZaloOpen(false)}>
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
+
       {step === 'done' && (
         <section className="step done">
           {composite && <img className="preview small" src={composite} alt="" />}
@@ -630,6 +657,11 @@ export default function Booth(): React.JSX.Element {
               </>
             ) : (
               record && !qrNote && <p>Ảnh đã được lưu.</p>
+            )}
+            {qr && ev?.zalo !== false && (
+              <button className="zalo-btn" onClick={() => setZaloOpen(true)}>
+                Gửi qua Zalo
+              </button>
             )}
             {isMac && record && ev?.airdrop !== false && (
               <button className="airdrop" onClick={() => void window.ronbooth.share.airdrop({ sessionId: record.id, eventId: record.eventId })}>

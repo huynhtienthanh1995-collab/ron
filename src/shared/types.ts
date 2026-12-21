@@ -87,6 +87,8 @@ export interface BoothEvent {
   filter?: string
   /** Làm mịn da 0..10, 0 = tắt. */
   beauty?: number
+  /** Nút "Gửi qua Zalo" ở màn cảm ơn (mặc định bật). */
+  zalo?: boolean
   /** Nút AirDrop ở màn cảm ơn (chỉ Mac, mặc định bật). */
   airdrop?: boolean
   /** Phông xanh: tách nền màu và thay bằng ảnh nền. */

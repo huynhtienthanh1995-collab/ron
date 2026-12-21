@@ -345,6 +345,10 @@ function EventsTab(): React.JSX.Element {
             <input type="checkbox" checked={edit.airdrop !== false} onChange={(e) => set('airdrop', e.target.checked)} />
             Nút &quot;AirDrop sang iPhone&quot; ở màn cảm ơn (chỉ máy Mac)
           </label>
+          <label className="check">
+            <input type="checkbox" checked={edit.zalo !== false} onChange={(e) => set('zalo', e.target.checked)} />
+            Nút &quot;Gửi qua Zalo&quot; ở màn cảm ơn (hướng dẫn khách quét QR bằng Zalo)
+          </label>
           <p className="hint">
             Trang tải ảnh khi khách quét QR luôn có nút &quot;Gửi qua Zalo / chia sẻ&quot;. Khách chụp ảnh xong quét QR, bấm nút đó để gửi ảnh vào Zalo.
           </p>
