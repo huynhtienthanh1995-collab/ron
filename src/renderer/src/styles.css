@@ -193,3 +193,4 @@ tr.current td { background: #1f1f26; }
 .update-box progress { width: 100%; }
 .update-notes { white-space: pre-wrap; font: inherit; font-size: 14px; color: var(--muted); margin: 0; }
 .update-badge { background: #f25500; color: #fff; border: none; border-radius: 8px; padding: 6px 10px; font-weight: 600; cursor: pointer; margin-bottom: 6px; }
+.brand-version { font-size: 13px; font-weight: 500; opacity: 0.55; margin-left: 6px; letter-spacing: 0; }

@@ -16,7 +16,9 @@ export default function Admin(): React.JSX.Element {
   return (
     <div className="admin">
       <aside>
-        <div className="brand">RonBooth</div>
+        <div className="brand">
+          RonBooth {version && <span className="brand-version">v{version}</span>}
+        </div>
         <NavLink to="/admin" end>
           Sự kiện
         </NavLink>
@@ -33,7 +35,6 @@ export default function Admin(): React.JSX.Element {
           Vào chế độ chụp
         </button>
         <UpdateBadge onOpen={() => nav('/admin/system')} />
-        <small>Phiên bản {version}</small>
       </aside>
       <main>
         <Routes>
