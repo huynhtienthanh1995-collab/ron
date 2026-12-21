@@ -252,6 +252,14 @@ function EventsTab(): React.JSX.Element {
         <fieldset>
           <legend>Màn hình chụp</legend>
           <label className="check">
+            <input type="checkbox" checked={edit.shootLiveView !== false} onChange={(e) => set('shootLiveView', e.target.checked)} />
+            Hiện hình máy ảnh lúc đếm ngược (tắt thì khách chỉ thấy số đếm)
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={edit.shootCrop !== false} onChange={(e) => set('shootCrop', e.target.checked)} />
+            Cắt hình xem trước đúng tỉ lệ ô ảnh của khung (khách thấy đúng phần sẽ in)
+          </label>
+          <label className="check">
             <input type="checkbox" checked={edit.shootFlash !== false} onChange={(e) => set('shootFlash', e.target.checked)} />
             Chớp trắng màn hình khi chụp
           </label>
@@ -259,6 +267,17 @@ function EventsTab(): React.JSX.Element {
             <input type="checkbox" checked={edit.shootThumbs !== false} onChange={(e) => set('shootThumbs', e.target.checked)} />
             Hiện ảnh nhỏ các tấm đã chụp
           </label>
+          {edit.shootThumbs !== false && (
+            <label>
+              Vị trí ảnh nhỏ
+              <select value={edit.thumbPosition ?? 'bottom'} onChange={(e) => set('thumbPosition', e.target.value as BoothEvent['thumbPosition'])}>
+                <option value="bottom">Dưới</option>
+                <option value="top">Trên</option>
+                <option value="left">Trái</option>
+                <option value="right">Phải</option>
+              </select>
+            </label>
+          )}
           <label className="check">
             <input type="checkbox" checked={edit.shootCancel !== false} onChange={(e) => set('shootCancel', e.target.checked)} />
             Nút &quot;Huỷ&quot; để khách thoát giữa chừng
@@ -593,6 +612,18 @@ function CameraTab(): React.JSX.Element {
       <label className="check">
         <input type="checkbox" checked={s.camera.mirrorLiveView} onChange={(e) => void save({ camera: { ...s.camera, mirrorLiveView: e.target.checked } })} />
         Lật hình xem trước như gương (ảnh chụp vẫn giữ chiều thật)
+      </label>
+      <label>
+        Xoay hình máy ảnh (khi gắn máy dọc), áp cho cả xem trước và ảnh chụp
+        <select
+          value={s.camera.rotate ?? 0}
+          onChange={(e) => void save({ camera: { ...s.camera, rotate: Number(e.target.value) as 0 | 90 | 180 | 270 } })}
+        >
+          <option value={0}>Không xoay</option>
+          <option value={90}>Xoay phải 90°</option>
+          <option value={180}>Xoay 180°</option>
+          <option value={270}>Xoay trái 90°</option>
+        </select>
       </label>
       {s.camera.driver === 'gphoto2' && (
         <p className="hint">

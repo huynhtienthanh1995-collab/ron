@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import type { Settings } from '@shared/types'
 import { grabFrame, openWebcam, stopStream } from '../lib/webcam'
 import { friendlyError } from '../lib/errors'
+import { rotateDataUrl } from '../lib/rotate'
 
 export interface LiveViewHandle {
   /** Chụp một tấm, trả về JPEG data URL. */
@@ -15,13 +16,17 @@ interface Props {
   className?: string
   /** Bộ lọc CSS áp lên hình xem trước. */
   filter?: string
+  /** Cắt khung xem trước theo tỉ lệ rộng/cao này (vd. tỉ lệ ô ảnh của khung). */
+  aspect?: number
+  /** Ẩn hình (vẫn chạy để chụp được). */
+  hidden?: boolean
 }
 
 /**
  * Khung live view. Webcam/HDMI capture: dùng getUserMedia.
  * Canon/Sony: nhận ảnh JPEG từ main process và hiện lên thẻ img.
  */
-const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className, filter }, ref) {
+const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className, filter, aspect, hidden }, ref) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [frame, setFrame] = useState<string | null>(null)
   const frameRef = useRef<string | null>(null)
@@ -29,6 +34,16 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
   const [error, setError] = useState<string | null>(null)
   const driver = settings.camera.driver
   const mirror = settings.camera.mirrorLiveView
+  const rotate = settings.camera.rotate ?? 0
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState({ w: 0, h: 0 })
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   useEffect(() => {
     let stream: MediaStream | null = null
@@ -66,9 +81,9 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
           const v = videoRef.current
           if (!v || !v.videoWidth) throw new Error('Camera chưa sẵn sàng')
           // Chỉ lật hình xem trước như gương, ảnh chụp giữ chiều thật để chữ không bị ngược.
-          return grabFrame(v, false)
+          return rotateDataUrl(grabFrame(v, false), rotate)
         }
-        return window.ronbooth.camera.capture()
+        return rotateDataUrl(await window.ronbooth.camera.capture(), rotate)
       },
       snapshot() {
         if (driver === 'webcam') {
@@ -78,14 +93,31 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
         return frameRef.current
       }
     }),
-    [driver]
+    [driver, rotate]
   )
 
-  const style: React.CSSProperties = {}
-  if (mirror) style.transform = 'scaleX(-1)'
+  // Khung hiển thị: cả vùng, hoặc hình chữ nhật đúng tỉ lệ `aspect` nằm giữa.
+  let fw = box.w
+  let fh = box.h
+  if (aspect && box.w && box.h) {
+    if (box.w / box.h > aspect) fw = box.h * aspect
+    else fh = box.w / aspect
+  }
+  const swap = rotate === 90 || rotate === 270
+  const style: React.CSSProperties = {
+    position: 'absolute',
+    left: '50%',
+    top: '50%',
+    width: swap ? fh : fw,
+    height: swap ? fw : fh,
+    transform: `translate(-50%, -50%)${mirror ? ' scaleX(-1)' : ''} rotate(${rotate}deg)`,
+    objectFit: 'cover'
+  }
   if (filter && filter !== 'none') style.filter = filter
+  if (hidden) style.visibility = 'hidden'
   return (
-    <div className={`liveview ${className ?? ''}`}>
+    <div ref={boxRef} className={`liveview ${className ?? ''}`}>
+      <div className="lv-frame" style={{ width: fw, height: fh }} />
       {driver === 'webcam' ? (
         <video ref={videoRef} muted playsInline style={style} />
       ) : frame ? (

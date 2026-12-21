@@ -7,7 +7,9 @@ import TemplateThumb from '../components/TemplateThumb'
 import { composePrint, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
 import { sessionQr } from '../lib/qr'
+import { rotateDataUrl } from '../lib/rotate'
 import { friendlyError } from '../lib/errors'
+import { designSize } from '@shared/layout'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { useIdle } from '../lib/useIdle'
 
@@ -52,6 +54,8 @@ export default function Booth(): React.JSX.Element {
   const [cheese, setCheese] = useState(false)
   // Ảnh vừa chụp, hiện to trong vài giây cho khách xem.
   const [justShot, setJustShot] = useState<string | null>(null)
+  // Ô đang chụp, để cắt hình xem trước đúng tỉ lệ ô đó.
+  const [curSlot, setCurSlot] = useState(0)
   const [cheeseImg, setCheeseImg] = useState<string | null>(null)
   const [filter, setFilter] = useState('none')
   const [recomposing, setRecomposing] = useState(false)
@@ -101,6 +105,7 @@ export default function Booth(): React.JSX.Element {
     try {
       await sleep(800)
       for (const i of order) {
+        setCurSlot(i)
         for (let n = ev?.countdownSec ?? 3; n > 0; n--) {
           if (stop()) return
           setCount(n)
@@ -205,8 +210,9 @@ export default function Booth(): React.JSX.Element {
       }
       setMotionMsg('Đang tạo ảnh động…')
       const overlay = ev?.motionOverlayPath ? await window.ronbooth.templates.readOverlay(ev.motionOverlayPath) : null
+      const rot = settings?.camera.rotate ?? 0
       const gif = await buildGif({
-        frames,
+        frames: rot ? await Promise.all(frames.map((f) => rotateDataUrl(f, rot))) : frames,
         kind: motion,
         overlay: overlay ? await loadImage(overlay) : null,
         filterCss: filterCss(filter)
@@ -223,7 +229,7 @@ export default function Booth(): React.JSX.Element {
     } finally {
       shooting.current = false
     }
-  }, [motion, ev, filter])
+  }, [motion, ev, filter, settings])
 
   useEffect(() => {
     if (step === 'shoot' && settings) void (motion ? runMotion() : runShoot())
@@ -315,6 +321,14 @@ export default function Booth(): React.JSX.Element {
 
   if (!settings) return <div className="screen center">Đang tải…</div>
 
+  const slotAspect = (() => {
+    if (ev?.shootCrop === false || motion || !tpl) return undefined
+    const sl = tpl.slots[curSlot] ?? tpl.slots[0]
+    if (!sl) return undefined
+    const d = designSize(tpl.paper, tpl.orientation)
+    return (sl.w * d.width) / (sl.h * d.height)
+  })()
+
   return (
     <div className="screen booth" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }}>
       {step === 'template' && (
@@ -343,7 +357,14 @@ export default function Booth(): React.JSX.Element {
 
       {step === 'shoot' && (tpl || motion) && (
         <section className="step shoot">
-          <LiveView ref={live} settings={settings} className="big" filter={filterCss(filter)} />
+          <LiveView
+            ref={live}
+            settings={settings}
+            className="big"
+            filter={filterCss(filter)}
+            hidden={ev?.shootLiveView === false}
+            aspect={slotAspect}
+          />
           {justShot && (
             <div className="just-shot">
               <img src={justShot} alt="" style={{ filter: filterCss(filter) }} />
@@ -372,10 +393,18 @@ export default function Booth(): React.JSX.Element {
             </button>
           )}
           {ev?.shootThumbs !== false && (tpl || motion === 'gif') && (
-            <div className="shot-strip">
+            <div className={`shot-strip pos-${ev?.thumbPosition ?? 'bottom'}`}>
               {(motion === 'gif' ? [0, 1, 2, 3] : tpl!.slots.map((_, i) => i)).map((i) => (
                 <div key={i} className={`shot ${photos[i] ? 'has' : ''} ${redo === i ? 'redo' : ''}`}>
-                  {photos[i] ? <img src={photos[i]} alt="" style={{ filter: filterCss(filter) }} /> : i + 1}
+                  {photos[i] ? (
+                    <img
+                      src={photos[i]}
+                      alt=""
+                      style={{ filter: filterCss(filter), transform: motion && settings.camera.rotate ? `rotate(${settings.camera.rotate}deg)` : undefined }}
+                    />
+                  ) : (
+                    i + 1
+                  )}
                 </div>
               ))}
             </div>

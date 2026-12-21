@@ -264,3 +264,13 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .just-shot { position: absolute; inset: 0; z-index: 5; background: #000; display: flex; align-items: center; justify-content: center; animation: just-in 0.25s ease-out; }
 .just-shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
 @keyframes just-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+.liveview .lv-frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; box-shadow: 0 0 0 100vmax #000; }
+.liveview video, .liveview img { max-width: none; }
+.lv-wait, .lv-error { z-index: 2; }
+.shot-strip.pos-top { bottom: auto; top: 20px; }
+.shot-strip.pos-left, .shot-strip.pos-right { flex-direction: column; top: 50%; bottom: auto; transform: translateY(-50%); }
+.shot-strip.pos-left { left: 20px; }
+.shot-strip.pos-right { left: auto; right: 20px; }
+/* Số đếm ngược trong vòng tròn */
+.countdown { z-index: 4; }
+.countdown::before { content: ''; position: absolute; width: 46vh; height: 46vh; border-radius: 50%; border: 1.6vh solid #fff; background: #0003; box-shadow: 0 0 40px #0006; z-index: -1; }

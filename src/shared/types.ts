@@ -65,6 +65,12 @@ export interface BoothEvent {
   albumAuto?: boolean
   /** Số giây hiện to ảnh vừa chụp trước khi chụp tấm tiếp theo (mặc định 2, 0 = không hiện). */
   reviewSec?: number
+  /** Màn hình chụp: hiện hình máy ảnh lúc đếm ngược (mặc định bật; tắt thì chỉ thấy số đếm). */
+  shootLiveView?: boolean
+  /** Màn hình chụp: cắt hình xem trước theo đúng tỉ lệ ô ảnh của khung (mặc định bật). */
+  shootCrop?: boolean
+  /** Vị trí dải ảnh nhỏ: dưới (mặc định), trên, trái, phải. */
+  thumbPosition?: 'bottom' | 'top' | 'left' | 'right'
   /** Màn hình chụp: chớp trắng khi chụp (mặc định bật). */
   shootFlash?: boolean
   /** Màn hình chụp: hiện ảnh nhỏ các tấm đã chụp (mặc định bật). */
@@ -99,6 +105,8 @@ export interface Settings {
     /** deviceId của webcam / thẻ HDMI capture khi dùng driver webcam. */
     webcamDeviceId?: string
     mirrorLiveView: boolean
+    /** Xoay hình máy ảnh (máy gắn dọc): áp cho cả hình xem trước và ảnh chụp. */
+    rotate?: 0 | 90 | 180 | 270
     /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật, chỉ trên Mac). */
     autoDetect?: boolean
   }
