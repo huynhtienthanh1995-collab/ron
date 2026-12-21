@@ -1,6 +1,6 @@
 /** Thông số chụp chỉnh từ app: đổi mã thô của SDK Canon/Sony ra chữ dễ đọc. */
 
-export type CameraPropKey = 'mode' | 'iso' | 'av' | 'tv' | 'ev' | 'wb'
+export type CameraPropKey = 'mode' | 'iso' | 'av' | 'tv' | 'ev' | 'wb' | 'kelvin'
 
 export const PROP_LABELS: Record<CameraPropKey, string> = {
   mode: 'Chế độ chụp',
@@ -8,8 +8,12 @@ export const PROP_LABELS: Record<CameraPropKey, string> = {
   av: 'Khẩu độ',
   tv: 'Tốc độ màn trập',
   ev: 'Bù sáng',
-  wb: 'Cân bằng trắng'
+  wb: 'Cân bằng trắng',
+  kelvin: 'Nhiệt độ màu (K)'
 }
+
+/** Mã "Nhiệt độ màu" trong mục cân bằng trắng của từng hãng. */
+export const KELVIN_WB = { canon: 9, sony: 0x100 } as const
 
 export interface CameraProp {
   key: CameraPropKey
@@ -86,6 +90,7 @@ function canonLabel(key: CameraPropKey, v: number): string {
     case 'ev': return canonEv(v)
     case 'wb': return CANON_WB[v] ?? `Khác (${v})`
     case 'mode': return CANON_MODE[v] ?? `Khác (${v})`
+    case 'kelvin': return `${v}K`
   }
 }
 
@@ -122,19 +127,23 @@ export function sonyLabel(key: CameraPropKey, v: number): string {
     }
     case 'wb': return SONY_WB[v] ?? `Khác (${v})`
     case 'mode': return SONY_MODE[v] ?? `Khác (0x${v.toString(16)})`
+    case 'kelvin': return `${v}K`
   }
 }
 
 /** Đổi phản hồi thô của helper ra danh sách để hiện trên giao diện. */
 export function describeProps(brand: 'canon' | 'sony', raw: RawProp[]): CameraProp[] {
   const fmt = brand === 'canon' ? canonLabel : sonyLabel
-  const order: CameraPropKey[] = ['mode', 'iso', 'av', 'tv', 'ev', 'wb']
+  const order: CameraPropKey[] = ['mode', 'iso', 'av', 'tv', 'ev', 'wb', 'kelvin']
   return raw
     .filter((p) => order.includes(p.key))
     .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
     .map((p) => {
       const seen = new Set<string>()
-      const options = p.options
+      // Nhiệt độ màu: SDK thường không gửi danh sách (hoặc gửi dạng khoảng), nên tự tạo 2500–10000K, bước 100.
+      const raw =
+        p.key === 'kelvin' && p.options.length < 4 ? Array.from({ length: 76 }, (_, i) => 2500 + i * 100) : p.options
+      const options = raw
         .map((o) => ({ value: String(o), label: fmt(p.key, o) }))
         .filter((o) => (seen.has(o.label) ? false : (seen.add(o.label), true)))
       return {

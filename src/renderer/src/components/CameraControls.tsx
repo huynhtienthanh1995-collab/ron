@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { PROP_LABELS, type CameraProp } from '@shared/camera-props'
 
+const clean = (e: unknown): string => String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
 /** Chỉnh ISO, khẩu độ, tốc độ, bù sáng, cân bằng trắng của máy ảnh rời ngay trong app. */
 export function CameraControls({ driver }: { driver: string }): React.JSX.Element {
   const [props, setProps] = useState<CameraProp[] | null>(null)
@@ -12,7 +14,7 @@ export function CameraControls({ driver }: { driver: string }): React.JSX.Elemen
     try {
       setProps(await window.ronbooth.camera.props())
     } catch (e) {
-      setErr((e as Error).message)
+      setErr(clean(e))
     }
     setBusy(false)
   }
@@ -25,12 +27,15 @@ export function CameraControls({ driver }: { driver: string }): React.JSX.Elemen
     try {
       setProps(await window.ronbooth.camera.setProp(p.key, value))
     } catch (e) {
-      setErr((e as Error).message)
+      setErr(clean(e))
       void load()
     }
     setBusy(false)
   }
   const mode = props?.find((p) => p.key === 'mode')
+  const wb = props?.find((p) => p.key === 'wb')
+  // Chỉ hiện ô Kelvin khi cân bằng trắng đang là "Nhiệt độ màu".
+  const shown = props?.filter((p) => p.key !== 'mode' && (p.key !== 'kelvin' || wb?.label === 'Nhiệt độ màu'))
   return (
     <div className="cam-controls">
       <div className="row">
@@ -44,9 +49,7 @@ export function CameraControls({ driver }: { driver: string }): React.JSX.Elemen
       {props && props.length > 0 && (
         <>
           <div className="cam-grid">
-            {props
-              .filter((p) => p.key !== 'mode')
-              .map((p) => (
+            {shown!.map((p) => (
                 <label key={p.key}>
                   {PROP_LABELS[p.key]}
                   {p.writable ? (
@@ -66,8 +69,8 @@ export function CameraControls({ driver }: { driver: string }): React.JSX.Elemen
           </div>
           <p className="hint">
             {mode ? `Máy đang ở chế độ ${mode.label}. ` : ''}
-            Muốn chỉnh được cả khẩu độ và tốc độ, xoay nút chế độ trên máy sang M. Ở chế độ tự động (A+, P) máy tự chọn nên một số mục chỉ xem được.
-            Thông số lưu trong máy ảnh, tắt mở app vẫn giữ.
+            {mode?.label !== 'M' && 'Muốn chỉnh được cả khẩu độ và tốc độ, xoay nút chế độ trên máy sang M. '}
+            Chọn Cân bằng trắng là &quot;Nhiệt độ màu&quot; để chỉnh số K bằng tay. Thông số lưu trong máy ảnh, tắt mở app vẫn giữ.
           </p>
         </>
       )}

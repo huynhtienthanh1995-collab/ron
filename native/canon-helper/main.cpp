@@ -240,6 +240,7 @@ const PropDef kProps[] = {
     {"tv", kEdsPropID_Tv},
     {"ev", kEdsPropID_ExposureCompensation},
     {"wb", kEdsPropID_WhiteBalance},
+    {"kelvin", kEdsPropID_ColorTemperature},
 };
 
 std::string propsJson() {

@@ -160,6 +160,7 @@ const PropDef kProps[] = {
     {"tv", SDK::CrDevicePropertyCode::CrDeviceProperty_ShutterSpeed},
     {"ev", SDK::CrDevicePropertyCode::CrDeviceProperty_ExposureBiasCompensation},
     {"wb", SDK::CrDevicePropertyCode::CrDeviceProperty_WhiteBalance},
+    {"kelvin", SDK::CrDevicePropertyCode::CrDeviceProperty_Colortemp},
 };
 std::map<std::string, SDK::CrDataType> propTypes;
 
