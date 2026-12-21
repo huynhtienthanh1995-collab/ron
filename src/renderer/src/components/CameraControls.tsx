@@ -35,7 +35,7 @@ export function CameraControls({ driver }: { driver: string }): React.JSX.Elemen
   const mode = props?.find((p) => p.key === 'mode')
   const wb = props?.find((p) => p.key === 'wb')
   // Chỉ hiện ô Kelvin khi cân bằng trắng đang là "Nhiệt độ màu".
-  const shown = props?.filter((p) => p.key !== 'mode' && (p.key !== 'kelvin' || wb?.label === 'Nhiệt độ màu'))
+  const shown = props?.filter((p) => p.key !== 'mode' && (p.key !== 'kelvin' || /nhiệt độ màu|color ?temp|kelvin/i.test(wb?.label ?? '')))
   return (
     <div className="cam-controls">
       <div className="row">
@@ -69,7 +69,7 @@ export function CameraControls({ driver }: { driver: string }): React.JSX.Elemen
           </div>
           <p className="hint">
             {mode ? `Máy đang ở chế độ ${mode.label}. ` : ''}
-            {mode?.label !== 'M' && 'Muốn chỉnh được cả khẩu độ và tốc độ, xoay nút chế độ trên máy sang M. '}
+ {mode && !/^(M|Manual)$/i.test(mode.label) && 'Muốn chỉnh được cả khẩu độ và tốc độ, xoay nút chế độ trên máy sang M. '}
             Chọn Cân bằng trắng là &quot;Nhiệt độ màu&quot; để chỉnh số K bằng tay. Thông số lưu trong máy ảnh, tắt mở app vẫn giữ.
           </p>
         </>

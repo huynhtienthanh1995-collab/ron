@@ -67,7 +67,8 @@ const GP_NAMES: Record<CameraPropKey, string[]> = {
   av: ['aperture', 'f-number', 'fnumber'],
   tv: ['shutterspeed', 'shutterspeed2'],
   ev: ['exposurecompensation', 'exposurecompensation2'],
-  wb: ['whitebalance']
+  wb: ['whitebalance'],
+  kelvin: ['colortemperature', 'colortemp', 'whitebalancecolortemperature', 'wb_colortemperature']
 }
 
 /** Đọc kết quả `gphoto2 --list-all-config` thành danh sách thông số chụp. */
@@ -95,13 +96,16 @@ export function parseGphotoConfig(out: string): CameraProp[] {
     const n = GP_NAMES[key].find((x) => blocks.has(x))
     if (!n) continue
     const b = blocks.get(n)!
-    const choices = [...new Set(b.choices)]
+    let choices = [...new Set(b.choices)]
+    // Nhiệt độ màu thường là ô nhập số (TEXT/RANGE), không có danh sách: tự tạo 2500–10000K, bước 100.
+    const kelvinFree = key === 'kelvin' && choices.length < 2
+    if (kelvinFree) choices = Array.from({ length: 76 }, (_, i) => String(2500 + i * 100))
     props.push({
       key,
       value: `${n}=${b.current}`,
       label: b.current,
       options: choices.map((c) => ({ value: `${n}=${c}`, label: c })),
-      writable: key !== 'mode' && !b.readonly && (b.type === 'RADIO' || b.type === 'MENU') && choices.length > 1
+      writable: key !== 'mode' && !b.readonly && (kelvinFree || b.type === 'RADIO' || b.type === 'MENU') && choices.length > 1
     })
   }
   return props
