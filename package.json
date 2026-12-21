@@ -14,7 +14,8 @@
     "test": "vitest run",
     "dist:win": "electron-vite build && electron-builder --win --x64",
     "dist:mac": "electron-vite build && electron-builder --mac",
-    "install:mac": "bash scripts/install-mac.sh"
+    "install:mac": "bash scripts/install-mac.sh",
+    "dmg:mac": "bash scripts/install-mac.sh --dmg"
   },
   "dependencies": {
     "qrcode": "^1.5.4"
