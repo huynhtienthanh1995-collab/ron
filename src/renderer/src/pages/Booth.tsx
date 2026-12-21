@@ -145,7 +145,7 @@ export default function Booth(): React.JSX.Element {
     if (!tpl || !ev || !composite || busy) return
     setBusy(true)
     try {
-      const rec = await window.ronbooth.session.save({ eventId: ev.id, templateId: tpl.id, composite, photos })
+      const rec = await window.ronbooth.session.save({ eventId: ev.id, templateId: tpl.id, composite, photos, source: phone ? 'phone' : 'booth' })
       setRecord(rec)
       const [url, info] = await Promise.all([window.ronbooth.share.urlFor(rec.id), window.ronbooth.share.info()])
       setShare(info)

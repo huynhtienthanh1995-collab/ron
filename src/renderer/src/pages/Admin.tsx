@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ReportTab } from '../components/Report'
 import { CameraControls } from '../components/CameraControls'
 import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
@@ -29,6 +30,7 @@ export default function Admin(): React.JSX.Element {
         <NavLink to="/admin/printer">Máy in</NavLink>
         <NavLink to="/admin/share">Chia sẻ QR</NavLink>
         <NavLink to="/admin/gallery">Ảnh đã chụp</NavLink>
+        <NavLink to="/admin/report">Báo cáo</NavLink>
         <NavLink to="/admin/album">Album Drive / NAS</NavLink>
         <NavLink to="/admin/license">Bản quyền</NavLink>
         <NavLink to="/admin/system">Hệ thống</NavLink>
@@ -46,6 +48,7 @@ export default function Admin(): React.JSX.Element {
           <Route path="printer" element={<PrinterTab />} />
           <Route path="share" element={<ShareTab />} />
           <Route path="gallery" element={<GalleryTab />} />
+          <Route path="report" element={<ReportTab />} />
           <Route path="album" element={<AlbumTab />} />
           <Route path="license" element={<LicenseTab />} />
           <Route path="system" element={<SystemTab />} />

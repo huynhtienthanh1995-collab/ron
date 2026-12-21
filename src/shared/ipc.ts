@@ -50,11 +50,13 @@ export interface RonBoothApi {
     onLiveViewFrame(cb: (dataUrl: string) => void): () => void
   }
   session: {
-    save(input: { eventId: string; templateId: string; composite: string; photos: string[] }): Promise<SessionRecord>
+    save(input: { eventId: string; templateId: string; composite: string; photos: string[]; source?: 'booth' | 'phone' }): Promise<SessionRecord>
     list(eventId: string): Promise<SessionRecord[]>
     openFolder(eventId: string): Promise<void>
     /** Ảnh in của một lượt, thu nhỏ còn cạnh rộng `width` px, dạng data URL (null nếu không có). */
     image(eventId: string, sessionId: string, width: number): Promise<string | null>
+    /** Lưu file CSV báo cáo (hỏi nơi lưu). Trả về đường dẫn đã lưu, null nếu huỷ. */
+    exportCsv(fileName: string, csv: string): Promise<string | null>
   }
   printer: {
     list(): Promise<{ name: string; isDefault: boolean }[]>
@@ -142,6 +144,7 @@ export const IPC = {
   cameraSetProp: 'camera:set-prop',
   cameraFrame: 'camera:frame',
   sessionSave: 'session:save',
+  sessionExportCsv: 'session:export-csv',
   sessionList: 'session:list',
   sessionOpenFolder: 'session:open-folder',
   sessionImage: 'session:image',

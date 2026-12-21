@@ -108,6 +108,8 @@ export interface SessionRecord {
   compositeFile: string
   photoFiles: string[]
   printed: number
+  /** Ảnh chụp tại booth hay khách gửi từ điện thoại (lượt cũ không có = booth). */
+  source?: 'booth' | 'phone'
 }
 
 export interface CameraStatus {

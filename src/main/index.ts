@@ -210,6 +210,17 @@ function registerIpc(): void {
     return rec
   })
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
+  ipcMain.handle(IPC.sessionExportCsv, async (_e, fileName: string, csv: string) => {
+    const r = await dialog.showSaveDialog(mainWindow!, {
+      defaultPath: path.join(app.getPath('documents'), fileName.replace(/[\\/:*?"<>|]/g, '-')),
+      filters: [{ name: 'CSV (mở bằng Excel, Numbers)', extensions: ['csv'] }]
+    })
+    if (r.canceled || !r.filePath) return null
+    // BOM để Excel đọc đúng tiếng Việt.
+    fs.writeFileSync(r.filePath, '\ufeff' + csv)
+    shell.showItemInFolder(r.filePath)
+    return r.filePath
+  })
   ipcMain.handle(IPC.sessionImage, (_e, eventId: string, sessionId: string, width: number) => {
     const rec = store.getSession(eventId, sessionId)
     if (!rec || !fs.existsSync(rec.compositeFile)) return null

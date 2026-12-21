@@ -213,3 +213,25 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .cam-controls h3 { margin: 0; }
 .cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .cam-readonly { padding: 10px 12px; border-radius: 8px; background: #ffffff08; color: var(--muted); }
+
+/* Báo cáo */
+.report { user-select: text; }
+.report-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.report-head h2 { margin: 0 12px 0 0; }
+.report-head select { width: auto; min-width: 240px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 20px 0 8px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.stat span { color: var(--muted); font-size: 14px; }
+.stat b { font-size: 32px; font-variant-numeric: tabular-nums; }
+.stat small { color: var(--muted); font-size: 13px; }
+.report h3 { margin: 24px 0 8px; }
+.report-table { width: 100%; max-width: 820px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.report-table th, .report-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.report-table th { color: var(--muted); font-weight: 500; font-size: 14px; }
+.report-table td:nth-child(n + 3), .report-table th:nth-child(n + 3) { text-align: right; }
+.report-table tbody tr:hover { background: #ffffff08; cursor: default; }
+.hour-chart { display: flex; align-items: flex-end; gap: 6px; height: 180px; max-width: 820px; padding-top: 18px; }
+.hour-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+.hour-bar { width: 100%; max-width: 36px; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; }
+.hour-val { font-size: 12px; color: var(--muted); }
+.hour-label { font-size: 12px; color: var(--muted); }

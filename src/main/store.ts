@@ -176,7 +176,7 @@ export class Store {
     return path.join(this.eventDir(eventId), safeName(sessionId))
   }
 
-  saveSession(input: { eventId: string; templateId: string; composite: string; photos: string[] }): SessionRecord {
+  saveSession(input: { eventId: string; templateId: string; composite: string; photos: string[]; source?: 'booth' | 'phone' }): SessionRecord {
     const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`
     const dir = this.sessionDir(input.eventId, id)
     fs.mkdirSync(dir, { recursive: true })
@@ -194,7 +194,8 @@ export class Store {
       createdAt: Date.now(),
       compositeFile,
       photoFiles,
-      printed: 0
+      printed: 0,
+      source: input.source === 'phone' ? 'phone' : 'booth'
     }
     fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(rec, null, 2))
     return rec
