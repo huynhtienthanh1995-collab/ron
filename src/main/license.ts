@@ -8,7 +8,7 @@ import { PUBLIC_KEY } from './license-pubkey'
 
 export const TRIAL_DAYS = 7
 /** Địa chỉ máy chủ tài khoản (NAS). Để trống thì dùng thử tính trên máy, không cần đăng ký email. */
-export const DEFAULT_SERVER = ''
+export const DEFAULT_SERVER = 'https://ronentertainment.synology.me:8443'
 const DAY = 24 * 60 * 60 * 1000
 
 /** Nội dung một key: cấp cho ai, cho máy nào ('*' = máy nào cũng được), hết hạn khi nào (0 = vĩnh viễn). */
