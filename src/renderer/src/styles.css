@@ -136,7 +136,9 @@ tr.current td { background: #1f1f26; }
 .slots input { width: 80px; }
 
 /* In ảnh từ điện thoại */
-.welcome .phone-btn { margin-top: 28px; padding: 14px 28px; border-radius: 999px; border: 2px solid #fff8; background: transparent; color: #fff; font-size: 20px; font-weight: 600; cursor: pointer; position: relative; z-index: 4; }
+.welcome .phone-btn { margin: 22px auto 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px 44px; border-radius: 999px; border: 2px solid var(--accent); background: #ffffff12; color: #fff; font: inherit; font-size: 26px; font-weight: 600; cursor: pointer; position: relative; z-index: 4; box-shadow: 0 8px 30px #0006; backdrop-filter: blur(6px); transition: background 0.2s, transform 0.2s; }
+.welcome .phone-btn:hover, .welcome .phone-btn:active { background: var(--accent); transform: scale(1.03); }
+.welcome .phone-btn svg { flex: none; }
 .step.upload { display: flex; align-items: center; justify-content: center; gap: 48px; }
 .upload-qr .qr { width: 360px; height: 360px; background: #fff; padding: 12px; border-radius: 16px; }
 .step.upload .actions { max-width: 460px; }

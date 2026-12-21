@@ -60,6 +60,10 @@ export default function Welcome(): React.JSX.Element {
               if (!askPin) nav('/booth?mode=phone')
             }}
           >
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="6" y="2" width="12" height="20" rx="2.5" />
+              <path d="M11 18h2" />
+            </svg>
             In ảnh từ điện thoại
           </button>
         )}
