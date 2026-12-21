@@ -194,3 +194,15 @@ tr.current td { background: #1f1f26; }
 .update-notes { white-space: pre-wrap; font: inherit; font-size: 14px; color: var(--muted); margin: 0; }
 .update-badge { background: #f25500; color: #fff; border: none; border-radius: 8px; padding: 6px 10px; font-weight: 600; cursor: pointer; margin-bottom: 6px; }
 .brand-version { font-size: 13px; font-weight: 500; opacity: 0.55; margin-left: 6px; letter-spacing: 0; }
+
+/* Cài driver máy in */
+.driver-box { margin-top: 28px; display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+.driver-box h3 { margin: 0; }
+.driver-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; background: #ffffff08; border-radius: 10px; padding: 10px 14px; }
+.driver-row > span { display: flex; flex-direction: column; gap: 2px; }
+.driver-note { font-size: 13px; }
+.ok-tag { color: #3ecf8e; font-size: 13px; margin-left: 8px; }
+.warn-tag { color: #f5a524; font-size: 13px; margin-left: 8px; }
+button.link { background: none; border: none; padding: 0; color: #f25500; text-decoration: underline; cursor: pointer; font: inherit; }
+.driver-row button { white-space: nowrap; flex-shrink: 0; }
+.driver-box > .row { display: flex; align-items: center; gap: 12px; }

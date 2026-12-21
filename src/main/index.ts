@@ -8,7 +8,8 @@ import { driveFolderUrl, ensureEventFolders, isGoogleDrivePath, readDriveId, syn
 import { CameraManager } from './camera/manager'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
-import { listCupsPageSizes, listPrinters, printImage } from './print'
+import { listCupsPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
+import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { Store } from './store'
 
@@ -250,6 +251,16 @@ function registerIpc(): void {
       return { ok: false, error: (e as Error).message }
     }
   })
+  ipcMain.handle(IPC.printerUsb, () => listUsbPrinters())
+  ipcMain.handle(IPC.printerDriverPage, (_e, id: string) => {
+    const d = PRINTER_DRIVERS.find((x) => x.id === id)
+    if (d) void shell.openExternal(d.url)
+  })
+  ipcMain.handle(IPC.printerSystemSettings, () =>
+    shell.openExternal(
+      process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.Print-Scanner-Settings.extension' : 'ms-settings:printers'
+    )
+  )
   ipcMain.handle(IPC.printerTest, async (_e, printerName?: string) => {
     const s = store.getSettings()
     const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')

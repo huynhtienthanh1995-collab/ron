@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
@@ -524,7 +525,7 @@ function PrinterTab(): React.JSX.Element {
       <label>
         Máy in mặc định
         <select value={s.printer.name ?? ''} onChange={(e) => void save({ printer: { ...s.printer, name: e.target.value || undefined } })}>
-          <option value="">Máy in mặc định của Windows</option>
+          <option value="">Máy in mặc định của máy</option>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
               {p.name}
@@ -548,6 +549,7 @@ function PrinterTab(): React.JSX.Element {
         In thử
       </button>
       {msg && <p>{msg}</p>}
+      <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
     </div>
   )
 }

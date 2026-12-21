@@ -128,3 +128,20 @@ export async function listCupsPageSizes(printerName?: string): Promise<{ value: 
     return []
   }
 }
+
+/** Mac: liệt kê máy in đang cắm USB (CUPS) và cho biết đã có driver/máy in tương ứng chưa. */
+export async function listUsbPrinters(): Promise<import('@shared/printer-drivers').UsbPrinter[]> {
+  if (process.platform !== 'darwin') return []
+  const { findDriver } = await import('@shared/printer-drivers')
+  const { execFile } = await import('node:child_process')
+  const run = (cmd: string, args: string[]): Promise<string> =>
+    new Promise((res) => execFile(cmd, args, { timeout: 30000 }, (_e, out) => res(String(out ?? ''))))
+  const [devices, queues] = await Promise.all([run('lpinfo', ['--include-schemes', 'usb', '-v']), run('lpstat', ['-v'])])
+  const base = (u: string): string => u.split('?')[0].toLowerCase()
+  const installed = new Set([...queues.matchAll(/(usb:\/\/\S+)/g)].map((m) => base(m[1])))
+  return [...devices.matchAll(/^direct (usb:\/\/\S+)/gm)].map((m) => {
+    const uri = m[1]
+    const name = decodeURIComponent(uri.slice('usb://'.length).split('?')[0]).replace('/', ' ')
+    return { name, uri, installed: installed.has(base(uri)), driverId: findDriver(uri)?.id }
+  })
+}

@@ -1,3 +1,4 @@
+import type { UsbPrinter } from './printer-drivers'
 import type {
   AlbumStatus,
   BoothEvent,
@@ -55,6 +56,12 @@ export interface RonBoothApi {
     list(): Promise<{ name: string; isDefault: boolean }[]>
     print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
     test(printerName?: string): Promise<PrintResult>
+    /** Máy in đang cắm USB (Mac), kèm đã có driver chưa. */
+    usbDevices(): Promise<UsbPrinter[]>
+    /** Mở trang tải driver chính hãng theo mã hãng trong PRINTER_DRIVERS. */
+    openDriverPage(id: string): Promise<void>
+    /** Mở phần cài đặt máy in của hệ điều hành. */
+    openSystemSettings(): Promise<void>
     /** Danh sách khổ giấy CUPS của máy in (chỉ macOS, nơi khác trả mảng rỗng). */
     pageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]>
   }
@@ -135,6 +142,9 @@ export const IPC = {
   printerList: 'printer:list',
   printerPrint: 'printer:print',
   printerTest: 'printer:test',
+  printerUsb: 'printer:usb',
+  printerDriverPage: 'printer:driver-page',
+  printerSystemSettings: 'printer:system-settings',
   printerPageSizes: 'printer:page-sizes',
   shareInfo: 'share:info',
   shareRestart: 'share:restart',
