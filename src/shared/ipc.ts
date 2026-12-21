@@ -66,7 +66,7 @@ export interface RonBoothApi {
   printer: {
     list(): Promise<{ name: string; isDefault: boolean }[]>
     print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
-    test(printerName?: string, cupsPageSize?: string, strip?: boolean): Promise<PrintResult>
+    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number]): Promise<PrintResult>
     /** Máy in đang cắm USB (Mac), kèm đã có driver chưa. */
     usbDevices(): Promise<UsbPrinter[]>
     /** Mở trang tải driver chính hãng theo mã hãng trong PRINTER_DRIVERS. */

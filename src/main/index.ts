@@ -3,7 +3,7 @@ import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
-import { validateSlots } from '@shared/layout'
+import { paperInches, validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
@@ -353,16 +353,17 @@ function registerIpc(): void {
     }
     const tpl = store.getTemplate(rec.templateId)
     // Khung dải 2x6 ra máy in thứ 2 (cắt đôi) nếu đã cài; khung riêng của từng khung vẫn được ưu tiên.
-    const st = s.printer.strip
-    const toStrip = tpl?.paper === '2x6' && !!(st?.name || st?.cupsPageSize)
-    const dest = toStrip ? { name: st?.name || s.printer.name, size: st?.cupsPageSize } : { name: s.printer.name, size: s.printer.cupsPageSize }
+    const paper = tpl?.paper ?? '4x6'
+    const alt = paper === '2x6' ? s.printer.strip : paper === '5x7' || paper === '6x8' ? s.printer.sizes?.[paper] : undefined
+    const dest = alt?.name || alt?.cupsPageSize ? { name: alt.name || s.printer.name, size: alt.cupsPageSize } : { name: s.printer.name, size: s.printer.cupsPageSize }
     try {
       await printImage({
         imageFile: rec.compositeFile,
         orientation: tpl?.orientation ?? 'portrait',
         copies,
         printerName: input.printerName || tpl?.printerName || dest.name,
-        cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size)
+        cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size),
+        inches: paperInches(paper)
       })
       const updated = store.addPrints(ev.id, copies)
       store.updateSession({ ...rec, printed: rec.printed + copies })
@@ -389,11 +390,14 @@ function registerIpc(): void {
       process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.Print-Scanner-Settings.extension' : 'ms-settings:printers'
     )
   )
-  ipcMain.handle(IPC.printerTest, async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean) => {
+  ipcMain.handle(IPC.printerTest, async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number]) => {
+    const [iw, ih] = inches ?? [4, 6]
+    const W = iw * 300
+    const H = ih * 300
     const s = store.getSettings()
     const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
     // Ảnh thử: tờ 4x6 trắng có chữ, do giao diện tạo sẵn thì tốt hơn; ở đây in một khung đơn giản.
-    const win = new BrowserWindow({ show: false, width: 1200, height: 1800, webPreferences: { offscreen: true } })
+    const win = new BrowserWindow({ show: false, width: W, height: H, webPreferences: { offscreen: true } })
     try {
       await win.loadURL(
         'data:text/html;charset=utf-8,' +
@@ -407,12 +411,12 @@ function registerIpc(): void {
                     )
                     .join('') +
                   '</body>'
-              : '<body style="margin:0;width:1200px;height:1800px;display:flex;align-items:center;justify-content:center;border:20px solid #000;box-sizing:border-box;font:bold 90px sans-serif">RonBooth - in thử</body>'
+              : `<body style="margin:0;width:${W}px;height:${H}px;display:flex;align-items:center;justify-content:center;border:20px solid #000;box-sizing:border-box;font:bold 90px sans-serif">RonBooth - in thử ${iw}x${ih}</body>`
           )
       )
       const img = await win.webContents.capturePage()
       fs.writeFileSync(sample, img.toJPEG(92))
-      await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize })
+      await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: [iw, ih] })
       return { ok: true }
     } catch (e) {
       return { ok: false, error: (e as Error).message }

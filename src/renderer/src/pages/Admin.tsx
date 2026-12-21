@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
+import { paperLabel } from '@shared/layout'
 import { ReportTab } from '../components/Report'
 import { CameraControls } from '../components/CameraControls'
 import { PrinterDrivers } from '../components/PrinterDrivers'
@@ -545,7 +546,7 @@ function TemplatesTab(): React.JSX.Element {
           <div key={t.id} className="tpl-admin-card">
             <div className="name">{t.name}</div>
             <div className="meta">
-              {t.paper === '2x6' ? 'Dải 2x6 (cắt đôi)' : t.orientation === 'portrait' ? '4x6 dọc' : '6x4 ngang'} · {t.slots.length} ảnh
+              {paperLabel(t.paper, t.orientation)} · {t.slots.length} ảnh
             </div>
             <div className="row">
               <button onClick={() => setEdit(t)}>Sửa</button>
@@ -720,6 +721,20 @@ function PrinterTab(): React.JSX.Element {
           onChange={(v) => void save({ printer: { ...s.printer, strip: v.name || v.cupsPageSize ? v : undefined } })}
           emptyLabel="Không dùng (in ra máy in chính)"
         />
+        {(['5x7', '6x8'] as const).map((k) => (
+          <PrinterBox
+            key={k}
+            title={`Máy in khổ ${k}`}
+            sub={`Khung ${k} (${k === '5x7' ? '13x18' : '15x20'} cm)`}
+            printers={printers}
+            value={s.printer.sizes?.[k] ?? {}}
+            onChange={(v) =>
+              void save({ printer: { ...s.printer, sizes: { ...s.printer.sizes, [k]: v.name || v.cupsPageSize ? v : undefined } } })
+            }
+            emptyLabel="Không dùng (in ra máy in chính)"
+            inches={k === '5x7' ? [5, 7] : [6, 8]}
+          />
+        ))}
       </div>
       <p className="hint">
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
@@ -739,7 +754,8 @@ function PrinterBox({
   value,
   onChange,
   emptyLabel,
-  strip
+  strip,
+  inches
 }: {
   title: string
   sub: string
@@ -748,6 +764,7 @@ function PrinterBox({
   onChange: (v: { name?: string; cupsPageSize?: string }) => void
   emptyLabel: string
   strip?: boolean
+  inches?: [number, number]
 }): React.JSX.Element {
   const [platform, setPlatform] = useState('')
   const [sizes, setSizes] = useState<{ value: string; label: string; isDefault: boolean }[]>([])
@@ -758,7 +775,7 @@ function PrinterBox({
   useEffect(() => {
     if (platform === 'darwin') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
   }, [platform, value.name])
-  const off = strip && !value.name && !value.cupsPageSize
+  const off = (strip || !!inches) && !value.name && !value.cupsPageSize
   return (
     <div className="printer-box">
       <h3>{title}</h3>
@@ -793,7 +810,7 @@ function PrinterBox({
         disabled={off}
         onClick={async () => {
           setMsg('Đang gửi lệnh in thử…')
-          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip)
+          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches)
           setMsg(r.ok ? 'Đã gửi lệnh in thử' : `Lỗi: ${r.error}`)
         }}
       >

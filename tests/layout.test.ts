@@ -40,3 +40,18 @@ describe('layout', () => {
     for (const t of defaultTemplates()) expect(validateSlots(t.slots)).toBeNull()
   })
 })
+
+import { designSize as ds2, paperLabel } from '../src/shared/layout'
+import { guessPaper } from '../src/shared/detect'
+describe('khổ 5x7 và 6x8', () => {
+  it('kích thước thiết kế', () => {
+    expect(ds2('5x7', 'portrait')).toEqual({ width: 1500, height: 2100 })
+    expect(ds2('6x8', 'landscape')).toEqual({ width: 2400, height: 1800 })
+    expect(paperLabel('5x7', 'landscape')).toBe('7x5 ngang')
+  })
+  it('đoán khổ theo tỉ lệ ảnh', () => {
+    expect(guessPaper(1500, 2100)).toEqual({ paper: '5x7', orientation: 'portrait' })
+    expect(guessPaper(2400, 1800)).toEqual({ paper: '6x8', orientation: 'landscape' })
+    expect(guessPaper(1200, 1800)).toEqual({ paper: '4x6', orientation: 'portrait' })
+  })
+})

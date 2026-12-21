@@ -2,10 +2,25 @@ import type { Orientation, PaperKind, Slot, Template } from './types'
 
 export const DPI = 300
 
-/** Kích thước (px) của một "trang thiết kế" của khung: 4x6 hoặc một dải 2x6. */
+/** Cạnh ngắn x cạnh dài (inch) của tờ giấy thật cho từng khổ. Dải 2x6 in trên giấy 4x6. */
+export function paperInches(paper: PaperKind): [number, number] {
+  if (paper === '5x7') return [5, 7]
+  if (paper === '6x8') return [6, 8]
+  return [4, 6]
+}
+
+/** Tên khổ cho người dùng, vd. "5x7 dọc". */
+export function paperLabel(paper: PaperKind, orientation: Orientation): string {
+  if (paper === '2x6') return 'Dải 2x6 (cắt đôi)'
+  const [a, b] = paperInches(paper)
+  return orientation === 'portrait' ? `${a}x${b} dọc` : `${b}x${a} ngang`
+}
+
+/** Kích thước (px) của một "trang thiết kế" của khung: cả tờ, hoặc một dải 2x6. */
 export function designSize(paper: PaperKind, orientation: Orientation): { width: number; height: number } {
   if (paper === '2x6') return { width: 2 * DPI, height: 6 * DPI }
-  return orientation === 'portrait' ? { width: 4 * DPI, height: 6 * DPI } : { width: 6 * DPI, height: 4 * DPI }
+  const [a, b] = paperInches(paper)
+  return orientation === 'portrait' ? { width: a * DPI, height: b * DPI } : { width: b * DPI, height: a * DPI }
 }
 
 /** Kích thước (px) của tờ in thật. Dải 2x6 được nhân đôi lên giấy 4x6 dọc. */

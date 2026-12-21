@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { detectSlots, guessPaper } from '@shared/detect'
-import { gridSlots, validateSlots } from '@shared/layout'
+import { gridSlots, paperLabel, validateSlots } from '@shared/layout'
 import type { BoothEvent, Slot, Template } from '@shared/types'
 import TemplateThumb from './TemplateThumb'
 
@@ -66,7 +66,7 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
       setT(next)
       const parts = [
         r.slots.length > 0 ? `Đã tự đặt ${r.slots.length} ô ảnh theo chỗ trong suốt của khung` : 'Không thấy chỗ trong suốt nào trong ảnh khung, giữ nguyên các ô cũ',
-        paper ? `khổ ${paper.paper === '2x6' ? 'dải 2x6' : paper.orientation === 'portrait' ? '4x6 dọc' : '6x4 ngang'}` : `ảnh ${r.width}x${r.height} không đúng tỉ lệ khổ in nào, giữ khổ cũ`
+        paper ? `khổ ${paperLabel(paper.paper, paper.orientation)}` : `ảnh ${r.width}x${r.height} không đúng tỉ lệ khổ in nào, giữ khổ cũ`
       ]
       setNote(parts.join(', ') + '. Xem hình bên phải, chỉnh tay nếu cần.')
     } catch (e) {
@@ -103,9 +103,11 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
             <select value={t.paper} onChange={(e) => setT({ ...t, paper: e.target.value as Template['paper'], orientation: 'portrait' })}>
               <option value="4x6">4x6 (10x15 cm)</option>
               <option value="2x6">Dải 2x6 (in đôi, cắt giữa)</option>
+              <option value="5x7">5x7 (13x18 cm)</option>
+              <option value="6x8">6x8 (15x20 cm)</option>
             </select>
           </label>
-          {t.paper === '4x6' && (
+          {t.paper !== '2x6' && (
             <label>
               Hướng
               <select value={t.orientation} onChange={(e) => set('orientation', e.target.value as Template['orientation'])}>

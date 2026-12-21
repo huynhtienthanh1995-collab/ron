@@ -67,9 +67,25 @@ const round = (v: number): number => Math.round(v * 10000) / 10000
 /** Đoán khổ in theo tỉ lệ ảnh khung. Không khớp khổ nào thì trả về null. */
 export function guessPaper(w: number, h: number): { paper: PaperKind; orientation: Orientation } | null {
   const r = w / h
-  const near = (target: number): boolean => Math.abs(r - target) / target < 0.06
-  if (near(1 / 3)) return { paper: '2x6', orientation: 'portrait' }
-  if (near(2 / 3)) return { paper: '4x6', orientation: 'portrait' }
-  if (near(3 / 2)) return { paper: '4x6', orientation: 'landscape' }
+  // Chọn khổ có tỉ lệ gần nhất, lệch không quá 4%.
+  const opts: [number, PaperKind, Orientation][] = [
+    [1 / 3, '2x6', 'portrait'],
+    [2 / 3, '4x6', 'portrait'],
+    [3 / 2, '4x6', 'landscape'],
+    [5 / 7, '5x7', 'portrait'],
+    [7 / 5, '5x7', 'landscape'],
+    [3 / 4, '6x8', 'portrait'],
+    [4 / 3, '6x8', 'landscape']
+  ]
+  let best: { paper: PaperKind; orientation: Orientation } | null = null
+  let bestD = 0.04
+  for (const [t, paper, orientation] of opts) {
+    const d = Math.abs(r - t) / t
+    if (d < bestD) {
+      bestD = d
+      best = { paper, orientation }
+    }
+  }
+  if (best) return best
   return null
 }

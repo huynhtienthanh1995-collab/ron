@@ -5,9 +5,6 @@ import path from 'node:path'
 import { BrowserWindow } from 'electron'
 import type { Orientation } from '@shared/types'
 
-/** Kích thước giấy 4x6 inch tính bằng micromet (đơn vị Electron dùng cho pageSize). */
-const PAGE_4X6 = { width: 101600, height: 152400 }
-
 export interface PrintJob {
   imageFile: string
   orientation: Orientation
@@ -15,11 +12,14 @@ export interface PrintJob {
   printerName?: string
   /** Khổ giấy CUPS (chỉ macOS). */
   cupsPageSize?: string
+  /** Cạnh ngắn x cạnh dài của giấy (inch), mặc định 4x6. */
+  inches?: [number, number]
 }
 
 /** HTML in một ảnh tràn hết khổ giấy, không lề. */
-export function printHtml(imageFileName: string, orientation: Orientation): string {
-  const size = orientation === 'landscape' ? '6in 4in' : '4in 6in'
+export function printHtml(imageFileName: string, orientation: Orientation, inches: [number, number] = [4, 6]): string {
+  const [a, b] = inches
+  const size = orientation === 'landscape' ? `${b}in ${a}in` : `${a}in ${b}in`
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @page { size: ${size}; margin: 0 }
 html,body { margin:0; padding:0; width:100%; height:100%; background:#fff }
@@ -38,7 +38,7 @@ export async function printImage(job: PrintJob): Promise<void> {
   const img = path.join(dir, 'in.jpg')
   fs.copyFileSync(job.imageFile, img)
   const html = path.join(dir, 'in.html')
-  fs.writeFileSync(html, printHtml('in.jpg', job.orientation))
+  fs.writeFileSync(html, printHtml('in.jpg', job.orientation, job.inches))
 
   const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true } })
   try {
@@ -52,7 +52,8 @@ export async function printImage(job: PrintJob): Promise<void> {
           copies: Math.max(1, job.copies),
           landscape: job.orientation === 'landscape',
           margins: { marginType: 'none' },
-          pageSize: PAGE_4X6
+          // Micromet, đơn vị Electron dùng cho pageSize.
+          pageSize: { width: Math.round((job.inches?.[0] ?? 4) * 25400), height: Math.round((job.inches?.[1] ?? 6) * 25400) }
         },
         (success, reason) => (success ? resolve() : reject(new Error(reason || 'In thất bại')))
       )

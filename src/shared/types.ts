@@ -13,7 +13,7 @@ export interface Slot {
  * - '4x6': một ảnh 4x6 inch (1200x1800 px @300dpi khi dọc).
  * - '2x6': dải 2x6 inch, in hai dải cạnh nhau trên giấy 4x6 rồi máy DNP cắt đôi.
  */
-export type PaperKind = '4x6' | '2x6'
+export type PaperKind = '4x6' | '2x6' | '5x7' | '6x8'
 export type Orientation = 'portrait' | 'landscape'
 
 export interface Template {
@@ -127,6 +127,8 @@ export interface Settings {
      * Trống = khung dải in ra máy in chính.
      */
     strip?: { name?: string; cupsPageSize?: string }
+    /** Máy in cho khổ 5x7 và 6x8 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
+    sizes?: { '5x7'?: { name?: string; cupsPageSize?: string }; '6x8'?: { name?: string; cupsPageSize?: string } }
   }
   share: {
     enabled: boolean
