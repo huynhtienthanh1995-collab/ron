@@ -40,7 +40,8 @@ const api: RonBoothApi = {
   session: {
     save: (i) => inv(IPC.sessionSave, i),
     list: (id) => inv(IPC.sessionList, id),
-    openFolder: (id) => inv(IPC.sessionOpenFolder, id)
+    openFolder: (id) => inv(IPC.sessionOpenFolder, id),
+    image: (eventId, sessionId, width) => inv(IPC.sessionImage, eventId, sessionId, width)
   },
   printer: {
     list: () => inv(IPC.printerList),

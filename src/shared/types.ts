@@ -54,6 +54,8 @@ export interface BoothEvent {
   createdAt: number
   /** Cho khách quét mã QR, gửi ảnh từ điện thoại lên để ghép khung và in. */
   phoneUpload?: boolean
+  /** Cho khách xem lại ảnh đã chụp của sự kiện trên màn hình (in lại, lấy lại mã QR). Mặc định bật. */
+  guestGallery?: boolean
 }
 
 export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'

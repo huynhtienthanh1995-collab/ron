@@ -144,3 +144,22 @@ tr.current td { background: #1f1f26; }
 .step.upload .actions { max-width: 460px; }
 .step.upload .url { font-size: 13px; opacity: 0.5; word-break: break-all; }
 .shot-strip.static { position: static; transform: none; margin: 8px 0; }
+
+/* Khách xem lại ảnh đã chụp */
+.gallery { display: flex; flex-direction: column; padding: 24px 32px 0; box-sizing: border-box; height: 100vh; }
+.gallery-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.gallery-head h2 { margin: 0; font-size: 32px; }
+.gallery-empty { margin: auto; font-size: 22px; opacity: 0.7; }
+.gallery-scroll { flex: 1; overflow-y: auto; padding-bottom: 32px; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
+.gallery-item { position: relative; padding: 0; border: 2px solid #fff2; border-radius: 12px; overflow: hidden; background: #ffffff0d; aspect-ratio: 2 / 3; cursor: pointer; }
+.gallery-item img { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+.gallery-item .ph { display: block; width: 100%; height: 100%; }
+.gallery-item .time { position: absolute; left: 8px; bottom: 8px; padding: 2px 10px; border-radius: 999px; background: #000a; font-size: 14px; color: #fff; }
+.gallery-item:active { border-color: var(--accent); }
+.gallery .more { display: block; margin: 20px auto 0; }
+.gallery-detail { position: fixed; inset: 0; background: #000d; display: flex; align-items: center; justify-content: center; z-index: 20; }
+.gallery-card { display: flex; gap: 48px; align-items: center; max-height: 92vh; }
+.gallery-card .preview { max-height: 86vh; max-width: 52vw; border-radius: 10px; }
+.gallery-card .preview.ph { width: 400px; height: 600px; background: #ffffff10; }
+.gallery-card .qr { width: 220px; height: 220px; align-self: center; background: #fff; padding: 8px; border-radius: 12px; }

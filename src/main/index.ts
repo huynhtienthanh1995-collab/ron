@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
@@ -121,6 +121,15 @@ function registerIpc(): void {
   // Lượt chụp
   ipcMain.handle(IPC.sessionSave, (_e, input) => store.saveSession(input))
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
+  ipcMain.handle(IPC.sessionImage, (_e, eventId: string, sessionId: string, width: number) => {
+    const rec = store.getSession(eventId, sessionId)
+    if (!rec || !fs.existsSync(rec.compositeFile)) return null
+    const img = nativeImage.createFromPath(rec.compositeFile)
+    if (img.isEmpty()) return null
+    const w = Math.max(100, Math.min(1600, Math.round(width) || 400))
+    const out = img.getSize().width > w ? img.resize({ width: w, quality: 'good' }) : img
+    return `data:image/jpeg;base64,${out.toJPEG(85).toString('base64')}`
+  })
   ipcMain.handle(IPC.sessionOpenFolder, (_e, eventId: string) => {
     const dir = store.eventDir(eventId)
     fs.mkdirSync(dir, { recursive: true })

@@ -67,6 +67,23 @@ export default function Welcome(): React.JSX.Element {
             In ảnh từ điện thoại
           </button>
         )}
+        {ev && ev.guestGallery !== false && (
+          <button
+            className="phone-btn"
+            onPointerUp={(e) => {
+              e.stopPropagation()
+              if (!askPin) nav('/gallery')
+            }}
+          >
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            Xem ảnh đã chụp
+          </button>
+        )}
         {limitReached && <p className="warn">Sự kiện đã in hết số tờ cho phép, ảnh vẫn tải về được qua mã QR.</p>}
       </div>
       {askPin && (

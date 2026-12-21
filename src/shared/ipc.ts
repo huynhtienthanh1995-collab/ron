@@ -45,6 +45,8 @@ export interface RonBoothApi {
     save(input: { eventId: string; templateId: string; composite: string; photos: string[] }): Promise<SessionRecord>
     list(eventId: string): Promise<SessionRecord[]>
     openFolder(eventId: string): Promise<void>
+    /** Ảnh in của một lượt, thu nhỏ còn cạnh rộng `width` px, dạng data URL (null nếu không có). */
+    image(eventId: string, sessionId: string, width: number): Promise<string | null>
   }
   printer: {
     list(): Promise<{ name: string; isDefault: boolean }[]>
@@ -98,6 +100,7 @@ export const IPC = {
   sessionSave: 'session:save',
   sessionList: 'session:list',
   sessionOpenFolder: 'session:open-folder',
+  sessionImage: 'session:image',
   printerList: 'printer:list',
   printerPrint: 'printer:print',
   printerTest: 'printer:test',

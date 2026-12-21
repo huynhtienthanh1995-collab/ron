@@ -1,0 +1,165 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import QRCode from 'qrcode'
+import type { BoothEvent, SessionRecord, Settings, ShareInfo } from '@shared/types'
+import { useIdle } from '../lib/useIdle'
+
+/** Số lượt hiện mỗi lần; khách kéo xuống cuối thì bấm "Xem thêm". */
+const PAGE = 24
+
+/**
+ * Khách xem lại ảnh đã chụp của sự kiện đang chạy: chạm một ảnh để lấy lại mã QR tải ảnh
+ * hoặc in lại (in lại vẫn tính vào giới hạn số tờ của sự kiện).
+ */
+export default function Gallery(): React.JSX.Element {
+  const nav = useNavigate()
+  const home = useCallback(() => nav('/'), [nav])
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [ev, setEv] = useState<BoothEvent | null>(null)
+  const [sessions, setSessions] = useState<SessionRecord[] | null>(null)
+  const [shown, setShown] = useState(PAGE)
+  const [thumbs, setThumbs] = useState<Record<string, string>>({})
+  const [open, setOpen] = useState<SessionRecord | null>(null)
+
+  useIdle(settings?.idleResetSec ?? 90, home)
+
+  useEffect(() => {
+    void (async () => {
+      const [s, e] = await Promise.all([window.ronbooth.settings.get(), window.ronbooth.events.current()])
+      setSettings(s)
+      setEv(e)
+      setSessions(e ? await window.ronbooth.session.list(e.id) : [])
+    })()
+  }, [])
+
+  // Tải ảnh thu nhỏ dần dần, chỉ cho những lượt đang hiện.
+  useEffect(() => {
+    if (!ev || !sessions) return
+    let alive = true
+    void (async () => {
+      for (const s of sessions.slice(0, shown)) {
+        if (!alive) return
+        if (thumbs[s.id]) continue
+        const src = await window.ronbooth.session.image(ev.id, s.id, 360)
+        if (alive && src) setThumbs((t) => ({ ...t, [s.id]: src }))
+      }
+    })()
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ev, sessions, shown])
+
+  if (!settings || !sessions) return <div className="screen center">Đang tải…</div>
+
+  return (
+    <div className="screen gallery" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }}>
+      <header className="gallery-head">
+        <h2>Ảnh đã chụp</h2>
+        <button className="ghost" onClick={home}>
+          Về màn chờ
+        </button>
+      </header>
+      {sessions.length === 0 ? (
+        <p className="gallery-empty">Chưa có ảnh nào. Hãy chụp tấm đầu tiên nhé!</p>
+      ) : (
+        <div className="gallery-scroll">
+          <div className="gallery-grid">
+            {sessions.slice(0, shown).map((s) => (
+              <button key={s.id} className="gallery-item" onClick={() => setOpen(s)}>
+                {thumbs[s.id] ? <img src={thumbs[s.id]} alt="" /> : <span className="ph" />}
+                <span className="time">{timeOf(s.createdAt)}</span>
+              </button>
+            ))}
+          </div>
+          {shown < sessions.length && (
+            <button className="more" onClick={() => setShown((n) => n + PAGE)}>
+              Xem thêm ({sessions.length - shown})
+            </button>
+          )}
+        </div>
+      )}
+      {open && ev && <Detail rec={open} ev={ev} settings={settings} onClose={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+function Detail({ rec, ev, settings, onClose }: { rec: SessionRecord; ev: BoothEvent; settings: Settings; onClose: () => void }): React.JSX.Element {
+  const [img, setImg] = useState<string | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
+  const [share, setShare] = useState<ShareInfo | null>(null)
+  const [copies, setCopies] = useState(1)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      setImg(await window.ronbooth.session.image(ev.id, rec.id, 1200))
+      const [url, info] = await Promise.all([window.ronbooth.share.urlFor(rec.id), window.ronbooth.share.info()])
+      setShare(info)
+      setQr(url ? await QRCode.toDataURL(url, { margin: 1, width: 400 }) : null)
+    })()
+  }, [ev.id, rec.id])
+
+  const reprint = async (): Promise<void> => {
+    setBusy(true)
+    setMsg('Đang in ảnh…')
+    try {
+      const r = await window.ronbooth.printer.print({ sessionId: rec.id, eventId: ev.id, copies })
+      setMsg(r.ok ? 'Ảnh đang được in, vui lòng chờ ở khay máy in' : `Không in được: ${r.error}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="gallery-detail" onClick={onClose}>
+      <div className="gallery-card" onClick={(e) => e.stopPropagation()}>
+        {img ? <img className="preview" src={img} alt="" /> : <div className="preview ph" />}
+        <div className="actions">
+          <h2>Ảnh lúc {timeOf(rec.createdAt)}</h2>
+          {qr ? (
+            <>
+              <img className="qr" src={qr} alt="QR" />
+              <p>Quét mã để tải ảnh về điện thoại</p>
+              {share?.wifiName && (
+                <p className="wifi">
+                  Kết nối Wi‑Fi <b>{share.wifiName}</b>
+                  {share.wifiPassword ? (
+                    <>
+                      {' '}
+                      mật khẩu <b>{share.wifiPassword}</b>
+                    </>
+                  ) : null}{' '}
+                  trước khi quét
+                </p>
+              )}
+            </>
+          ) : null}
+          {settings.printer.enabled && (
+            <>
+              <div className="copies">
+                <span>Số bản in</span>
+                <button onClick={() => setCopies((c) => Math.max(1, c - 1))}>−</button>
+                <b>{copies}</b>
+                <button onClick={() => setCopies((c) => Math.min(10, c + 1))}>+</button>
+              </div>
+              <button className="primary" disabled={busy} onClick={() => void reprint()}>
+                In lại ảnh này
+              </button>
+            </>
+          )}
+          {msg && <p>{msg}</p>}
+          <button className="ghost" onClick={onClose}>
+            Đóng
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function timeOf(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}

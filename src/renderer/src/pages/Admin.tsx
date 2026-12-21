@@ -130,6 +130,10 @@ function EventsTab(): React.JSX.Element {
           <input type="checkbox" checked={!!edit.phoneUpload} onChange={(e) => set('phoneUpload', e.target.checked)} />
           Cho khách in ảnh từ điện thoại (nút &quot;In ảnh từ điện thoại&quot; trên màn chào, khách quét mã QR để gửi ảnh; cần bật chia sẻ QR)
         </label>
+        <label className="check">
+          <input type="checkbox" checked={edit.guestGallery !== false} onChange={(e) => set('guestGallery', e.target.checked)} />
+          Cho khách xem lại ảnh đã chụp của sự kiện (nút &quot;Xem ảnh đã chụp&quot; trên màn chào, lấy lại mã QR hoặc in lại)
+        </label>
         <fieldset>
           <legend>Khung dùng trong sự kiện</legend>
           {templates.map((t) => (
