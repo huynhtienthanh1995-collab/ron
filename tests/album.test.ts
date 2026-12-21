@@ -47,3 +47,18 @@ describe('album', () => {
     expect(r.errors[0]).toContain('khong-co')
   })
 })
+
+describe('link album Google Drive', () => {
+  it('nhận ra thư mục Google Drive trên Mac', async () => {
+    const { isGoogleDrivePath } = await import('../src/main/album')
+    expect(isGoogleDrivePath('/Users/a/Library/CloudStorage/GoogleDrive-x@gmail.com/My Drive/RonBooth')).toBe(true)
+    expect(isGoogleDrivePath('/Volumes/NAS/RonBooth')).toBe(false)
+  })
+
+  it('chờ đến khi Drive cấp mã thật, bỏ qua mã tạm', async () => {
+    const { readDriveId } = await import('../src/main/album')
+    const answers = ['', 'local-123456789', '1vgAT9RXPdzb11AdhhMiN0mpSWtWnvCQb']
+    const id = await readDriveId('/x', 10000, async () => answers.shift() ?? '')
+    expect(id).toBe('1vgAT9RXPdzb11AdhhMiN0mpSWtWnvCQb')
+  }, 10000)
+})

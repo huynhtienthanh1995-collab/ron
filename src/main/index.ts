@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell } from
 import { IPC } from '@shared/ipc'
 import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
-import { syncEvent, syncSession } from './album'
+import { driveFolderUrl, ensureEventFolders, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager } from './camera/manager'
 import { listCupsPageSizes, listPrinters, printImage } from './print'
 import { ShareServer } from './share'
@@ -45,10 +45,40 @@ function albumJob(run: (folders: string[]) => Promise<{ copied: number; errors: 
   return job
 }
 
+/**
+ * Tạo sẵn thư mục album của sự kiện. Nếu có thư mục nằm trong Google Drive và sự kiện chưa có link
+ * album do người dùng tự dán, lấy mã thư mục Drive để điền link album cho khách quét.
+ * (Chia sẻ "Bất kỳ ai có đường liên kết" cho thư mục cha một lần là mọi thư mục sự kiện bên trong đều mở được.)
+ */
+const linking = new Set<string>()
+async function linkEventAlbum(eventId: string): Promise<void> {
+  if (linking.has(eventId)) return
+  linking.add(eventId)
+  try {
+    const ev = store.getEvent(eventId)
+    if (!ev) return
+    const dirs = await ensureEventFolders(ev, store.getSettings().album.folders)
+    const drive = dirs.find(isGoogleDrivePath)
+    if (!drive || (ev.albumUrl && !ev.albumAuto)) return
+    const id = await readDriveId(drive, 60000)
+    if (!id) return
+    // Đọc lại: người dùng có thể đã sửa sự kiện trong lúc chờ Drive cấp mã.
+    const cur = store.getEvent(eventId)
+    if (!cur || (cur.albumUrl && !cur.albumAuto)) return
+    const url = driveFolderUrl(id)
+    if (cur.albumUrl !== url) store.saveEvent({ ...cur, albumUrl: url, albumAuto: true })
+  } catch (e) {
+    console.warn('[album] không lấy được link Drive:', (e as Error).message)
+  } finally {
+    linking.delete(eventId)
+  }
+}
+
 /** Chép mọi lượt còn thiếu của sự kiện đang chạy (khi mở app, mỗi 5 phút, hoặc bấm nút). */
 function albumSyncCurrent(): Promise<AlbumStatus> {
   const ev = store.getEvent(store.getSettings().currentEventId)
   if (!ev) return Promise.resolve(albumStatus())
+  void linkEventAlbum(ev.id)
   return albumJob((folders) => syncEvent(store.listSessions(ev.id), ev, folders))
 }
 
@@ -94,13 +124,18 @@ function registerIpc(): void {
     const next = store.setSettings(clean)
     if (patch.camera?.driver) camera.setKind(next.camera.driver)
     if (patch.share) await startShare()
+    if (patch.album) for (const ev of store.listEvents()) void linkEventAlbum(ev.id)
     return { ...next, adminPin: '' }
   })
   ipcMain.handle(IPC.settingsCheckPin, (_e, pin: string) => String(pin) === store.getSettings().adminPin)
 
   // Sự kiện
   ipcMain.handle(IPC.eventsList, () => store.listEvents())
-  ipcMain.handle(IPC.eventsSave, (_e, ev: BoothEvent) => store.saveEvent(ev))
+  ipcMain.handle(IPC.eventsSave, (_e, ev: BoothEvent) => {
+    const saved = store.saveEvent(ev)
+    void linkEventAlbum(saved.id)
+    return saved
+  })
   ipcMain.handle(IPC.eventsRemove, (_e, id: string) => store.removeEvent(id))
   ipcMain.handle(IPC.eventsCurrent, () => store.getEvent(store.getSettings().currentEventId))
   ipcMain.handle(IPC.eventsSetCurrent, (_e, id: string) => void store.setSettings({ currentEventId: id }))

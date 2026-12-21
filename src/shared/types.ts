@@ -61,6 +61,8 @@ export interface BoothEvent {
    * Có link thì màn cảm ơn và màn xem ảnh hiện thêm mã QR mở album. Khách cần có internet để mở.
    */
   albumUrl?: string
+  /** albumUrl do app tự lấy từ thư mục Google Drive của sự kiện (đổi tên sự kiện thì app tự cập nhật). */
+  albumAuto?: boolean
 }
 
 export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'

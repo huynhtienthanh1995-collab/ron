@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { BoothEvent, SessionRecord } from '@shared/types'
@@ -73,4 +74,51 @@ export async function syncEvent(sessions: SessionRecord[], ev: Pick<BoothEvent, 
     for (const e of r.errors) if (!total.errors.includes(e)) total.errors.push(e)
   }
   return total
+}
+
+/** Tạo sẵn thư mục của sự kiện trong mọi thư mục album; trả về các đường dẫn đã tạo được. */
+export async function ensureEventFolders(ev: Pick<BoothEvent, 'name' | 'date'>, folders: string[]): Promise<string[]> {
+  const made: string[] = []
+  for (const root of folders) {
+    if (!root || !fs.existsSync(root)) continue
+    const dir = path.join(root, folderName(ev))
+    try {
+      await fs.promises.mkdir(dir, { recursive: true })
+      made.push(dir)
+    } catch (e) {
+      console.warn('[album] không tạo được thư mục', dir, (e as Error).message)
+    }
+  }
+  return made
+}
+
+/** Thư mục nằm trong Google Drive cho máy tính (macOS: ~/Library/CloudStorage/GoogleDrive-...). */
+export function isGoogleDrivePath(p: string): boolean {
+  return /[\\/]CloudStorage[\\/]GoogleDrive-[^\\/]+[\\/]/.test(p)
+}
+
+/** Link mở thư mục trên web Google Drive từ mã thư mục. */
+export function driveFolderUrl(id: string): string {
+  return `https://drive.google.com/drive/folders/${id}`
+}
+
+/**
+ * Đọc mã thư mục Google Drive mà app Google Drive gắn vào thư mục (thuộc tính mở rộng
+ * com.google.drivefs.item-id#S). Thư mục mới tạo cần vài giây để Drive cấp mã, nên chờ tối đa `waitMs`.
+ */
+export async function readDriveId(dir: string, waitMs = 30000, read = readXattr): Promise<string | null> {
+  const until = Date.now() + waitMs
+  for (;;) {
+    const id = (await read(dir).catch(() => '')).trim()
+    // Mã tạm của thư mục chưa đồng bộ xong có dạng "local-..."; chỉ nhận mã thật.
+    if (/^[A-Za-z0-9_-]{10,}$/.test(id) && !id.startsWith('local')) return id
+    if (Date.now() >= until) return null
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+}
+
+function readXattr(dir: string): Promise<string> {
+  return new Promise((resolve, reject) =>
+    execFile('xattr', ['-p', 'com.google.drivefs.item-id#S', dir], { timeout: 5000 }, (err, out) => (err ? reject(err) : resolve(String(out))))
+  )
 }

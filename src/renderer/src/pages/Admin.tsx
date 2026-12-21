@@ -79,6 +79,11 @@ function AlbumTab(): React.JSX.Element {
         hoặc QNAP Qsync, hoặc ổ NAS đã kết nối trong Finder. Mất mạng ở sự kiện thì ảnh vẫn nằm trên máy, có mạng lại là tự đẩy lên. App cũng tự chép bù
         ảnh còn thiếu khi mở và mỗi 5 phút.
       </p>
+      <p className="hint">
+        Mỗi khi tạo hoặc sửa sự kiện, app tự tạo thư mục của sự kiện. Với thư mục Google Drive, app tự lấy link thư mục làm mã QR album cho khách.
+        Chỉ cần làm một lần: trên drive.google.com, chia sẻ thư mục cha (vd. &quot;RonBooth&quot;) ở chế độ <b>Bất kỳ ai có đường liên kết đều xem được</b>,
+        mọi thư mục sự kiện bên trong sẽ tự mở được cho khách.
+      </p>
       {folders.length === 0 && <p>Chưa chọn thư mục nào.</p>}
       {folders.map((f, i) => (
         <div key={f} className="row">
@@ -204,11 +209,12 @@ function EventsTab(): React.JSX.Element {
           Cho khách in ảnh từ điện thoại (nút &quot;In ảnh từ điện thoại&quot; trên màn chào, khách quét mã QR để gửi ảnh; cần bật chia sẻ QR)
         </label>
         <label>
-          Link album cả sự kiện cho khách (Google Drive, Synology Photos…), để trống nếu không dùng
+          Link album cả sự kiện cho khách. Để trống: nếu đã chọn thư mục Google Drive ở tab Album, app tự tạo thư mục sự kiện và tự điền link
+          sau khi lưu (vài giây). Có thể dán link khác (Synology Photos…)
           <input
             placeholder="https://drive.google.com/drive/folders/…"
             value={edit.albumUrl ?? ''}
-            onChange={(e) => set('albumUrl', e.target.value.trim() || undefined)}
+            onChange={(e) => setEdit({ ...edit, albumUrl: e.target.value.trim() || undefined, albumAuto: false })}
           />
         </label>
         <label className="check">
