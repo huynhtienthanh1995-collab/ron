@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell } from
 import { IPC } from '@shared/ipc'
 import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
-import { driveFolderUrl, ensureEventFolders, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
+import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager } from './camera/manager'
 import type { CameraPropKey } from '@shared/camera-props'
 import { issueKey, License, ownerKeyFile } from './license'
@@ -37,6 +37,38 @@ let albumBusy: Promise<unknown> = Promise.resolve()
 
 function albumStatus(): AlbumStatus {
   return { folders: store.getSettings().album.folders, ...albumState }
+}
+
+const driveLinks = new Map<string, string>()
+
+/**
+ * Link Google Drive của ảnh chính một lượt chụp: chờ app chép ảnh vào thư mục Google Drive,
+ * rồi chờ Google Drive cho máy tính tải lên và gắn mã file. Ảnh xem được nếu thư mục cha đã chia sẻ
+ * "Bất kỳ ai có đường liên kết".
+ */
+async function driveLink(sessionId: string): Promise<string | null> {
+  const hit = driveLinks.get(sessionId)
+  if (hit) return hit
+  const rec = store.findSession(sessionId)
+  const ev = rec && store.getEvent(rec.eventId)
+  if (!rec || !ev) return null
+  const { folders, originals } = store.getSettings().album
+  const roots = folders.filter((f) => f && isGoogleDrivePath(f))
+  if (!roots.length) return null
+  await albumBusy
+  const name = albumFiles(rec, originals)[0].name
+  const files = roots.map((r) => path.join(r, folderName(ev), name))
+  if (!files.some((f) => fs.existsSync(f))) await albumJob((fs2, orig) => syncSession(rec, ev, fs2, orig))
+  for (const f of files) {
+    if (!fs.existsSync(f)) continue
+    const id = await readDriveId(f, 60000)
+    if (id) {
+      const url = driveFileUrl(id)
+      driveLinks.set(sessionId, url)
+      return url
+    }
+  }
+  return null
 }
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
@@ -314,6 +346,7 @@ function registerIpc(): void {
     return share.info(s.share.wifiName, s.share.wifiPassword)
   })
   ipcMain.handle(IPC.shareUrlFor, (_e, id: string) => share.urlFor(id))
+  ipcMain.handle(IPC.shareDriveLink, (_e, id: string) => driveLink(id))
 
   // Khách gửi ảnh từ điện thoại
   ipcMain.handle(IPC.uploadStart, (e) => {

@@ -691,6 +691,23 @@ function ShareTab(): React.JSX.Element {
         <input type="checkbox" checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />
         Bật chia sẻ QR
       </label>
+      <fieldset>
+        <legend>Mã QR từng tấm ảnh mở tới</legend>
+        <label className="check">
+          <input type="radio" checked={draft.qrSource !== 'drive'} onChange={() => setDraft({ ...draft, qrSource: 'local' })} />
+          Trang tải ảnh trên máy này: khách phải vào cùng Wi‑Fi, không cần internet
+        </label>
+        <label className="check">
+          <input type="radio" checked={draft.qrSource === 'drive'} onChange={() => setDraft({ ...draft, qrSource: 'drive' })} />
+          Ảnh trên Google Drive: khách dùng 4G hay Wi‑Fi nào cũng mở được
+        </label>
+        {draft.qrSource === 'drive' && (
+          <p className="hint">
+            Cần: thư mục album Google Drive ở tab Album, máy có internet, và thư mục gốc trên Drive đã chia sẻ &quot;Bất kỳ ai có đường liên kết&quot;
+            (nếu không khách sẽ bị hỏi đăng nhập). Mỗi ảnh mất vài giây đến khoảng 1 phút để lên Drive; lâu hơn thì app tự dùng mã của máy này.
+          </p>
+        )}
+      </fieldset>
       <div className="row">
         <label>
           Tên Wi‑Fi hiển thị cho khách

@@ -107,6 +107,11 @@ export interface Settings {
     port: number
     wifiName: string
     wifiPassword: string
+    /**
+     * Mã QR từng lượt chụp: 'local' mở trang trên máy này (khách vào cùng Wi‑Fi),
+     * 'drive' mở thẳng ảnh trên Google Drive (khách dùng 4G được, cần thư mục album Google Drive và internet).
+     */
+    qrSource?: 'local' | 'drive'
   }
   /**
    * Album: sau mỗi lượt chụp, chép ảnh vào các thư mục này (thư mục Google Drive trên Mac,

@@ -6,6 +6,7 @@ import LiveView, { type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { composePrint, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
+import { sessionQr } from '../lib/qr'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { useIdle } from '../lib/useIdle'
 
@@ -52,6 +53,8 @@ export default function Booth(): React.JSX.Element {
   const [filter, setFilter] = useState('none')
   const [recomposing, setRecomposing] = useState(false)
   const [motionMsg, setMotionMsg] = useState<string | null>(null)
+  const [qrNote, setQrNote] = useState<string | null>(null)
+  const [viaDrive, setViaDrive] = useState(false)
 
   const home = useCallback(() => nav('/'), [nav])
   useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot')
@@ -272,9 +275,14 @@ export default function Booth(): React.JSX.Element {
         kind: motion ?? 'photo'
       })
       setRecord(rec)
-      const [url, info] = await Promise.all([window.ronbooth.share.urlFor(rec.id), window.ronbooth.share.info()])
-      setShare(info)
-      setQr(url ? await QRCode.toDataURL(url, { margin: 1, width: 480 }) : null)
+      setShare(await window.ronbooth.share.info())
+      setQr(null)
+      // Link Google Drive có thể mất vài chục giây: tạo mã ở nền, khách vẫn thấy màn cảm ơn ngay.
+      void sessionQr(rec.id, 480, (t) => !aborted.current && setQrNote(t)).then((r) => {
+        if (aborted.current) return
+        setQr(r.qr)
+        setViaDrive(r.viaDrive)
+      })
       if (print) {
         setPrintMsg('Đang in ảnh…')
         const r = await window.ronbooth.printer.print({ sessionId: rec.id, eventId: ev.id, copies })
@@ -491,11 +499,12 @@ export default function Booth(): React.JSX.Element {
           <div className="actions">
             <h2>Cảm ơn bạn!</h2>
             {printMsg && <p>{printMsg}</p>}
+            {qrNote && <p className="hint">{qrNote}</p>}
             {qr ? (
               <>
                 <img className="qr" src={qr} alt="QR" />
                 <p>Quét mã để tải ảnh về điện thoại</p>
-                {share?.wifiName && (
+                {!viaDrive && share?.wifiName && (
                   <p className="wifi">
                     Kết nối Wi‑Fi <b>{share.wifiName}</b>
                     {share.wifiPassword ? (
@@ -509,7 +518,7 @@ export default function Booth(): React.JSX.Element {
                 )}
               </>
             ) : (
-              record && <p>Ảnh đã được lưu.</p>
+              record && !qrNote && <p>Ảnh đã được lưu.</p>
             )}
             <button className="primary" onClick={home}>
               Xong

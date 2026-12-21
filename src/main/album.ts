@@ -108,6 +108,11 @@ export function isGoogleDrivePath(p: string): boolean {
   return /[\\/]CloudStorage[\\/]GoogleDrive-[^\\/]+[\\/]/.test(p)
 }
 
+/** Link xem một file trên web Google Drive từ mã file. */
+export function driveFileUrl(id: string): string {
+  return `https://drive.google.com/file/d/${id}/view`
+}
+
 /** Link mở thư mục trên web Google Drive từ mã thư mục. */
 export function driveFolderUrl(id: string): string {
   return `https://drive.google.com/drive/folders/${id}`

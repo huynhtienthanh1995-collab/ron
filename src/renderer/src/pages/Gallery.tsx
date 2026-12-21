@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import QRCode from 'qrcode'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo } from '@shared/types'
 import AlbumQr from '../components/AlbumQr'
 import { useIdle } from '../lib/useIdle'
+import { sessionQr } from '../lib/qr'
 
 /** Số lượt hiện mỗi lần; khách kéo xuống cuối thì bấm "Xem thêm". */
 const PAGE = 24
@@ -112,13 +112,16 @@ function Detail({ rec, ev, settings, onClose }: { rec: SessionRecord; ev: BoothE
   const [copies, setCopies] = useState(1)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [qrNote, setQrNote] = useState<string | null>(null)
+  const [viaDrive, setViaDrive] = useState(false)
 
   useEffect(() => {
     void (async () => {
       setImg(await window.ronbooth.session.image(ev.id, rec.id, 1200))
-      const [url, info] = await Promise.all([window.ronbooth.share.urlFor(rec.id), window.ronbooth.share.info()])
-      setShare(info)
-      setQr(url ? await QRCode.toDataURL(url, { margin: 1, width: 400 }) : null)
+      setShare(await window.ronbooth.share.info())
+      const r = await sessionQr(rec.id, 400, setQrNote)
+      setQr(r.qr)
+      setViaDrive(r.viaDrive)
     })()
   }, [ev.id, rec.id])
 
@@ -139,11 +142,12 @@ function Detail({ rec, ev, settings, onClose }: { rec: SessionRecord; ev: BoothE
         {img ? <img className="preview" src={img} alt="" /> : <div className="preview ph" />}
         <div className="actions">
           <h2>Ảnh lúc {timeOf(rec.createdAt)}</h2>
+          {qrNote && <p className="hint">{qrNote}</p>}
           {qr ? (
             <>
               <img className="qr" src={qr} alt="QR" />
               <p>Quét mã để tải ảnh về điện thoại</p>
-              {share?.wifiName && (
+              {!viaDrive && share?.wifiName && (
                 <p className="wifi">
                   Kết nối Wi‑Fi <b>{share.wifiName}</b>
                   {share.wifiPassword ? (

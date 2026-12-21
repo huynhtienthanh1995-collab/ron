@@ -76,6 +76,8 @@ export interface RonBoothApi {
     info(): Promise<ShareInfo>
     restart(): Promise<ShareInfo>
     urlFor(sessionId: string): Promise<string | null>
+    /** Link Google Drive của ảnh lượt chụp (chờ chép và đồng bộ xong, tối đa ~1 phút), null nếu không lấy được. */
+    driveLink(sessionId: string): Promise<string | null>
   }
   /** Khách gửi ảnh từ điện thoại qua mã QR (máy chủ chia sẻ phải đang bật). */
   upload: {
@@ -159,6 +161,7 @@ export const IPC = {
   shareInfo: 'share:info',
   shareRestart: 'share:restart',
   shareUrlFor: 'share:url-for',
+  shareDriveLink: 'share:drive-link',
   uploadStart: 'upload:start',
   uploadStop: 'upload:stop',
   uploadPhoto: 'upload:photo',
