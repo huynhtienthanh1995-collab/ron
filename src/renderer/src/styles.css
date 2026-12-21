@@ -297,3 +297,6 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .zalo-box h2 { color: #4d94ff; margin-top: 0; }
 .zalo-box .qr { width: 300px; height: 300px; }
 .zalo-box ol { text-align: left; font-size: 22px; line-height: 1.6; margin: 20px 0; }
+.sess-thumb { display: block; width: 80px; height: 54px; object-fit: contain; background: #222; border-radius: 4px; }
+button.danger { background: #3a1416; color: #ff8a8a; }
+p.ok { color: #5fd38d; }

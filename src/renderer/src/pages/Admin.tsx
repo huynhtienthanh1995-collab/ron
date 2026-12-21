@@ -914,6 +914,22 @@ function GalleryTab(): React.JSX.Element {
   const [events, setEvents] = useState<BoothEvent[]>([])
   const [eventId, setEventId] = useState<string>('')
   const [sessions, setSessions] = useState<SessionRecord[]>([])
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [msg, setMsg] = useState<string | null>(null)
+  const reload = (): void => {
+    if (eventId) void window.ronbooth.session.list(eventId).then(setSessions)
+    setPicked(new Set())
+  }
+  const remove = async (ids: string[]): Promise<void> => {
+    if (!ids.length) return
+    const ok = window.confirm(
+      `Xoá ${ids.length} lượt chụp? Ảnh sẽ vào Thùng rác của máy, vẫn lấy lại được tới khi bạn dọn Thùng rác. Ảnh đã đưa lên album Drive/NAS không bị xoá.`
+    )
+    if (!ok) return
+    const n = await window.ronbooth.session.remove(eventId, ids)
+    setMsg(`Đã chuyển ${n} lượt chụp vào Thùng rác`)
+    reload()
+  }
   useEffect(() => {
     void (async () => {
       const [e, s] = await Promise.all([window.ronbooth.events.list(), window.ronbooth.settings.get()])
@@ -922,7 +938,9 @@ function GalleryTab(): React.JSX.Element {
     })()
   }, [])
   useEffect(() => {
-    if (eventId) void window.ronbooth.session.list(eventId).then(setSessions)
+    reload()
+    setMsg(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId])
   return (
     <div className="panel">
@@ -937,26 +955,64 @@ function GalleryTab(): React.JSX.Element {
           </option>
         ))}
       </select>
+      <div className="row">
+        <button disabled={!picked.size} onClick={() => void remove([...picked])}>
+          Xoá {picked.size || ''} lượt đã chọn
+        </button>
+        <button disabled={!sessions.length} onClick={() => void remove(sessions.map((x) => x.id))}>
+          Xoá tất cả ảnh của sự kiện này
+        </button>
+      </div>
+      {msg && <p className="ok">{msg}</p>}
       <p>
         {sessions.length} lượt chụp, {sessions.reduce((n, s) => n + s.printed, 0)} tờ đã in
       </p>
       <table>
         <thead>
           <tr>
+            <th>
+              <input
+                type="checkbox"
+                checked={!!sessions.length && picked.size === sessions.length}
+                onChange={(e) => setPicked(new Set(e.target.checked ? sessions.map((x) => x.id) : []))}
+              />
+            </th>
+            <th>Ảnh</th>
             <th>Thời gian</th>
             <th>Số ảnh</th>
             <th>Đã in</th>
             <th>Mã</th>
+            <th />
           </tr>
         </thead>
         <tbody>
           {sessions.map((s) => (
             <tr key={s.id}>
+              <td>
+                <input
+                  type="checkbox"
+                  checked={picked.has(s.id)}
+                  onChange={(e) => {
+                    const n = new Set(picked)
+                    if (e.target.checked) n.add(s.id)
+                    else n.delete(s.id)
+                    setPicked(n)
+                  }}
+                />
+              </td>
+              <td>
+                <SessionThumb rec={s} />
+              </td>
               <td>{new Date(s.createdAt).toLocaleString('vi-VN')}</td>
               <td>{s.photoFiles.length}</td>
               <td>{s.printed}</td>
               <td>
                 <code>{s.id}</code>
+              </td>
+              <td>
+                <button className="danger" onClick={() => void remove([s.id])}>
+                  Xoá
+                </button>
               </td>
             </tr>
           ))}
@@ -964,6 +1020,14 @@ function GalleryTab(): React.JSX.Element {
       </table>
     </div>
   )
+}
+
+function SessionThumb({ rec }: { rec: SessionRecord }): React.JSX.Element {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    void window.ronbooth.session.image(rec.eventId, rec.id, 160).then(setSrc)
+  }, [rec])
+  return src ? <img className="sess-thumb" src={src} alt="" /> : <span className="sess-thumb" />
 }
 
 // ---------------- Hệ thống ----------------

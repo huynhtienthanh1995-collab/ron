@@ -309,6 +309,16 @@ function registerIpc(): void {
     return rec
   })
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
+  ipcMain.handle(IPC.sessionRemove, async (_e, eventId: string, ids: string[]) => {
+    let n = 0
+    for (const id of ids) {
+      if (!store.getSession(eventId, id)) continue
+      // Vào Thùng rác chứ không xoá hẳn, lỡ tay còn lấy lại được.
+      await shell.trashItem(store.sessionDir(eventId, id))
+      n++
+    }
+    return n
+  })
   ipcMain.handle(IPC.sessionExportCsv, async (_e, fileName: string, csv: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
       defaultPath: path.join(app.getPath('documents'), fileName.replace(/[\\/:*?"<>|]/g, '-')),

@@ -48,6 +48,7 @@ const api: RonBoothApi = {
   session: {
     save: (i) => inv(IPC.sessionSave, i),
     list: (id) => inv(IPC.sessionList, id),
+    remove: (eventId, ids) => inv(IPC.sessionRemove, eventId, ids),
     openFolder: (id) => inv(IPC.sessionOpenFolder, id),
     image: (eventId, sessionId, width) => inv(IPC.sessionImage, eventId, sessionId, width),
     exportCsv: (name, csv) => inv(IPC.sessionExportCsv, name, csv)

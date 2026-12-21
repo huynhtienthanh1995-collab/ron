@@ -55,6 +55,8 @@ export interface RonBoothApi {
     onAutoDetect(cb: (info: { status: CameraStatus; message: string }) => void): () => void
   }
   session: {
+    /** Đưa các lượt chụp vào Thùng rác (lấy lại được). Trả về số lượt đã xoá. */
+    remove(eventId: string, sessionIds: string[]): Promise<number>
     save(input: SessionSaveInput): Promise<SessionRecord>
     list(eventId: string): Promise<SessionRecord[]>
     openFolder(eventId: string): Promise<void>
@@ -158,6 +160,7 @@ export const IPC = {
   templatesPickBackgrounds: 'templates:pick-backgrounds',
   sessionExportCsv: 'session:export-csv',
   sessionList: 'session:list',
+  sessionRemove: 'session:remove',
   sessionOpenFolder: 'session:open-folder',
   sessionImage: 'session:image',
   printerList: 'printer:list',
