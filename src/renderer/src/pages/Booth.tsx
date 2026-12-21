@@ -225,6 +225,15 @@ export default function Booth(): React.JSX.Element {
             >
               {photos.length > 1 ? 'Chụp lại tất cả' : 'Chụp lại'}
             </button>
+            <button
+              className="ghost"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Bỏ ảnh này và quay về màn chờ? Ảnh sẽ không được lưu.')) home()
+              }}
+            >
+              Huỷ, về màn chờ
+            </button>
           </div>
         </section>
       )}
