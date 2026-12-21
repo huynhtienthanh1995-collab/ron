@@ -244,6 +244,18 @@ export function LicenseTab(): React.JSX.Element {
           <button className="ghost" onClick={() => void window.ronbooth.license.refresh().then(setSt)}>
             Kiểm tra lại với máy chủ
           </button>
+          <button
+            className="ghost"
+            onClick={() => {
+              if (!window.confirm(`Đăng xuất ${st.email} để đăng nhập tài khoản khác?`)) return
+              void window.ronbooth.license.logout().then(() => {
+                location.hash = '#/'
+                location.reload()
+              })
+            }}
+          >
+            Đăng xuất, dùng email khác
+          </button>
         </div>
       )}
       <h3>{st.state === 'licensed' ? 'Nhập key khác (gia hạn)' : 'Nhập key'}</h3>
