@@ -52,6 +52,8 @@ export interface BoothEvent {
   printCount: number
   accentColor: string
   createdAt: number
+  /** Cho khách quét mã QR, gửi ảnh từ điện thoại lên để ghép khung và in. */
+  phoneUpload?: boolean
 }
 
 export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'

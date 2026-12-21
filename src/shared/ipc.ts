@@ -58,6 +58,13 @@ export interface RonBoothApi {
     restart(): Promise<ShareInfo>
     urlFor(sessionId: string): Promise<string | null>
   }
+  /** Khách gửi ảnh từ điện thoại qua mã QR (máy chủ chia sẻ phải đang bật). */
+  upload: {
+    /** Mở một "hộp nhận" mới, trả về địa chỉ để làm mã QR; null nếu máy chủ chia sẻ chưa chạy. */
+    start(): Promise<string | null>
+    stop(): Promise<void>
+    onPhoto(cb: (dataUrl: string) => void): () => void
+  }
   app: {
     version(): Promise<string>
     platform(): Promise<string>
@@ -98,6 +105,9 @@ export const IPC = {
   shareInfo: 'share:info',
   shareRestart: 'share:restart',
   shareUrlFor: 'share:url-for',
+  uploadStart: 'upload:start',
+  uploadStop: 'upload:stop',
+  uploadPhoto: 'upload:photo',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',

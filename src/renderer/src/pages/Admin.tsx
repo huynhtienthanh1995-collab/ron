@@ -126,6 +126,10 @@ function EventsTab(): React.JSX.Element {
             <input type="number" min={0} value={edit.printLimit} onChange={(e) => set('printLimit', Number(e.target.value))} />
           </label>
         </div>
+        <label className="check">
+          <input type="checkbox" checked={!!edit.phoneUpload} onChange={(e) => set('phoneUpload', e.target.checked)} />
+          Cho khách in ảnh từ điện thoại (nút &quot;In ảnh từ điện thoại&quot; trên màn chào, khách quét mã QR để gửi ảnh; cần bật chia sẻ QR)
+        </label>
         <fieldset>
           <legend>Khung dùng trong sự kiện</legend>
           {templates.map((t) => (

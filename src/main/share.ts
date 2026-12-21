@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -39,9 +40,44 @@ figure{margin:0 12px 24px}img{max-width:100%;border-radius:8px;display:block;mar
 </style></head><body><h1>${esc(title)}</h1><p>Nhấn giữ ảnh hoặc bấm nút để lưu về máy</p>${items}</body></html>`
 }
 
+/**
+ * Trang để khách gửi ảnh từ điện thoại lên RonBooth. Ảnh được thu nhỏ ngay trên điện thoại
+ * (cạnh dài tối đa 2400 px, JPEG) rồi gửi từng ảnh một, nên mạng Wi‑Fi yếu vẫn chạy được
+ * và ảnh HEIC của iPhone cũng thành JPEG.
+ */
+export function uploadPage(token: string, title: string): string {
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><style>
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#111;color:#fff;text-align:center;padding:24px 16px}
+h1{font-size:20px;margin:0 0 6px}p{color:#aaa;font-size:15px;margin:0 0 20px}
+label.btn{display:inline-block;background:#fff;color:#111;padding:14px 26px;border-radius:999px;font-weight:700;font-size:17px}
+input{display:none}#st{margin-top:20px;font-size:16px;color:#fff}.thumbs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
+.thumbs img{width:90px;height:90px;object-fit:cover;border-radius:8px}
+</style></head><body><h1>${esc(title)}</h1><p>Chọn ảnh trong điện thoại để in tại quầy chụp ảnh</p>
+<label class="btn">Chọn ảnh<input id="f" type="file" accept="image/*" multiple></label>
+<div id="st"></div><div class="thumbs" id="th"></div>
+<script>
+const st=document.getElementById('st'),th=document.getElementById('th');let sent=0;
+function shrink(file){return new Promise((ok,bad)=>{const u=URL.createObjectURL(file),i=new Image();
+i.onload=()=>{const k=Math.min(1,2400/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');
+c.width=Math.round(i.naturalWidth*k);c.height=Math.round(i.naturalHeight*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+URL.revokeObjectURL(u);c.toBlob(b=>b?ok(b):bad(new Error('blob')),'image/jpeg',0.9)};i.onerror=()=>bad(new Error('Không đọc được ảnh'));i.src=u})}
+document.getElementById('f').onchange=async e=>{const files=[...e.target.files];e.target.value='';
+for(const f of files){st.textContent='Đang gửi ảnh…';try{const b=await shrink(f);
+const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'image/jpeg'},body:b});
+if(!r.ok)throw new Error(await r.text());sent++;const t=document.createElement('img');t.src=URL.createObjectURL(b);th.appendChild(t);
+st.textContent='Đã gửi '+sent+' ảnh. Xem tiếp trên màn hình quầy chụp.'}catch(x){st.textContent='Gửi không được: '+x.message;break}}};
+</script></body></html>`
+}
+
+const MAX_UPLOAD = 25 * 1024 * 1024
+/** Hộp nhận ảnh tự đóng sau 15 phút nếu app quên đóng. */
+const INBOX_TTL = 15 * 60 * 1000
+
 export class ShareServer {
   private server: http.Server | null = null
   private port = 0
+  private inbox: { token: string; title: string; expires: number; onPhoto: (jpeg: Buffer) => void } | null = null
 
   constructor(
     private findSession: (id: string) => SessionRecord | null,
@@ -76,9 +112,37 @@ export class ShareServer {
     return i.url ? `${i.url}/s/${sessionId}` : null
   }
 
+  /**
+   * Mở hộp nhận ảnh mới (đóng hộp cũ). Mỗi hộp có mã ngẫu nhiên riêng, nên mã QR của khách
+   * trước không gửi nhầm ảnh vào lượt của khách sau.
+   */
+  openInbox(title: string, onPhoto: (jpeg: Buffer) => void): string | null {
+    const i = this.info()
+    if (!i.url) return null
+    const token = crypto.randomBytes(9).toString('base64url')
+    this.inbox = { token, title, expires: Date.now() + INBOX_TTL, onPhoto }
+    return `${i.url}/u/${token}`
+  }
+
+  closeInbox(): void {
+    this.inbox = null
+  }
+
+  private liveInbox(token: string): ShareServer['inbox'] {
+    const b = this.inbox
+    if (!b || b.token !== token) return null
+    if (Date.now() > b.expires) {
+      this.inbox = null
+      return null
+    }
+    return b
+  }
+
   private handle(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = new URL(req.url ?? '/', 'http://x')
     const parts = url.pathname.split('/').filter(Boolean)
+
+    if (parts[0] === 'u' && parts.length === 2 && ID_RE.test(parts[1])) return this.handleUpload(req, res, parts[1])
     if (req.method !== 'GET') return this.send(res, 405, 'Method not allowed')
 
     if (parts[0] === 's' && parts.length === 2 && ID_RE.test(parts[1])) {
@@ -102,6 +166,38 @@ export class ShareServer {
 
     if (parts.length === 0) return this.send(res, 200, 'RonBooth')
     return this.send(res, 404, 'Not found')
+  }
+
+  private handleUpload(req: http.IncomingMessage, res: http.ServerResponse, token: string): void {
+    const box = this.liveInbox(token)
+    if (!box) return this.send(res, 410, 'Mã này đã hết hạn. Hãy quét lại mã trên màn hình quầy chụp.')
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+      return void res.end(uploadPage(token, box.title))
+    }
+    if (req.method !== 'POST') return this.send(res, 405, 'Method not allowed')
+    const chunks: Buffer[] = []
+    let size = 0
+    let tooBig = false
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > MAX_UPLOAD) {
+        tooBig = true
+        chunks.length = 0
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('end', () => {
+      if (tooBig) return this.send(res, 413, 'Ảnh quá lớn')
+      const buf = Buffer.concat(chunks)
+      // Chỉ nhận JPEG (trang gửi ảnh đã đổi mọi ảnh sang JPEG).
+      if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return this.send(res, 415, 'Ảnh không hợp lệ')
+      // Hộp có thể đã đóng trong lúc đang tải lên.
+      if (this.inbox?.token !== token) return this.send(res, 410, 'Mã này đã hết hạn. Hãy quét lại mã trên màn hình quầy chụp.')
+      box.onPhoto(buf)
+      this.send(res, 200, 'OK')
+    })
   }
 
   private send(res: http.ServerResponse, code: number, text: string): void {

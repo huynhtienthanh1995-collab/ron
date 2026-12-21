@@ -59,3 +59,45 @@ describe('ShareServer', () => {
     expect(sessionPage(rec, 'x')).toContain('Tải ảnh 1')
   })
 })
+
+describe('ShareServer nhận ảnh từ điện thoại', () => {
+  const up = new ShareServer(() => null, () => '')
+  const port2 = port + 1
+  const got: Buffer[] = []
+  let url = ''
+  beforeAll(async () => {
+    await up.start(port2)
+    const u = up.openInbox('Tiệc <cưới>', (b) => got.push(b))
+    expect(u).toMatch(/\/u\/[\w-]+$/)
+    // Địa chỉ trả về dùng IP mạng LAN; khi thử thì gọi qua 127.0.0.1.
+    url = `http://127.0.0.1:${port2}${new URL(u!).pathname}`
+  })
+  afterAll(() => up.stop())
+
+  it('trả trang chọn ảnh, có thoát ký tự HTML', async () => {
+    const r = await fetch(url)
+    expect(r.status).toBe(200)
+    const html = await r.text()
+    expect(html).toContain('Tiệc &lt;cưới&gt;')
+    expect(html).toContain('type="file"')
+  })
+
+  it('nhận ảnh JPEG và báo cho app', async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9])
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })
+    expect(r.status).toBe(200)
+    expect(got.at(-1)).toEqual(jpeg)
+  })
+
+  it('từ chối thứ không phải JPEG', async () => {
+    const r = await fetch(url, { method: 'POST', body: 'hello' })
+    expect(r.status).toBe(415)
+  })
+
+  it('mã sai hoặc hộp đã đóng thì báo hết hạn', async () => {
+    expect((await fetch(`http://127.0.0.1:${port2}/u/khongphai`)).status).toBe(410)
+    up.closeInbox()
+    const r = await fetch(url, { method: 'POST', body: Buffer.from([0xff, 0xd8, 0]) })
+    expect(r.status).toBe(410)
+  })
+})

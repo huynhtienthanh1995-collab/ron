@@ -53,6 +53,15 @@ const api: RonBoothApi = {
     restart: () => inv(IPC.shareRestart),
     urlFor: (id) => inv(IPC.shareUrlFor, id)
   },
+  upload: {
+    start: () => inv(IPC.uploadStart),
+    stop: () => inv(IPC.uploadStop),
+    onPhoto: (cb) => {
+      const h = (_e: unknown, dataUrl: string): void => cb(dataUrl)
+      ipcRenderer.on(IPC.uploadPhoto, h)
+      return () => ipcRenderer.off(IPC.uploadPhoto, h)
+    }
+  },
   app: {
     version: () => inv(IPC.appVersion),
     platform: () => inv(IPC.appPlatform),

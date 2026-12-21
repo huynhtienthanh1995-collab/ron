@@ -192,6 +192,15 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.shareUrlFor, (_e, id: string) => share.urlFor(id))
 
+  // Khách gửi ảnh từ điện thoại
+  ipcMain.handle(IPC.uploadStart, (e) => {
+    const ev = store.getEvent(store.getSettings().currentEventId)
+    return share.openInbox(ev?.name ?? 'RonBooth', (jpeg) => {
+      if (!e.sender.isDestroyed()) e.sender.send(IPC.uploadPhoto, `data:image/jpeg;base64,${jpeg.toString('base64')}`)
+    })
+  })
+  ipcMain.handle(IPC.uploadStop, () => share.closeInbox())
+
   // App
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)

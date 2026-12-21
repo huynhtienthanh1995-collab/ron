@@ -52,6 +52,17 @@ export default function Welcome(): React.JSX.Element {
         <h1>{ev?.name ?? 'Chưa chọn sự kiện'}</h1>
         <p className="sub">{ev?.welcomeText}</p>
         <div className="tap pulse">Chạm để bắt đầu</div>
+        {ev?.phoneUpload && (
+          <button
+            className="phone-btn"
+            onPointerUp={(e) => {
+              e.stopPropagation()
+              if (!askPin) nav('/booth?mode=phone')
+            }}
+          >
+            In ảnh từ điện thoại
+          </button>
+        )}
         {limitReached && <p className="warn">Sự kiện đã in hết số tờ cho phép, ảnh vẫn tải về được qua mã QR.</p>}
       </div>
       {askPin && (
