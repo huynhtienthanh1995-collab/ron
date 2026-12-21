@@ -97,6 +97,8 @@ export interface Settings {
     /** deviceId của webcam / thẻ HDMI capture khi dùng driver webcam. */
     webcamDeviceId?: string
     mirrorLiveView: boolean
+    /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật, chỉ trên Mac). */
+    autoDetect?: boolean
   }
   printer: {
     name?: string

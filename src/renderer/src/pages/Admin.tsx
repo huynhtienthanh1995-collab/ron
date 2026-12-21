@@ -59,13 +59,14 @@ export default function Admin(): React.JSX.Element {
   )
 }
 
-function useSettings(): [Settings | null, (p: Partial<Settings>) => Promise<void>] {
+function useSettings(): [Settings | null, (p: Partial<Settings>) => Promise<void>, () => Promise<void>] {
   const [s, setS] = useState<Settings | null>(null)
   useEffect(() => {
     void window.ronbooth.settings.get().then(setS)
   }, [])
   const save = async (p: Partial<Settings>): Promise<void> => setS(await window.ronbooth.settings.set(p))
-  return [s, save]
+  const reload = async (): Promise<void> => setS(await window.ronbooth.settings.get())
+  return [s, save, reload]
 }
 
 // ---------------- Album ----------------
@@ -522,19 +523,34 @@ function TemplatesTab(): React.JSX.Element {
 
 // ---------------- Máy ảnh ----------------
 function CameraTab(): React.JSX.Element {
-  const [s, save] = useSettings()
+  const [s, save, reload] = useSettings()
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [status, setStatus] = useState<CameraStatus | null>(null)
   const [testShot, setTestShot] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [autoMsg, setAutoMsg] = useState<string | null>(null)
   useEffect(() => {
     void listVideoInputs().then(setDevices)
     void window.ronbooth.camera.status().then(setStatus)
+    return window.ronbooth.camera.onAutoDetect(async ({ status, message }) => {
+      setStatus(status)
+      setAutoMsg(message)
+      await reload()
+    })
   }, [])
   if (!s) return <div />
   return (
     <div className="panel">
       <h2>Máy ảnh</h2>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={s.camera.autoDetect !== false}
+          onChange={(e) => void save({ camera: { ...s.camera, autoDetect: e.target.checked } })}
+        />
+        Tự dò máy ảnh cắm qua USB và kết nối luôn (Canon, Sony, Nikon, Fuji, Lumix)
+      </label>
+      {autoMsg && <p className="hint">{autoMsg}</p>}
       <label>
         Nguồn ảnh
         <select

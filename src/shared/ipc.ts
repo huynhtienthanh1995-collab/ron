@@ -49,6 +49,8 @@ export interface RonBoothApi {
     props(): Promise<CameraProp[]>
     setProp(key: CameraPropKey, value: string): Promise<CameraProp[]>
     onLiveViewFrame(cb: (dataUrl: string) => void): () => void
+    /** App vừa tự dò thấy / mất máy ảnh: trạng thái mới và câu báo cho người dùng. */
+    onAutoDetect(cb: (info: { status: CameraStatus; message: string }) => void): () => void
   }
   session: {
     save(input: SessionSaveInput): Promise<SessionRecord>
@@ -146,6 +148,7 @@ export const IPC = {
   cameraProps: 'camera:props',
   cameraSetProp: 'camera:set-prop',
   cameraFrame: 'camera:frame',
+  cameraAuto: 'camera:auto',
   sessionSave: 'session:save',
   sessionExportCsv: 'session:export-csv',
   sessionList: 'session:list',

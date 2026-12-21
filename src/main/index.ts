@@ -5,7 +5,8 @@ import { IPC } from '@shared/ipc'
 import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
 import { validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
-import { CameraManager } from './camera/manager'
+import { CameraManager, helperPath } from './camera/manager'
+import { listUsbCameras, pickDriver } from './camera/detect'
 import type { CameraPropKey } from '@shared/camera-props'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
@@ -69,6 +70,56 @@ async function driveLink(sessionId: string): Promise<string | null> {
     }
   }
   return null
+}
+
+let lastCamKey = ''
+let autoBusy = false
+/** Kết nối hỏng (vd. app khác đang giữ máy ảnh): thử lại sau 15 giây, không thử dồn dập. */
+let autoRetryAt = 0
+
+/**
+ * Tự dò máy ảnh: mỗi 3 giây xem danh sách USB. Khi có máy ảnh mới cắm vào (hoặc lúc mở app),
+ * chọn cách kết nối hợp với hãng, lưu lại và kết nối luôn. Rút máy ra thì ngắt kết nối để lần cắm sau kết nối lại từ đầu.
+ */
+async function autoDetectCamera(): Promise<void> {
+  if (autoBusy || Date.now() < autoRetryAt || store.getSettings().camera.autoDetect === false) return
+  autoBusy = true
+  try {
+    const cams = await listUsbCameras()
+    const cam = cams[0]
+    const key = cam ? `${cam.vendorId}:${cam.name}` : ''
+    if (key === lastCamKey) return
+    lastCamKey = key
+    const notify = (message: string): void => mainWindow?.webContents.send(IPC.cameraAuto, { status: camera.status(), message })
+    if (!cam) {
+      const kind = store.getSettings().camera.driver
+      if (kind !== 'webcam') {
+        await camera.disconnect()
+        notify('Đã rút máy ảnh.')
+      }
+      return
+    }
+    const s = store.getSettings()
+    const driver = pickDriver(cam, {
+      canon: fs.existsSync(helperPath(helperRoot, 'canon')),
+      sony: fs.existsSync(helperPath(helperRoot, 'sony'))
+    })
+    if (s.camera.driver !== driver) {
+      store.setSettings({ camera: { ...s.camera, driver } })
+      camera.setKind(driver)
+    }
+    if (!camera.status().connected) await camera.connect()
+    const st = camera.status()
+    if (!st.connected) {
+      lastCamKey = ''
+      autoRetryAt = Date.now() + 15000
+    }
+    notify(st.connected ? `Đã tự kết nối ${st.model ?? cam.name}.` : `Thấy ${cam.name} nhưng chưa kết nối được: ${st.message ?? ''}`)
+  } catch (e) {
+    console.warn('[camera] tự dò lỗi:', (e as Error).message)
+  } finally {
+    autoBusy = false
+  }
 }
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
@@ -413,6 +464,8 @@ app.whenReady().then(async () => {
   registerIpc()
   await startShare()
   createWindow()
+  void autoDetectCamera()
+  setInterval(() => void autoDetectCamera(), 3000)
   // Chép bù ảnh còn thiếu (vd. lúc trước NAS chưa kết nối), rồi kiểm tra lại mỗi 5 phút.
   void albumSyncCurrent()
   setInterval(() => void albumSyncCurrent(), 5 * 60 * 1000)

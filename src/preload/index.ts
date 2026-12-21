@@ -37,6 +37,11 @@ const api: RonBoothApi = {
       const h = (_e: unknown, dataUrl: string): void => cb(dataUrl)
       ipcRenderer.on(IPC.cameraFrame, h)
       return () => ipcRenderer.off(IPC.cameraFrame, h)
+    },
+    onAutoDetect: (cb) => {
+      const h = (_e: unknown, info: Parameters<typeof cb>[0]): void => cb(info)
+      ipcRenderer.on(IPC.cameraAuto, h)
+      return () => ipcRenderer.off(IPC.cameraAuto, h)
     }
   },
   session: {
