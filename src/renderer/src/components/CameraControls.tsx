@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { PROP_LABELS, type CameraProp } from '@shared/camera-props'
 
-const clean = (e: unknown): string => String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+import { friendlyError as clean } from '../lib/errors'
 
 /** Chỉnh ISO, khẩu độ, tốc độ, bù sáng, cân bằng trắng của máy ảnh rời ngay trong app. */
 export function CameraControls({ driver }: { driver: string }): React.JSX.Element {

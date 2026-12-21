@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { Settings } from '@shared/types'
 import { grabFrame, openWebcam, stopStream } from '../lib/webcam'
+import { friendlyError } from '../lib/errors'
 
 export interface LiveViewHandle {
   /** Chụp một tấm, trả về JPEG data URL. */
@@ -47,7 +48,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
         .catch((e: Error) => setError(`Không mở được camera: ${e.message}`))
     } else {
       off = window.ronbooth.camera.onLiveViewFrame(setFrame)
-      window.ronbooth.camera.startLiveView().catch((e: Error) => setError(e.message))
+      window.ronbooth.camera.startLiveView().catch((e: Error) => setError(friendlyError(e)))
     }
     return () => {
       cancelled = true

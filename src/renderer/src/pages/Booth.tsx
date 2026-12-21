@@ -7,6 +7,7 @@ import TemplateThumb from '../components/TemplateThumb'
 import { composePrint, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
 import { sessionQr } from '../lib/qr'
+import { friendlyError } from '../lib/errors'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { useIdle } from '../lib/useIdle'
 
@@ -110,7 +111,15 @@ export default function Booth(): React.JSX.Element {
           setTimeout(() => setFlash(false), 250)
         }
         setCheese(true)
-        const shot = await live.current!.capture()
+        let shot: string
+        try {
+          shot = await live.current!.capture()
+        } catch (err) {
+          // Máy không lấy nét được (thiếu sáng, chụp vào mảng trơn): thử lại ngay một lần.
+          if (!/lấy nét|focus/i.test(String((err as Error).message)) || stop()) throw err
+          await sleep(400)
+          shot = await live.current!.capture()
+        }
         setCheese(false)
         if (stop()) return
         shots[i] = shot
@@ -124,7 +133,7 @@ export default function Booth(): React.JSX.Element {
       setCount(null)
       setFlash(false)
       setCheese(false)
-      setShotError((e as Error).message)
+      setShotError(friendlyError(e))
     } finally {
       shooting.current = false
     }
@@ -200,7 +209,7 @@ export default function Booth(): React.JSX.Element {
       setCount(null)
       setFlash(false)
       setMotionMsg(null)
-      setShotError((e as Error).message)
+      setShotError(friendlyError(e))
     } finally {
       shooting.current = false
     }
