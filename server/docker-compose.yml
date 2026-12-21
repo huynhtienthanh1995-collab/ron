@@ -10,8 +10,5 @@ services:
       # Thư mục dữ liệu trên NAS: chứa private.pem (chép từ Mac) và db.json (danh sách khách).
       - ./data:/data
     environment:
-      ADMIN_PASSWORD: "doi-mat-khau-nay"
       TRIAL_DAYS: "7"
-      # Gửi mã qua Gmail: SMTP_USER là địa chỉ Gmail, SMTP_PASS là "mật khẩu ứng dụng" 16 ký tự.
-      SMTP_USER: ""
-      SMTP_PASS: ""
+      # Mật khẩu quản lý và Gmail gửi mã được đặt trên trang /admin lần đầu mở.

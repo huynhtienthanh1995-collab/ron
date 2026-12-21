@@ -20,8 +20,7 @@ beforeAll(async () => {
   const app = createApp({
     dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'srv-')),
     privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
-    adminPassword: 'admin123',
-    sendMail: async (to: string, _s: string, text: string) => void mails.push({ to, text }),
+    makeMailer: () => async (to: string, _s: string, text: string) => void mails.push({ to, text }),
     now: () => t
   })
   srv = await listen(app, 0)
@@ -37,6 +36,14 @@ const lastCode = (): string => /(\d{6})/.exec(mails.at(-1)!.text)![1]
 
 describe('máy chủ tài khoản', () => {
   let token = ''
+  it('lần đầu đặt mật khẩu quản lý, cài Gmail gửi mã', async () => {
+    expect((await (await fetch(base + '/api/setup')).json()).needsPassword).toBe(true)
+    expect((await post('/api/setup', { password: 'ngan' })).status).toBe(400)
+    expect((await post('/api/setup', { password: 'admin123' })).status).toBe(200)
+    expect((await post('/api/setup', { password: 'khac12345' })).status).toBe(403)
+    expect((await post('/api/admin/smtp', { user: 'ron@gmail.com', pass: 'abcd efgh ijkl mnop' }, 'sai')).status).toBe(401)
+    expect((await post('/api/admin/smtp', { user: 'ron@gmail.com', pass: 'abcd efgh ijkl mnop' }, 'admin123')).status).toBe(200)
+  })
   it('gửi mã qua email, xác nhận đúng mã thì được key dùng thử 7 ngày', async () => {
     expect((await post('/api/auth/request', { email: 'sai' })).status).toBe(400)
     expect((await post('/api/auth/request', { email: 'Lan@Gmail.com' })).status).toBe(200)

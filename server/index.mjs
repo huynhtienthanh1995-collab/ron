@@ -11,30 +11,24 @@ if (!fs.existsSync(keyFile)) {
   console.error(`Thiếu khoá bí mật ${keyFile}. Chép file private.pem từ máy Mac (~/.ronbooth-license) vào thư mục dữ liệu.`)
   process.exit(1)
 }
-if (!env.ADMIN_PASSWORD) {
-  console.error('Thiếu ADMIN_PASSWORD (mật khẩu trang quản lý).')
-  process.exit(1)
-}
-
-let sendMail
-if (env.SMTP_USER) {
+// Gửi mã bằng Gmail (đặt ở trang quản lý; biến môi trường SMTP_* chỉ là cách dự phòng).
+const makeMailer = (smtp) => {
   const t = nodemailer.createTransport({
-    host: env.SMTP_HOST ?? 'smtp.gmail.com',
-    port: Number(env.SMTP_PORT ?? 465),
-    secure: Number(env.SMTP_PORT ?? 465) === 465,
-    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }
+    host: smtp.host ?? 'smtp.gmail.com',
+    port: Number(smtp.port ?? 465),
+    secure: Number(smtp.port ?? 465) === 465,
+    auth: { user: smtp.user, pass: smtp.pass }
   })
-  sendMail = (to, subject, text) => t.sendMail({ from: env.MAIL_FROM ?? `RonBooth <${env.SMTP_USER}>`, to, subject, text })
-} else {
-  // Chưa cấu hình email: in mã ra nhật ký (chỉ để thử).
-  sendMail = async (to, subject) => console.log(`[chưa cấu hình SMTP] ${to}: ${subject}`)
+  return (to, subject, text) => t.sendMail({ from: `RonBooth <${smtp.user}>`, to, subject, text })
 }
+const sendMail = env.SMTP_USER ? makeMailer({ user: env.SMTP_USER, pass: env.SMTP_PASS, host: env.SMTP_HOST, port: env.SMTP_PORT }) : undefined
 
 const app = createApp({
   dataDir,
   privateKeyPem: fs.readFileSync(keyFile, 'utf8'),
-  adminPassword: env.ADMIN_PASSWORD,
+  adminPassword: env.ADMIN_PASSWORD || undefined,
   trialDays: Number(env.TRIAL_DAYS ?? 7),
+  makeMailer,
   sendMail
 })
 const port = Number(env.PORT ?? 8787)

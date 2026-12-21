@@ -29,12 +29,29 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex')
 const norm = (e) => String(e ?? '').trim().toLowerCase()
 
 /**
- * opts: dataDir, privateKeyPem, adminPassword, trialDays, sendMail(to, subject, text), now()
+ * opts: dataDir, privateKeyPem, trialDays, now(),
+ *   adminPassword (tuỳ chọn; không có thì đặt ở trang quản lý lần đầu),
+ *   makeMailer(smtp) → sendMail(to, subject, text) (gửi bằng Gmail đặt ở trang quản lý),
+ *   sendMail (tuỳ chọn, dùng khi chưa đặt Gmail).
  */
 export function createApp(opts) {
   const now = opts.now ?? (() => Date.now())
   const trialDays = opts.trialDays ?? 7
   const db = new Db(path.join(opts.dataDir, 'db.json'))
+  db.data.config ??= {}
+  const cfg = db.data.config
+  const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
+  const pwOk = (pw, stored) => {
+    const [salt, h] = String(stored).split(':')
+    const a = Buffer.from(hashPw(pw, salt).split(':')[1], 'hex')
+    const b = Buffer.from(h ?? '', 'hex')
+    return a.length === b.length && crypto.timingSafeEqual(a, b)
+  }
+  const sendMail = (to, subject, text) => {
+    if (cfg.smtp?.user && opts.makeMailer) return opts.makeMailer(cfg.smtp)(to, subject, text)
+    if (opts.sendMail) return opts.sendMail(to, subject, text)
+    throw new Error('Máy chủ chưa cài Gmail để gửi mã. Liên hệ RonBooth.')
+  }
 
   function signKey(payload) {
     const body = Buffer.from(JSON.stringify(payload))
@@ -62,7 +79,7 @@ export function createApp(opts) {
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0')
       db.data.codes[email] = { hash: sha(code), sentAt: now(), exp: now() + 15 * 60000, tries: 0 }
       db.save()
-      await opts.sendMail(email, `Mã đăng nhập RonBooth: ${code}`, `Mã đăng nhập RonBooth của bạn là: ${code}\n\nMã có hiệu lực trong 15 phút. Nếu bạn không yêu cầu, hãy bỏ qua email này.`)
+      await sendMail(email, `Mã đăng nhập RonBooth: ${code}`, `Mã đăng nhập RonBooth của bạn là: ${code}\n\nMã có hiệu lực trong 15 phút. Nếu bạn không yêu cầu, hãy bỏ qua email này.`)
       return [200, { ok: true }]
     },
 
@@ -112,6 +129,40 @@ export function createApp(opts) {
       return [200, { key: keyFor(c, machine), account: account(c) }]
     },
 
+    /** Lần đầu chưa có mật khẩu quản lý: cho đặt (không cần đăng nhập). */
+    async 'GET /api/setup'() {
+      return [200, { needsPassword: !cfg.adminHash && !opts.adminPassword }]
+    },
+    async 'POST /api/setup'(b) {
+      if (cfg.adminHash || opts.adminPassword) return [403, { error: 'Đã có mật khẩu quản lý.' }]
+      if (String(b.password ?? '').length < 8) return [400, { error: 'Mật khẩu cần ít nhất 8 ký tự.' }]
+      cfg.adminHash = hashPw(b.password)
+      db.save()
+      return [200, { ok: true }]
+    },
+    async 'GET /api/admin/settings'() {
+      return [200, { smtpUser: cfg.smtp?.user ?? '', smtpSet: Boolean(cfg.smtp?.pass) }]
+    },
+    /** Gmail gửi mã: địa chỉ + mật khẩu ứng dụng 16 ký tự. Gửi thử trước khi lưu. */
+    async 'POST /api/admin/smtp'(b) {
+      const smtp = { user: String(b.user ?? '').trim(), pass: String(b.pass ?? '').replace(/\s+/g, '') }
+      if (!EMAIL_RE.test(smtp.user) || smtp.pass.length < 8) return [400, { error: 'Nhập địa chỉ Gmail và mật khẩu ứng dụng.' }]
+      try {
+        await opts.makeMailer(smtp)(smtp.user, 'RonBooth: đã cài Gmail gửi mã', 'Máy chủ RonBooth đã gửi được email bằng tài khoản này.')
+      } catch (e) {
+        return [400, { error: 'Không gửi được thư thử: ' + (e?.message ?? e) }]
+      }
+      cfg.smtp = smtp
+      db.save()
+      return [200, { ok: true }]
+    },
+    async 'POST /api/admin/password'(b) {
+      if (String(b.password ?? '').length < 8) return [400, { error: 'Mật khẩu cần ít nhất 8 ký tự.' }]
+      cfg.adminHash = hashPw(b.password)
+      db.save()
+      return [200, { ok: true }]
+    },
+
     async 'GET /api/admin/customers'() {
       const list = Object.values(db.data.customers).map((c) => ({
         ...c,
@@ -143,7 +194,9 @@ export function createApp(opts) {
 
   const checkAdmin = (req) => {
     const h = req.headers.authorization ?? ''
-    const given = Buffer.from(h.replace(/^Bearer /, ''))
+    const pw = h.replace(/^Bearer /, '')
+    if (cfg.adminHash) return pw.length > 0 && pwOk(pw, cfg.adminHash)
+    const given = Buffer.from(pw)
     const want = Buffer.from(opts.adminPassword ?? '')
     return want.length > 0 && given.length === want.length && crypto.timingSafeEqual(given, want)
   }

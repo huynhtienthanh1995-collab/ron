@@ -29,6 +29,31 @@ async function call(method, url, body) {
   if (!r.ok) { alert(j.error); throw new Error(j.error) }
   return j
 }
+async function setup() {
+  const app = document.getElementById('app')
+  app.innerHTML = '<form class="login"><b style="color:var(--acc);letter-spacing:.3em;font-size:13px">RONBOOTH</b><h2 style="margin:0">Tạo mật khẩu quản lý</h2><div class="small">Lần đầu mở trang này: đặt mật khẩu để vào trang quản lý khách (ít nhất 8 ký tự).</div><input type="password" placeholder="Mật khẩu mới" autofocus><input type="password" placeholder="Nhập lại mật khẩu"><button class="pri">Lưu mật khẩu</button><div class="small err" style="color:#ff8a8a"></div></form>'
+  app.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault()
+    const [a, b] = [...app.querySelectorAll('input')].map(i => i.value)
+    const err = app.querySelector('.err')
+    if (a !== b) return err.textContent = 'Hai lần nhập không giống nhau.'
+    const r = await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: a }) })
+    const j = await r.json()
+    if (!r.ok) return err.textContent = j.error
+    pw = a; sessionStorage.setItem('pw', pw); load()
+  }
+}
+async function settings() {
+  const s = await call('GET', '/api/admin/settings')
+  const box = $('<div style="background:var(--panel);border-radius:12px;padding:16px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;max-width:640px"><b>Gmail gửi mã cho khách</b>'
+    + '<div class="small">' + (s.smtpSet ? 'Đang gửi bằng <b>' + s.smtpUser + '</b>. Nhập lại bên dưới nếu muốn đổi.' : '<span style="color:#ffb347">Chưa cài: khách chưa nhận được mã.</span>') + ' Mật khẩu ứng dụng (16 ký tự) tạo ở <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color:var(--acc)">myaccount.google.com/apppasswords</a>, tài khoản phải bật xác minh 2 bước.</div>'
+    + '<input id="su" placeholder="Địa chỉ Gmail" value="' + s.smtpUser + '"><input id="sp" type="password" placeholder="Mật khẩu ứng dụng 16 ký tự"><div><button class="pri" id="ss">Lưu và gửi thư thử</button> <span class="small" id="sm"></span></div></div>').firstChild
+  box.querySelector('#ss').onclick = async () => {
+    box.querySelector('#sm').textContent = 'Đang gửi thử…'
+    try { await call('POST', '/api/admin/smtp', { user: box.querySelector('#su').value, pass: box.querySelector('#sp').value }); box.querySelector('#sm').textContent = 'Đã lưu. Kiểm tra hộp thư để thấy thư thử.' } catch { box.querySelector('#sm').textContent = '' }
+  }
+  return box
+}
 function login(err) {
   const app = document.getElementById('app')
   app.innerHTML = '<form class="login"><b style="color:var(--acc);letter-spacing:.3em;font-size:13px">RONBOOTH</b><h2 style="margin:0">Quản lý khách</h2><input type="password" placeholder="Mật khẩu quản lý" autofocus><button class="pri">Vào</button><div class="small" style="color:#ff8a8a">' + (err || '') + '</div></form>'
@@ -48,6 +73,7 @@ async function load() {
   app.innerHTML = ''
   app.append($('<header><b>RONBOOTH</b><h1>Quản lý khách</h1><input id="q" placeholder="Tìm email, tên, số điện thoại"><button onclick="sessionStorage.removeItem(\\'pw\\');location.reload()">Thoát</button></header>'))
   const main = document.createElement('main'); app.append(main)
+  main.append(await settings())
   main.append($('<div class="stats">' + [['Tổng khách', customers.length], ['Đang dùng thử', n(c => !c.disabled && c.licenseEnd == null && c.trialEnd > now)], ['Đã mua', n(c => c.licenseEnd === 0 || c.licenseEnd > now)], ['Hết hạn', n(c => state(c, now)[0] === 'exp')]].map(([l, v]) => '<div class="stat"><span>' + l + '</span><b>' + v + '</b></div>').join('') + '</div>'))
   const t = $('<table><thead><tr><th>Khách</th><th>Trạng thái</th><th>Máy</th><th>Thao tác</th></tr></thead><tbody></tbody></table>').firstChild
   main.append(t)
@@ -74,5 +100,5 @@ async function load() {
   render('')
   app.querySelector('#q').oninput = (e) => render(e.target.value.toLowerCase())
 }
-pw ? load().catch(() => {}) : login()
+fetch('/api/setup').then(r => r.json()).then(j => j.needsPassword ? setup() : pw ? load().catch(() => {}) : login())
 </script></body></html>`
