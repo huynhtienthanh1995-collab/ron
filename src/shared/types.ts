@@ -63,6 +63,8 @@ export interface BoothEvent {
   albumUrl?: string
   /** albumUrl do app tự lấy từ thư mục Google Drive của sự kiện (đổi tên sự kiện thì app tự cập nhật). */
   albumAuto?: boolean
+  /** Số giây hiện to ảnh vừa chụp trước khi chụp tấm tiếp theo (mặc định 2, 0 = không hiện). */
+  reviewSec?: number
   /** Màn hình chụp: chớp trắng khi chụp (mặc định bật). */
   shootFlash?: boolean
   /** Màn hình chụp: hiện ảnh nhỏ các tấm đã chụp (mặc định bật). */

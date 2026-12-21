@@ -261,3 +261,6 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .filter-admin { display: flex; flex-wrap: wrap; gap: 8px; }
 .filter-admin button { padding: 8px 14px; border: 2px solid transparent; }
 .filter-admin button.on { border-color: var(--accent); }
+.just-shot { position: absolute; inset: 0; z-index: 5; background: #000; display: flex; align-items: center; justify-content: center; animation: just-in 0.25s ease-out; }
+.just-shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
+@keyframes just-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }

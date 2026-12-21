@@ -213,6 +213,17 @@ function EventsTab(): React.JSX.Element {
             <input type="number" min={1} max={10} value={edit.countdownSec} onChange={(e) => set('countdownSec', Number(e.target.value))} />
           </label>
           <label>
+            Xem lại mỗi ảnh (giây, 0 = tắt)
+            <input
+              type="number"
+              min={0}
+              max={10}
+              step={0.5}
+              value={edit.reviewSec ?? 2}
+              onChange={(e) => set('reviewSec', Number(e.target.value))}
+            />
+          </label>
+          <label>
             Số bản in mặc định
             <input type="number" min={1} max={10} value={edit.copies} onChange={(e) => set('copies', Number(e.target.value))} />
           </label>

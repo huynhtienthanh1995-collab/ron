@@ -50,6 +50,8 @@ export default function Booth(): React.JSX.Element {
   const aborted = useRef(false)
   useEffect(() => () => void (aborted.current = true), [])
   const [cheese, setCheese] = useState(false)
+  // Ảnh vừa chụp, hiện to trong vài giây cho khách xem.
+  const [justShot, setJustShot] = useState<string | null>(null)
   const [cheeseImg, setCheeseImg] = useState<string | null>(null)
   const [filter, setFilter] = useState('none')
   const [recomposing, setRecomposing] = useState(false)
@@ -124,7 +126,14 @@ export default function Booth(): React.JSX.Element {
         if (stop()) return
         shots[i] = shot
         setPhotos([...shots])
-        await sleep(1200)
+        const hold = Math.max(0, Math.min(10, ev?.reviewSec ?? 2))
+        if (hold > 0) {
+          setJustShot(shot)
+          await sleep(hold * 1000)
+          setJustShot(null)
+          if (stop()) return
+          await sleep(300)
+        } else await sleep(1200)
       }
       setComposite(await composePrint(tpl, shots, ev, { filter, beauty: ev?.beauty }))
       setRedo(null)
@@ -133,6 +142,7 @@ export default function Booth(): React.JSX.Element {
       setCount(null)
       setFlash(false)
       setCheese(false)
+      setJustShot(null)
       setShotError(friendlyError(e))
     } finally {
       shooting.current = false
@@ -334,6 +344,11 @@ export default function Booth(): React.JSX.Element {
       {step === 'shoot' && (tpl || motion) && (
         <section className="step shoot">
           <LiveView ref={live} settings={settings} className="big" filter={filterCss(filter)} />
+          {justShot && (
+            <div className="just-shot">
+              <img src={justShot} alt="" style={{ filter: filterCss(filter) }} />
+            </div>
+          )}
           {count !== null && <div className="countdown">{count}</div>}
           {cheese && ev?.cheeseText !== '' && !shotError && (
             <div className="cheese">{cheeseImg ? <img src={cheeseImg} alt="" /> : <span>{ev?.cheeseText ?? 'Cười lên nào!'}</span>}</div>
