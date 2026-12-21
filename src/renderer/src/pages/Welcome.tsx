@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { BoothEvent } from '@shared/types'
-import AlbumQr from '../components/AlbumQr'
 import PinPad from '../components/PinPad'
 
 export default function Welcome(): React.JSX.Element {
@@ -34,11 +33,6 @@ export default function Welcome(): React.JSX.Element {
   return (
     <div className="welcome" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }} onPointerUp={start}>
       <div className="corner" onPointerUp={cornerTap} />
-      {ev?.albumUrl && (
-        <div className="welcome-album" onPointerUp={(e) => e.stopPropagation()}>
-          <AlbumQr url={ev.albumUrl} size={150} />
-        </div>
-      )}
       <button
         className="admin-lock"
         aria-label="Mở khoá vào trang quản trị"
