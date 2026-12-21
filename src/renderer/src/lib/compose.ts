@@ -1,5 +1,14 @@
 import { coverCrop, designSize, printSize, slotToRect } from '@shared/layout'
 import type { BoothEvent, Template } from '@shared/types'
+import { filterCss } from '@shared/filters'
+import { smoothSkin } from './effects'
+
+export interface Look {
+  /** Mã bộ lọc màu (FILTERS). */
+  filter?: string
+  /** Làm mịn da 0..10. */
+  beauty?: number
+}
 
 export function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -17,7 +26,9 @@ async function drawDesign(
   photos: (HTMLImageElement | null)[],
   overlay: HTMLImageElement | null,
   ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
-  ox: number
+  ox: number,
+  look: Look,
+  cache: Map<string, HTMLCanvasElement>
 ): Promise<void> {
   const { width, height } = designSize(tpl.paper, tpl.orientation)
   ctx.save()
@@ -39,7 +50,27 @@ async function drawDesign(
       return
     }
     const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
-    ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
+    const css = filterCss(look.filter)
+    if (!look.beauty && css === 'none') {
+      ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
+      return
+    }
+    // Xử lý ảnh ở đúng cỡ ô (dải 2x6 vẽ 2 lần nên giữ lại bản đã xử lý).
+    const key = `${i}`
+    let done = cache.get(key)
+    if (!done) {
+      done = document.createElement('canvas')
+      done.width = Math.max(1, Math.round(r.w))
+      done.height = Math.max(1, Math.round(r.h))
+      const dctx = done.getContext('2d', { willReadFrequently: true })!
+      dctx.imageSmoothingQuality = 'high'
+      dctx.filter = css
+      dctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, done.width, done.height)
+      dctx.filter = 'none'
+      if (look.beauty) smoothSkin(done, look.beauty)
+      cache.set(key, done)
+    }
+    ctx.drawImage(done, r.x, r.y, r.w, r.h)
   })
 
   if (overlay) {
@@ -70,7 +101,7 @@ export async function composePrint(
   tpl: Template,
   photoUrls: (string | null)[],
   ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
-  opts: { scale?: number; quality?: number } = {}
+  opts: { scale?: number; quality?: number } & Look = {}
 ): Promise<string> {
   const scale = opts.scale ?? 1
   const { width, height } = printSize(tpl.paper, tpl.orientation)
@@ -90,7 +121,8 @@ export async function composePrint(
 
   const copies = tpl.paper === '2x6' ? 2 : 1
   const stripW = designSize(tpl.paper, tpl.orientation).width
-  for (let k = 0; k < copies; k++) await drawDesign(ctx, tpl, photos, overlay, ev, k * stripW)
+  const cache = new Map<string, HTMLCanvasElement>()
+  for (let k = 0; k < copies; k++) await drawDesign(ctx, tpl, photos, overlay, ev, k * stripW, opts, cache)
   return canvas.toDataURL('image/jpeg', opts.quality ?? 0.93)
 }
 

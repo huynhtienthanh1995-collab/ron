@@ -157,7 +157,7 @@ function Detail({ rec, ev, settings, onClose }: { rec: SessionRecord; ev: BoothE
               )}
             </>
           ) : null}
-          {settings.printer.enabled && (
+          {settings.printer.enabled && !rec.compositeFile.endsWith('.gif') && (
             <>
               <div className="copies">
                 <span>Số bản in</span>

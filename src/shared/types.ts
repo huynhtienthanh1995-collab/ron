@@ -63,6 +63,28 @@ export interface BoothEvent {
   albumUrl?: string
   /** albumUrl do app tự lấy từ thư mục Google Drive của sự kiện (đổi tên sự kiện thì app tự cập nhật). */
   albumAuto?: boolean
+  /** Màn hình chụp: chớp trắng khi chụp (mặc định bật). */
+  shootFlash?: boolean
+  /** Màn hình chụp: hiện ảnh nhỏ các tấm đã chụp (mặc định bật). */
+  shootThumbs?: boolean
+  /** Màn hình chụp: nút Huỷ để khách thoát giữa chừng (mặc định bật). */
+  shootCancel?: boolean
+  /** Chữ hiện lúc máy đang chụp, sau đếm ngược. Không có = "Cười lên nào!", chuỗi rỗng = tắt. */
+  cheeseText?: string
+  /** Ảnh PNG hiện lúc máy đang chụp (thay cho chữ). */
+  cheeseImagePath?: string
+  /** Bộ lọc màu: tắt, cố định một bộ lọc, hoặc cho khách chọn ở màn xem lại. */
+  filterMode?: 'off' | 'fixed' | 'guest'
+  /** Mã bộ lọc (xem FILTERS) dùng khi cố định, hoặc chọn sẵn khi khách chọn. */
+  filter?: string
+  /** Làm mịn da 0..10, 0 = tắt. */
+  beauty?: number
+  /** Chế độ ảnh động GIF (4 tấm nối nhau) trên màn chào. */
+  gifMode?: boolean
+  /** Chế độ Boomerang (clip ngắn chạy tới rồi lui) trên màn chào. */
+  boomerangMode?: boolean
+  /** Ảnh PNG trong suốt phủ lên từng khung hình của GIF/Boomerang (logo, tên sự kiện). */
+  motionOverlayPath?: string
 }
 
 export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
@@ -100,6 +122,18 @@ export interface Settings {
   kiosk: boolean
 }
 
+export type SessionKind = 'photo' | 'gif' | 'boomerang'
+
+export interface SessionSaveInput {
+  eventId: string
+  templateId: string
+  /** Ảnh in (JPEG data URL) hoặc ảnh động (GIF data URL) khi kind là gif/boomerang. */
+  composite: string
+  photos: string[]
+  source?: 'booth' | 'phone'
+  kind?: SessionKind
+}
+
 export interface SessionRecord {
   id: string
   eventId: string
@@ -110,6 +144,8 @@ export interface SessionRecord {
   printed: number
   /** Ảnh chụp tại booth hay khách gửi từ điện thoại (lượt cũ không có = booth). */
   source?: 'booth' | 'phone'
+  /** Loại lượt: ảnh in (mặc định), GIF hoặc Boomerang. Với ảnh động, compositeFile là file .gif. */
+  kind?: SessionKind
 }
 
 export interface CameraStatus {

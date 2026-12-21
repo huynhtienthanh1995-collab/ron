@@ -54,6 +54,39 @@ export default function Welcome(): React.JSX.Element {
         <h1>{ev?.name ?? 'Chưa chọn sự kiện'}</h1>
         <p className="sub">{ev?.welcomeText}</p>
         <div className="tap pulse">Chạm để bắt đầu</div>
+        {(ev?.gifMode || ev?.boomerangMode) && (
+          <div className="motion-btns">
+            {ev.gifMode && (
+              <button
+                className="phone-btn"
+                onPointerUp={(e) => {
+                  e.stopPropagation()
+                  if (!askPin) nav('/booth?mode=gif')
+                }}
+              >
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="6" width="13" height="13" rx="2" />
+                  <path d="M8 3h11a2 2 0 0 1 2 2v11" />
+                </svg>
+                Ảnh GIF
+              </button>
+            )}
+            {ev.boomerangMode && (
+              <button
+                className="phone-btn"
+                onPointerUp={(e) => {
+                  e.stopPropagation()
+                  if (!askPin) nav('/booth?mode=boomerang')
+                }}
+              >
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 12c-2-2.7-3.6-4-5.5-4a4 4 0 0 0 0 8c1.9 0 3.5-1.3 5.5-4s3.6-4 5.5-4a4 4 0 0 1 0 8c-1.9 0-3.5-1.3-5.5-4z" />
+                </svg>
+                Boomerang
+              </button>
+            )}
+          </div>
+        )}
         {ev?.phoneUpload && (
           <button
             className="phone-btn"

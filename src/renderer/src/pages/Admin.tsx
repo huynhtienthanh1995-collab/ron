@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { FILTERS } from '@shared/filters'
 import { ReportTab } from '../components/Report'
 import { CameraControls } from '../components/CameraControls'
 import { PrinterDrivers } from '../components/PrinterDrivers'
@@ -236,6 +237,106 @@ function EventsTab(): React.JSX.Element {
           <input type="checkbox" checked={edit.guestGallery !== false} onChange={(e) => set('guestGallery', e.target.checked)} />
           Cho khách xem lại ảnh đã chụp của sự kiện (nút &quot;Xem ảnh đã chụp&quot; trên màn chào, lấy lại mã QR hoặc in lại)
         </label>
+        <fieldset>
+          <legend>Màn hình chụp</legend>
+          <label className="check">
+            <input type="checkbox" checked={edit.shootFlash !== false} onChange={(e) => set('shootFlash', e.target.checked)} />
+            Chớp trắng màn hình khi chụp
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={edit.shootThumbs !== false} onChange={(e) => set('shootThumbs', e.target.checked)} />
+            Hiện ảnh nhỏ các tấm đã chụp
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={edit.shootCancel !== false} onChange={(e) => set('shootCancel', e.target.checked)} />
+            Nút &quot;Huỷ&quot; để khách thoát giữa chừng
+          </label>
+          <label>
+            Chữ hiện lúc máy đang chụp (để trống để tắt)
+            <input
+              value={edit.cheeseText ?? 'Cười lên nào!'}
+              onChange={(e) => set('cheeseText', e.target.value)}
+              disabled={!!edit.cheeseImagePath}
+            />
+          </label>
+          <div className="row">
+            <button
+              onClick={async () => {
+                const f = await window.ronbooth.templates.pickOverlay()
+                if (f) set('cheeseImagePath', f)
+              }}
+            >
+              {edit.cheeseImagePath ? 'Đổi ảnh "Say cheese"' : 'Dùng ảnh PNG thay cho chữ'}
+            </button>
+            {edit.cheeseImagePath && (
+              <>
+                <span className="hint">{edit.cheeseImagePath.split(/[\\/]/).pop()}</span>
+                <button className="ghost" onClick={() => set('cheeseImagePath', undefined)}>
+                  Bỏ ảnh
+                </button>
+              </>
+            )}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Bộ lọc màu và làm mịn da</legend>
+          <label>
+            Bộ lọc
+            <select value={edit.filterMode ?? 'off'} onChange={(e) => set('filterMode', e.target.value as BoothEvent['filterMode'])}>
+              <option value="off">Tắt</option>
+              <option value="fixed">Dùng một bộ lọc cho cả sự kiện</option>
+              <option value="guest">Cho khách tự chọn ở màn xem lại</option>
+            </select>
+          </label>
+          {edit.filterMode && edit.filterMode !== 'off' && (
+            <>
+              <p className="hint">{edit.filterMode === 'fixed' ? 'Bộ lọc dùng cho mọi ảnh:' : 'Bộ lọc chọn sẵn (khách đổi được):'}</p>
+              <div className="filter-admin">
+                {FILTERS.map((f) => (
+                  <button key={f.id} className={(edit.filter ?? 'none') === f.id ? 'on' : ''} onClick={() => set('filter', f.id)}>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <label>
+            Làm mịn da: {edit.beauty ? `mức ${edit.beauty}` : 'tắt'}
+            <input type="range" min={0} max={10} value={edit.beauty ?? 0} onChange={(e) => set('beauty', Number(e.target.value))} />
+          </label>
+          <p className="hint">Áp lên ảnh in và ảnh động. Ảnh gốc từng tấm vẫn giữ nguyên, không lọc.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Ảnh động</legend>
+          <label className="check">
+            <input type="checkbox" checked={!!edit.gifMode} onChange={(e) => set('gifMode', e.target.checked)} />
+            Nút &quot;Ảnh GIF&quot; trên màn chào (chụp 4 tấm nối thành ảnh động)
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={!!edit.boomerangMode} onChange={(e) => set('boomerangMode', e.target.checked)} />
+            Nút &quot;Boomerang&quot; trên màn chào (quay 1,6 giây, chạy tới rồi lui)
+          </label>
+          <p className="hint">Ảnh động không in, khách quét mã QR để tải về. Cần bật chia sẻ QR.</p>
+          <div className="row">
+            <button
+              onClick={async () => {
+                const f = await window.ronbooth.templates.pickOverlay()
+                if (f) set('motionOverlayPath', f)
+              }}
+            >
+              {edit.motionOverlayPath ? 'Đổi ảnh phủ' : 'Thêm ảnh phủ PNG (logo, tên sự kiện)'}
+            </button>
+            {edit.motionOverlayPath && (
+              <>
+                <span className="hint">{edit.motionOverlayPath.split(/[\\/]/).pop()}</span>
+                <button className="ghost" onClick={() => set('motionOverlayPath', undefined)}>
+                  Bỏ ảnh phủ
+                </button>
+              </>
+            )}
+          </div>
+          <p className="hint">Ảnh phủ quyết định tỉ lệ ảnh động, ví dụ PNG 1080x1350 cho ảnh dọc. Không có ảnh phủ thì theo tỉ lệ máy ảnh.</p>
+        </fieldset>
         <fieldset>
           <legend>Khung dùng trong sự kiện</legend>
           {templates.map((t) => (

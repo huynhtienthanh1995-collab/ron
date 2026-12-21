@@ -5,20 +5,26 @@ import { grabFrame, openWebcam, stopStream } from '../lib/webcam'
 export interface LiveViewHandle {
   /** Chụp một tấm, trả về JPEG data URL. */
   capture(): Promise<string>
+  /** Lấy nhanh khung hình live view hiện tại (cho GIF/Boomerang), null nếu chưa có hình. */
+  snapshot(): string | null
 }
 
 interface Props {
   settings: Settings
   className?: string
+  /** Bộ lọc CSS áp lên hình xem trước. */
+  filter?: string
 }
 
 /**
  * Khung live view. Webcam/HDMI capture: dùng getUserMedia.
  * Canon/Sony: nhận ảnh JPEG từ main process và hiện lên thẻ img.
  */
-const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className }, ref) {
+const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className, filter }, ref) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [frame, setFrame] = useState<string | null>(null)
+  const frameRef = useRef<string | null>(null)
+  frameRef.current = frame
   const [error, setError] = useState<string | null>(null)
   const driver = settings.camera.driver
   const mirror = settings.camera.mirrorLiveView
@@ -62,12 +68,21 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
           return grabFrame(v, false)
         }
         return window.ronbooth.camera.capture()
+      },
+      snapshot() {
+        if (driver === 'webcam') {
+          const v = videoRef.current
+          return v && v.videoWidth ? grabFrame(v, false) : null
+        }
+        return frameRef.current
       }
     }),
     [driver]
   )
 
-  const style = mirror ? { transform: 'scaleX(-1)' } : undefined
+  const style: React.CSSProperties = {}
+  if (mirror) style.transform = 'scaleX(-1)'
+  if (filter && filter !== 'none') style.filter = filter
   return (
     <div className={`liveview ${className ?? ''}`}>
       {driver === 'webcam' ? (

@@ -235,3 +235,29 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .hour-bar { width: 100%; max-width: 36px; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; }
 .hour-val { font-size: 12px; color: var(--muted); }
 .hour-label { font-size: 12px; color: var(--muted); }
+
+/* GIF / Boomerang trên màn chào: hai nút chung một hàng, tổng bề rộng bằng các nút khác */
+.welcome .motion-btns { display: flex; gap: 12px; width: 480px; margin: 22px auto 0; }
+.welcome .motion-btns .phone-btn { margin: 0; flex: 1; width: auto; padding: 0 12px; font-size: 24px; gap: 8px; }
+
+/* Màn hình chụp */
+.cheese { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; }
+.cheese span { font-size: 110px; font-weight: 800; color: #fff; text-shadow: 0 6px 40px #000a; animation: cheese-pop 0.35s ease-out; }
+.cheese span.small { font-size: 56px; }
+.cheese img { max-width: 70%; max-height: 70%; animation: cheese-pop 0.35s ease-out; }
+@keyframes cheese-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.shoot-cancel { position: absolute; top: 24px; left: 24px; z-index: 8; background: #000a; border: 1px solid #fff4; font-size: 22px; padding: 12px 22px; border-radius: 999px; }
+.mode-tag { position: absolute; top: 24px; right: 24px; z-index: 8; background: var(--accent); color: #fff; font-weight: 700; font-size: 22px; padding: 10px 20px; border-radius: 999px; }
+
+/* Chọn bộ lọc ở màn xem lại */
+.filter-pick { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; max-width: 100%; }
+.filter-pick button { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px; background: transparent; border: 2px solid transparent; border-radius: 12px; }
+.filter-pick button.on { border-color: var(--accent); background: #ffffff10; }
+.filter-pick img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; }
+.filter-pick span { font-size: 15px; }
+.preview.dim { opacity: 0.5; transition: opacity 0.2s; }
+
+/* Bộ lọc mẫu trong trang quản trị */
+.filter-admin { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-admin button { padding: 8px 14px; border: 2px solid transparent; }
+.filter-admin button.on { border-color: var(--accent); }

@@ -28,7 +28,7 @@ export function sessionPage(rec: SessionRecord, title: string): string {
   const items = files
     .map(
       (f, i) => `<figure><img src="/f/${rec.id}/${encodeURIComponent(f)}" loading="lazy" alt="">
-<a class="btn" href="/f/${rec.id}/${encodeURIComponent(f)}?dl=1" download="${esc(`${rec.id}-${f}`)}">${i === 0 ? 'Tải ảnh in' : `Tải ảnh ${i}`}</a></figure>`
+<a class="btn" href="/f/${rec.id}/${encodeURIComponent(f)}?dl=1" download="${esc(`${rec.id}-${f}`)}">${i === 0 ? (f.endsWith('.gif') ? 'Tải ảnh động' : 'Tải ảnh in') : `Tải ảnh ${i}`}</a></figure>`
     )
     .join('\n')
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -158,7 +158,8 @@ export class ShareServer {
       // Chỉ phục vụ đúng các file thuộc lượt chụp, không cho đọc file khác.
       const file = rec ? [rec.compositeFile, ...rec.photoFiles].find((f) => path.basename(f) === name) : undefined
       if (!file || !fs.existsSync(file)) return this.send(res, 404, 'Không tìm thấy ảnh')
-      const headers: Record<string, string> = { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' }
+      const type = name.endsWith('.gif') ? 'image/gif' : 'image/jpeg'
+      const headers: Record<string, string> = { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400' }
       if (url.searchParams.has('dl')) headers['Content-Disposition'] = `attachment; filename="${rec!.id}-${name}"`
       res.writeHead(200, headers)
       return void fs.createReadStream(file).pipe(res)

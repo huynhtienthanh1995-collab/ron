@@ -4,7 +4,9 @@ import QRCode from 'qrcode'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
 import LiveView, { type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
-import { composePrint } from '../lib/compose'
+import { composePrint, loadImage } from '../lib/compose'
+import { buildGif } from '../lib/gif'
+import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { useIdle } from '../lib/useIdle'
 
 type Step = 'template' | 'shoot' | 'upload' | 'review' | 'done'
@@ -14,7 +16,10 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export default function Booth(): React.JSX.Element {
   const nav = useNavigate()
   // Chế độ "in ảnh từ điện thoại": khách chọn khung, quét mã QR và gửi ảnh thay vì chụp.
-  const phone = useSearchParams()[0].get('mode') === 'phone'
+  const mode = useSearchParams()[0].get('mode')
+  const phone = mode === 'phone'
+  // Ảnh động: GIF (vài tấm nối nhau) hoặc Boomerang (clip ngắn chạy tới rồi lui), không dùng khung in.
+  const motion: 'gif' | 'boomerang' | null = mode === 'gif' || mode === 'boomerang' ? mode : null
   const [uploadUrl, setUploadUrl] = useState<string | null>(null)
   const [uploadErr, setUploadErr] = useState<string | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -39,6 +44,14 @@ export default function Booth(): React.JSX.Element {
   const [printMsg, setPrintMsg] = useState<string | null>(null)
   const live = useRef<LiveViewHandle>(null)
   const shooting = useRef(false)
+  // Khách bấm Huỷ hoặc rời màn hình: dừng vòng chụp.
+  const aborted = useRef(false)
+  useEffect(() => () => void (aborted.current = true), [])
+  const [cheese, setCheese] = useState(false)
+  const [cheeseImg, setCheeseImg] = useState<string | null>(null)
+  const [filter, setFilter] = useState('none')
+  const [recomposing, setRecomposing] = useState(false)
+  const [motionMsg, setMotionMsg] = useState<string | null>(null)
 
   const home = useCallback(() => nav('/'), [nav])
   useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot')
@@ -53,6 +66,12 @@ export default function Booth(): React.JSX.Element {
       setSettings(s)
       setEv(e)
       setCopies(e?.copies ?? 1)
+      setFilter(startFilter(e))
+      if (e?.cheeseImagePath) setCheeseImg(await window.ronbooth.templates.readOverlay(e.cheeseImagePath))
+      if (motion) {
+        setStep('shoot')
+        return
+      }
       const list = e ? all.filter((t) => e.templateIds.includes(t.id)) : all
       setTemplates(list.length ? list : all)
       if (list.length === 1) {
@@ -72,36 +91,135 @@ export default function Booth(): React.JSX.Element {
     const shots: string[] = only !== null ? [...photosRef.current] : []
     if (only === null) setPhotos([])
     const order = only !== null ? [only] : tpl.slots.map((_, i) => i)
+    const stop = (): boolean => aborted.current
     try {
       await sleep(800)
       for (const i of order) {
         for (let n = ev?.countdownSec ?? 3; n > 0; n--) {
+          if (stop()) return
           setCount(n)
           await sleep(1000)
         }
+        if (stop()) return
         setCount(null)
-        setFlash(true)
+        if (ev?.shootFlash !== false) {
+          setFlash(true)
+          setTimeout(() => setFlash(false), 250)
+        }
+        setCheese(true)
         const shot = await live.current!.capture()
-        setTimeout(() => setFlash(false), 250)
+        setCheese(false)
+        if (stop()) return
         shots[i] = shot
         setPhotos([...shots])
         await sleep(1200)
       }
-      setComposite(await composePrint(tpl, shots, ev))
+      setComposite(await composePrint(tpl, shots, ev, { filter, beauty: ev?.beauty }))
       setRedo(null)
       setStep('review')
     } catch (e) {
       setCount(null)
       setFlash(false)
+      setCheese(false)
       setShotError((e as Error).message)
     } finally {
       shooting.current = false
     }
+    // filter cố ý không đưa vào: đổi bộ lọc ở màn xem lại không được chụp lại.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tpl, ev, redo])
 
+  // GIF: 4 tấm cách nhau ngắn. Boomerang: quay liên tục ~1,6 giây từ live view.
+  const runMotion = useCallback(async () => {
+    if (!motion || shooting.current) return
+    shooting.current = true
+    setShotError(null)
+    setPhotos([])
+    const stop = (): boolean => aborted.current
+    const snap = async (): Promise<string> => {
+      for (let k = 0; k < 30; k++) {
+        const f = live.current?.snapshot()
+        if (f) return f
+        await sleep(100)
+      }
+      throw new Error('Chưa có hình từ máy ảnh')
+    }
+    try {
+      // Chờ live view có hình rồi mới đếm ngược (gphoto2 mất vài giây để mở).
+      for (let k = 0; k < 150 && !live.current?.snapshot(); k++) {
+        if (stop()) return
+        await sleep(100)
+      }
+      await sleep(800)
+      const frames: string[] = []
+      const shots = motion === 'gif' ? 4 : 1
+      for (let k = 0; k < shots; k++) {
+        const from = k === 0 ? (ev?.countdownSec ?? 3) : 2
+        for (let n = from; n > 0; n--) {
+          if (stop()) return
+          setCount(n)
+          await sleep(k === 0 ? 1000 : 700)
+        }
+        if (stop()) return
+        setCount(null)
+        if (motion === 'gif') {
+          if (ev?.shootFlash !== false) {
+            setFlash(true)
+            setTimeout(() => setFlash(false), 200)
+          }
+          frames.push(await snap())
+          setPhotos([...frames])
+        } else {
+          setMotionMsg('Đang quay… cử động đi nào!')
+          const end = Date.now() + 1600
+          while (Date.now() < end) {
+            if (stop()) return
+            const f = live.current?.snapshot()
+            if (f && f !== frames[frames.length - 1]) frames.push(f)
+            await sleep(90)
+          }
+          if (frames.length < 4) throw new Error('Máy ảnh gửi hình chậm quá, chưa quay được. Thử lại nhé.')
+        }
+      }
+      setMotionMsg('Đang tạo ảnh động…')
+      const overlay = ev?.motionOverlayPath ? await window.ronbooth.templates.readOverlay(ev.motionOverlayPath) : null
+      const gif = await buildGif({
+        frames,
+        kind: motion,
+        overlay: overlay ? await loadImage(overlay) : null,
+        filterCss: filterCss(filter)
+      })
+      if (stop()) return
+      setMotionMsg(null)
+      setComposite(gif)
+      setStep('review')
+    } catch (e) {
+      setCount(null)
+      setFlash(false)
+      setMotionMsg(null)
+      setShotError((e as Error).message)
+    } finally {
+      shooting.current = false
+    }
+  }, [motion, ev, filter])
+
   useEffect(() => {
-    if (step === 'shoot' && settings) void runShoot()
+    if (step === 'shoot' && settings) void (motion ? runMotion() : runShoot())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, settings, runShoot])
+
+  // Khách đổi bộ lọc ở màn xem lại: ghép lại ảnh in.
+  const pickFilter = async (id: string): Promise<void> => {
+    if (id === filter || !tpl || recomposing) return
+    setFilter(id)
+    if (motion) return
+    setRecomposing(true)
+    try {
+      setComposite(await composePrint(tpl, photos, ev, { filter: id, beauty: ev?.beauty }))
+    } finally {
+      setRecomposing(false)
+    }
+  }
 
   // Mở hộp nhận ảnh khi vào bước gửi ảnh, đóng khi rời bước đó.
   useEffect(() => {
@@ -120,7 +238,7 @@ export default function Booth(): React.JSX.Element {
       // Có ảnh mới là khách vẫn đang dùng: báo cho bộ đếm "không thao tác" đếm lại từ đầu.
       window.dispatchEvent(new Event('keydown'))
       if (got.length === need) {
-        void composePrint(tpl, got, ev).then((c) => {
+        void composePrint(tpl, got, ev, { filter, beauty: ev?.beauty }).then((c) => {
           if (!alive) return
           setComposite(c)
           setStep('review')
@@ -142,10 +260,17 @@ export default function Booth(): React.JSX.Element {
   }, [step, tpl, ev])
 
   const finish = async (print: boolean): Promise<void> => {
-    if (!tpl || !ev || !composite || busy) return
+    if ((!tpl && !motion) || !ev || !composite || busy) return
     setBusy(true)
     try {
-      const rec = await window.ronbooth.session.save({ eventId: ev.id, templateId: tpl.id, composite, photos, source: phone ? 'phone' : 'booth' })
+      const rec = await window.ronbooth.session.save({
+        eventId: ev.id,
+        templateId: tpl?.id ?? '',
+        composite,
+        photos: motion ? [] : photos,
+        source: phone ? 'phone' : 'booth',
+        kind: motion ?? 'photo'
+      })
       setRecord(rec)
       const [url, info] = await Promise.all([window.ronbooth.share.urlFor(rec.id), window.ronbooth.share.info()])
       setShare(info)
@@ -189,22 +314,44 @@ export default function Booth(): React.JSX.Element {
         </section>
       )}
 
-      {step === 'shoot' && tpl && (
+      {step === 'shoot' && (tpl || motion) && (
         <section className="step shoot">
-          <LiveView ref={live} settings={settings} className="big" />
+          <LiveView ref={live} settings={settings} className="big" filter={filterCss(filter)} />
           {count !== null && <div className="countdown">{count}</div>}
+          {cheese && ev?.cheeseText !== '' && !shotError && (
+            <div className="cheese">{cheeseImg ? <img src={cheeseImg} alt="" /> : <span>{ev?.cheeseText ?? 'Cười lên nào!'}</span>}</div>
+          )}
+          {motionMsg && (
+            <div className="cheese">
+              <span className="small">{motionMsg}</span>
+            </div>
+          )}
           {flash && <div className="flash" />}
-          <div className="shot-strip">
-            {tpl.slots.map((_, i) => (
-              <div key={i} className={`shot ${photos[i] ? 'has' : ''} ${redo === i ? 'redo' : ''}`}>
-                {photos[i] ? <img src={photos[i]} alt="" /> : i + 1}
-              </div>
-            ))}
-          </div>
+          {motion && <div className="mode-tag">{motion === 'gif' ? 'Ảnh GIF' : 'Boomerang'}</div>}
+          {ev?.shootCancel !== false && !shotError && (
+            <button
+              className="shoot-cancel"
+              onClick={() => {
+                aborted.current = true
+                home()
+              }}
+            >
+              ✕ Huỷ
+            </button>
+          )}
+          {ev?.shootThumbs !== false && (tpl || motion === 'gif') && (
+            <div className="shot-strip">
+              {(motion === 'gif' ? [0, 1, 2, 3] : tpl!.slots.map((_, i) => i)).map((i) => (
+                <div key={i} className={`shot ${photos[i] ? 'has' : ''} ${redo === i ? 'redo' : ''}`}>
+                  {photos[i] ? <img src={photos[i]} alt="" style={{ filter: filterCss(filter) }} /> : i + 1}
+                </div>
+              ))}
+            </div>
+          )}
           {shotError && (
             <div className="shot-error">
               <p>{shotError}</p>
-              <button onClick={() => void runShoot()}>Thử lại</button>
+              <button onClick={() => void (motion ? runMotion() : runShoot())}>Thử lại</button>
               <button className="ghost" onClick={home}>
                 Huỷ
               </button>
@@ -261,12 +408,22 @@ export default function Booth(): React.JSX.Element {
         </section>
       )}
 
-      {step === 'review' && tpl && composite && (
+      {step === 'review' && (tpl || motion) && composite && (
         <section className="step review">
-          <img className="preview" src={composite} alt="" />
+          <img className={`preview ${recomposing ? 'dim' : ''}`} src={composite} alt="" />
           <div className="actions">
-            <h2>Ảnh của bạn đây!</h2>
-            {!phone && photos.length > 1 && (
+            <h2>{motion ? 'Ảnh động của bạn đây!' : 'Ảnh của bạn đây!'}</h2>
+            {!motion && ev?.filterMode === 'guest' && photos[0] && (
+              <div className="filter-pick">
+                {FILTERS.map((f) => (
+                  <button key={f.id} className={f.id === filter ? 'on' : ''} disabled={busy} onClick={() => void pickFilter(f.id)}>
+                    <img src={photos[0]} alt="" style={{ filter: f.css }} />
+                    <span>{f.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {!phone && !motion && photos.length > 1 && (
               <div className="redo-pick">
                 <p>Chưa ưng ảnh nào? Chạm vào ảnh đó để chụp lại</p>
                 <div className="redo-strip">
@@ -288,7 +445,7 @@ export default function Booth(): React.JSX.Element {
                 </div>
               </div>
             )}
-            {settings.printer.enabled && (
+            {settings.printer.enabled && !motion && (
               <div className="copies">
                 <span>Số bản in</span>
                 <button onClick={() => setCopies((c) => Math.max(1, c - 1))}>−</button>
@@ -296,13 +453,13 @@ export default function Booth(): React.JSX.Element {
                 <button onClick={() => setCopies((c) => Math.min(10, c + 1))}>+</button>
               </div>
             )}
-            {settings.printer.enabled && (
-              <button className="primary" disabled={busy} onClick={() => void finish(true)}>
+            {settings.printer.enabled && !motion && (
+              <button className="primary" disabled={busy || recomposing} onClick={() => void finish(true)}>
                 In ảnh
               </button>
             )}
-            <button disabled={busy} onClick={() => void finish(false)}>
-              {settings.printer.enabled ? 'Không in, chỉ lấy ảnh' : 'Xong'}
+            <button className={motion ? 'primary' : ''} disabled={busy || recomposing} onClick={() => void finish(false)}>
+              {motion ? 'Lấy ảnh về điện thoại' : settings.printer.enabled ? 'Không in, chỉ lấy ảnh' : 'Xong'}
             </button>
             <button
               className="ghost"
@@ -313,7 +470,7 @@ export default function Booth(): React.JSX.Element {
                 setStep(phone ? 'upload' : 'shoot')
               }}
             >
-              {phone ? 'Gửi ảnh khác' : photos.length > 1 ? 'Chụp lại tất cả' : 'Chụp lại'}
+              {motion ? 'Chụp lại' : phone ? 'Gửi ảnh khác' : photos.length > 1 ? 'Chụp lại tất cả' : 'Chụp lại'}
             </button>
             <button
               className="ghost"

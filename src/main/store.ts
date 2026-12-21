@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { defaultTemplates } from '@shared/layout'
-import type { BoothEvent, SessionRecord, Settings, Template } from '@shared/types'
+import type { BoothEvent, SessionRecord, SessionSaveInput, Settings, Template } from '@shared/types'
 
 /** Lưu dữ liệu dạng JSON trong thư mục dữ liệu của app. Ghi qua file tạm để không hỏng khi mất điện. */
 export class JsonFile<T> {
@@ -176,11 +176,12 @@ export class Store {
     return path.join(this.eventDir(eventId), safeName(sessionId))
   }
 
-  saveSession(input: { eventId: string; templateId: string; composite: string; photos: string[]; source?: 'booth' | 'phone' }): SessionRecord {
+  saveSession(input: SessionSaveInput): SessionRecord {
     const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`
     const dir = this.sessionDir(input.eventId, id)
     fs.mkdirSync(dir, { recursive: true })
-    const compositeFile = path.join(dir, 'ronbooth.jpg')
+    const motion = input.kind === 'gif' || input.kind === 'boomerang'
+    const compositeFile = path.join(dir, motion ? `ronbooth-${input.kind}.gif` : 'ronbooth.jpg')
     fs.writeFileSync(compositeFile, dataUrlToBuffer(input.composite))
     const photoFiles = input.photos.map((p, i) => {
       const f = path.join(dir, `anh-${i + 1}.jpg`)
@@ -195,7 +196,8 @@ export class Store {
       compositeFile,
       photoFiles,
       printed: 0,
-      source: input.source === 'phone' ? 'phone' : 'booth'
+      source: input.source === 'phone' ? 'phone' : 'booth',
+      kind: motion ? input.kind : 'photo'
     }
     fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(rec, null, 2))
     return rec

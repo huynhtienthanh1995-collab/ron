@@ -224,6 +224,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.sessionImage, (_e, eventId: string, sessionId: string, width: number) => {
     const rec = store.getSession(eventId, sessionId)
     if (!rec || !fs.existsSync(rec.compositeFile)) return null
+    // Ảnh động: trả nguyên file GIF để màn xem ảnh vẫn thấy chuyển động.
+    if (rec.compositeFile.endsWith('.gif')) return `data:image/gif;base64,${fs.readFileSync(rec.compositeFile).toString('base64')}`
     const img = nativeImage.createFromPath(rec.compositeFile)
     if (img.isEmpty()) return null
     const w = Math.max(100, Math.min(1600, Math.round(width) || 400))
@@ -245,6 +247,7 @@ function registerIpc(): void {
     const ev = store.getEvent(input.eventId)
     const rec = store.getSession(input.eventId, input.sessionId)
     if (!ev || !rec) return { ok: false, error: 'Không tìm thấy lượt chụp' }
+    if (rec.compositeFile.endsWith('.gif')) return { ok: false, error: 'Ảnh động không in được' }
     const copies = Math.max(1, Math.min(10, input.copies))
     if (ev.printLimit > 0 && ev.printCount + copies > ev.printLimit) {
       return { ok: false, limitReached: true, printCount: ev.printCount, error: 'Đã hết lượt in của sự kiện' }

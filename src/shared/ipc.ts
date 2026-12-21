@@ -8,6 +8,7 @@ import type {
   CameraStatus,
   PrintResult,
   SessionRecord,
+  SessionSaveInput,
   Settings,
   ShareInfo,
   Template
@@ -50,7 +51,7 @@ export interface RonBoothApi {
     onLiveViewFrame(cb: (dataUrl: string) => void): () => void
   }
   session: {
-    save(input: { eventId: string; templateId: string; composite: string; photos: string[]; source?: 'booth' | 'phone' }): Promise<SessionRecord>
+    save(input: SessionSaveInput): Promise<SessionRecord>
     list(eventId: string): Promise<SessionRecord[]>
     openFolder(eventId: string): Promise<void>
     /** Ảnh in của một lượt, thu nhỏ còn cạnh rộng `width` px, dạng data URL (null nếu không có). */

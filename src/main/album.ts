@@ -19,7 +19,9 @@ export function folderName(ev: Pick<BoothEvent, 'name' | 'date'>): string {
 }
 
 export function albumFiles(rec: SessionRecord, originals = true): { src: string; name: string }[] {
-  const print = { src: rec.compositeFile, name: `${rec.id}-in.jpg` }
+  const print = rec.compositeFile.endsWith('.gif')
+    ? { src: rec.compositeFile, name: `${rec.id}-${rec.kind === 'boomerang' ? 'boomerang' : 'gif'}.gif` }
+    : { src: rec.compositeFile, name: `${rec.id}-in.jpg` }
   if (!originals) return [print]
   return [print, ...rec.photoFiles.map((src, i) => ({ src, name: `${rec.id}-${i + 1}${path.extname(src) || '.jpg'}` }))]
 }
