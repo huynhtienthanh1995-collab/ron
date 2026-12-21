@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MjpegSplitter, friendlyError, parseAutoDetect } from '../src/main/camera/gphoto'
+import { MjpegSplitter, friendlyError, liveViewArgs, parseAutoDetect } from '../src/main/camera/gphoto'
 
 const jpg = (n: number): Buffer => Buffer.from([0xff, 0xd8, n, n, n, 0xff, 0xd9])
 
@@ -23,6 +23,12 @@ describe('MjpegSplitter', () => {
 })
 
 describe('gphoto2', () => {
+  it('máy Canon xem trước khung lớn, máy khác giữ nguyên', () => {
+    expect(liveViewArgs('Canon EOS M50')).toEqual(['--set-config', 'liveviewsize=0', '--capture-movie', '--stdout'])
+    expect(liveViewArgs('Panasonic DC-S1M2')).toEqual(['--capture-movie', '--stdout'])
+    expect(liveViewArgs(undefined)).toEqual(['--capture-movie', '--stdout'])
+  })
+
   it('đọc kết quả --auto-detect', () => {
     const out = 'Model                          Port\n----------------------------------------------------------\nPanasonic DC-S1M2              usb:020,005\n'
     expect(parseAutoDetect(out)).toEqual([{ model: 'Panasonic DC-S1M2', port: 'usb:020,005' }])

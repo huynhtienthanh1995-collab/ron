@@ -49,6 +49,16 @@ export function parseAutoDetect(out: string): { model: string; port: string }[] 
     .map((m) => ({ model: m[1].trim(), port: m[2] }))
 }
 
+/**
+ * Tham số live view. Máy Canon EOS (đã thử: EOS M50) mặc định gửi khung 480x320, quá nhỏ cho
+ * màn hình chờ; đặt liveviewsize=Large (960x640) trong cùng lệnh, vì máy quên cài đặt này
+ * khi gphoto2 thoát. Máy hãng khác không có mục này nên không thêm.
+ */
+export function liveViewArgs(model?: string): string[] {
+  const big = /canon/i.test(model ?? '') ? ['--set-config', 'liveviewsize=0'] : []
+  return [...big, '--capture-movie', '--stdout']
+}
+
 export function findGphoto2(candidates = ['/opt/homebrew/bin/gphoto2', '/usr/local/bin/gphoto2', '/usr/bin/gphoto2']): string {
   return candidates.find((p) => fs.existsSync(p)) ?? 'gphoto2'
 }
@@ -123,7 +133,7 @@ export class GPhotoDriver implements CameraDriver {
       this.lastFrameAt = now
       this.onFrame?.(jpeg)
     })
-    const proc = spawn(this.bin, ['--capture-movie', '--stdout'], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const proc = spawn(this.bin, liveViewArgs(this.st.model), { stdio: ['ignore', 'pipe', 'pipe'] })
     proc.stdout!.on('data', (c: Buffer) => splitter.push(c))
     proc.stderr!.on('data', (d) => {
       const s = String(d).trim()
@@ -224,7 +234,7 @@ function run(cmd: string, args: string[], timeout = 30000): Promise<string> {
 /** Đổi lỗi thường gặp của gphoto2 sang lời dễ hiểu. */
 export function friendlyError(msg: string): string {
   if (/Could not claim the USB device/i.test(msg))
-    return 'Cổng USB của máy ảnh đang bị phần mềm khác giữ (Photos, Image Capture, LUMIX Tether, Lightroom). Hãy tắt chúng rồi thử lại'
+    return 'Cổng USB của máy ảnh đang bị phần mềm khác giữ (Photos, Image Capture, EOS Utility, Evoto, LUMIX Tether, Lightroom). Hãy tắt chúng rồi thử lại'
   if (/Could not find the requested device|No camera found/i.test(msg)) return 'Không thấy máy ảnh. Kiểm tra cáp USB và bật máy'
   if (/focus/i.test(msg)) return 'Máy ảnh không lấy nét được. Kiểm tra ánh sáng hoặc chuyển sang lấy nét tay'
   return msg.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ')
