@@ -34,7 +34,7 @@ export function defaultSettings(): Settings {
     camera: { driver: 'webcam', mirrorLiveView: true },
     printer: { enabled: true },
     share: { enabled: true, port: 8686, wifiName: '', wifiPassword: '' },
-    album: { folders: [] },
+    album: { folders: [], originals: true },
     idleResetSec: 90,
     kiosk: false
   }

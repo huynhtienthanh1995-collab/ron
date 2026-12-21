@@ -18,11 +18,10 @@ export function folderName(ev: Pick<BoothEvent, 'name' | 'date'>): string {
   return `${ev.date} ${name || 'Sự kiện'}`.trim()
 }
 
-export function albumFiles(rec: SessionRecord): { src: string; name: string }[] {
-  return [
-    { src: rec.compositeFile, name: `${rec.id}-in.jpg` },
-    ...rec.photoFiles.map((src, i) => ({ src, name: `${rec.id}-${i + 1}${path.extname(src) || '.jpg'}` }))
-  ]
+export function albumFiles(rec: SessionRecord, originals = true): { src: string; name: string }[] {
+  const print = { src: rec.compositeFile, name: `${rec.id}-in.jpg` }
+  if (!originals) return [print]
+  return [print, ...rec.photoFiles.map((src, i) => ({ src, name: `${rec.id}-${i + 1}${path.extname(src) || '.jpg'}` }))]
 }
 
 export interface SyncResult {
@@ -32,7 +31,12 @@ export interface SyncResult {
 }
 
 /** Chép một lượt vào mọi thư mục album. Không ném lỗi: lỗi được trả về để hiện và thử lại sau. */
-export async function syncSession(rec: SessionRecord, ev: Pick<BoothEvent, 'name' | 'date'>, folders: string[]): Promise<SyncResult> {
+export async function syncSession(
+  rec: SessionRecord,
+  ev: Pick<BoothEvent, 'name' | 'date'>,
+  folders: string[],
+  originals = true
+): Promise<SyncResult> {
   const out: SyncResult = { copied: 0, skipped: 0, errors: [] }
   for (const root of folders) {
     if (!root) continue
@@ -43,7 +47,7 @@ export async function syncSession(rec: SessionRecord, ev: Pick<BoothEvent, 'name
     const dir = path.join(root, folderName(ev))
     try {
       await fs.promises.mkdir(dir, { recursive: true })
-      for (const f of albumFiles(rec)) {
+      for (const f of albumFiles(rec, originals)) {
         if (!fs.existsSync(f.src)) continue
         const dst = path.join(dir, f.name)
         const size = fs.statSync(f.src).size
@@ -65,10 +69,15 @@ export async function syncSession(rec: SessionRecord, ev: Pick<BoothEvent, 'name
 }
 
 /** Chép mọi lượt còn thiếu của một sự kiện (dùng khi mở app, định kỳ, hoặc bấm nút trong Admin). */
-export async function syncEvent(sessions: SessionRecord[], ev: Pick<BoothEvent, 'name' | 'date'>, folders: string[]): Promise<SyncResult> {
+export async function syncEvent(
+  sessions: SessionRecord[],
+  ev: Pick<BoothEvent, 'name' | 'date'>,
+  folders: string[],
+  originals = true
+): Promise<SyncResult> {
   const total: SyncResult = { copied: 0, skipped: 0, errors: [] }
   for (const rec of sessions) {
-    const r = await syncSession(rec, ev, folders)
+    const r = await syncSession(rec, ev, folders, originals)
     total.copied += r.copied
     total.skipped += r.skipped
     for (const e of r.errors) if (!total.errors.includes(e)) total.errors.push(e)

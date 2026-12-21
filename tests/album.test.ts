@@ -62,3 +62,13 @@ describe('link album Google Drive', () => {
     expect(id).toBe('1vgAT9RXPdzb11AdhhMiN0mpSWtWnvCQb')
   }, 10000)
 })
+
+describe('tắt chép ảnh gốc', () => {
+  it('chỉ chép ảnh in', async () => {
+    const d = path.join(tmp, 'chi-in')
+    fs.mkdirSync(d)
+    const r = await syncSession(rec, ev, [d], false)
+    expect(r.copied).toBe(1)
+    expect(fs.readdirSync(path.join(d, folderName(ev)))).toEqual(['20261221-abc-in.jpg'])
+  })
+})

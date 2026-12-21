@@ -92,6 +92,8 @@ export interface Settings {
    */
   album: {
     folders: string[]
+    /** Chép cả ảnh gốc từng tấm vào album; tắt thì chỉ chép ảnh in (đã ghép khung). Mặc định bật. */
+    originals: boolean
   }
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number

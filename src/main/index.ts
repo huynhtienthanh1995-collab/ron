@@ -30,11 +30,12 @@ function albumStatus(): AlbumStatus {
 }
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
-function albumJob(run: (folders: string[]) => Promise<{ copied: number; errors: string[] }>): Promise<AlbumStatus> {
+function albumJob(run: (folders: string[], originals: boolean) => Promise<{ copied: number; errors: string[] }>): Promise<AlbumStatus> {
   const job = albumBusy.then(async () => {
-    const folders = store.getSettings().album.folders.filter(Boolean)
+    const { folders: all, originals } = store.getSettings().album
+    const folders = all.filter(Boolean)
     if (folders.length === 0) return albumStatus()
-    const r = await run(folders)
+    const r = await run(folders, originals)
     albumState.lastRun = Date.now()
     albumState.copied += r.copied
     albumState.errors = r.errors
@@ -79,7 +80,7 @@ function albumSyncCurrent(): Promise<AlbumStatus> {
   const ev = store.getEvent(store.getSettings().currentEventId)
   if (!ev) return Promise.resolve(albumStatus())
   void linkEventAlbum(ev.id)
-  return albumJob((folders) => syncEvent(store.listSessions(ev.id), ev, folders))
+  return albumJob((folders, originals) => syncEvent(store.listSessions(ev.id), ev, folders, originals))
 }
 
 function createWindow(): void {
@@ -190,7 +191,7 @@ function registerIpc(): void {
     const rec = store.saveSession(input)
     const ev = store.getEvent(rec.eventId)
     // Chép vào album ở nền, không bắt khách chờ.
-    if (ev) void albumJob((folders) => syncSession(rec, ev, folders))
+    if (ev) void albumJob((folders, originals) => syncSession(rec, ev, folders, originals))
     return rec
   })
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))

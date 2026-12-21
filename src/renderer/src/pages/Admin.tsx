@@ -67,7 +67,7 @@ function AlbumTab(): React.JSX.Element {
   if (!s) return <div />
   const folders = s.album.folders
   const setFolders = async (f: string[]): Promise<void> => {
-    await save({ album: { folders: f } })
+    await save({ album: { ...s.album, folders: f } })
     setSt(await window.ronbooth.album.status())
   }
   return (
@@ -84,6 +84,10 @@ function AlbumTab(): React.JSX.Element {
         Chỉ cần làm một lần: trên drive.google.com, chia sẻ thư mục cha (vd. &quot;RonBooth&quot;) ở chế độ <b>Bất kỳ ai có đường liên kết đều xem được</b>,
         mọi thư mục sự kiện bên trong sẽ tự mở được cho khách.
       </p>
+      <label className="check">
+        <input type="checkbox" checked={s.album.originals} onChange={(e) => void save({ album: { ...s.album, originals: e.target.checked } })} />
+        Chép cả ảnh gốc từng tấm (tắt thì album chỉ có ảnh in đã ghép khung, nhẹ và lên mạng nhanh hơn)
+      </label>
       {folders.length === 0 && <p>Chưa chọn thư mục nào.</p>}
       {folders.map((f, i) => (
         <div key={f} className="row">
