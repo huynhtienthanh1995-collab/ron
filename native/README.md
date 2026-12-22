@@ -66,6 +66,8 @@ Khi chạy `npm run dev`, app cũng tìm helper ở các thư mục này.
 - Menu → Network/Setup → PC Remote Function: **PC Remote: On**, **PC Remote Cnct Method: USB**.
 - **Still Img. Save Dest.: PC Only** (ảnh chụp tự chuyển về máy tính).
 - Lấy nét AF-S hoặc MF, tắt tự tắt nguồn, dùng pin giả.
+- Khi chụp, helper nhấn nửa nút chờ máy lấy nét rồi mới nhấn hết. Máy không lấy nét được thì helper tạm chuyển sang MF để vẫn có ảnh, rồi trả lại như cũ.
+- Diễn biến lần chạy gần nhất nằm ở `%TEMP%\ronbooth-sony\nhat-ky.txt` (Mac: `$TMPDIR/ronbooth-sony/`).
 - Trên Windows cần driver USB của Sony: giải nén `Driver.zip` trong SDK và đặt `SONY_DRIVER_DIR` khi build,
   app sẽ có nút **Cài driver Sony** trong Quản trị → Máy ảnh. `VC_RUNTIME_DIR` là thư mục chứa ba DLL Visual C++ Runtime mà SDK cần.
 

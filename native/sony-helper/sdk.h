@@ -18,7 +18,24 @@ struct SonyEvents {
   void (*connected)();
   void (*disconnected)(uint32_t error);
   void (*downloaded)(const SonyChar* file);
+  /** Máy ảnh vừa chụp (ảnh chưa về máy tính). */
+  void (*captured)();
   void (*error)(uint32_t error);
+  void (*warning)(uint32_t code);
+};
+
+/** Các thiết lập helper tự đọc và đặt, không hiện trong app. */
+enum SonyItem { SonyHalfPress, SonyFocusMode, SonyFocusState, SonySaveTo, SonyControl, SonyFileType, SonyRawJpegTransfer };
+
+// Giá trị dùng với sonyGet/sonySet (sdk.cpp kiểm tra khớp với SDK).
+enum : uint32_t {
+  SonyReleased = 1,
+  SonyPressed = 2,
+  SonyManualFocus = 1,
+  SonySaveToPc = 1,
+  SonyControlPc = 2,
+  SonyRawAndJpeg = 3,  // SonyFileType
+  SonyJpegOnly = 1,    // SonyRawJpegTransfer
 };
 
 struct SonyProp {
@@ -40,8 +57,10 @@ const SonyChar* sonyModel();
 uint32_t sonyConnect();
 int sonyReady();
 void sonyDisconnect();
-/** Lưu ảnh về máy tính và cho app quyền đổi thông số. */
-void sonySetup(SonyChar* dir, SonyChar* prefix);
+/** Nơi lưu ảnh máy gửi về. */
+uint32_t sonySaveInfo(SonyChar* dir, SonyChar* prefix);
+uint32_t sonyGet(SonyItem item, uint64_t* value);
+uint32_t sonySet(SonyItem item, uint64_t value);
 uint32_t sonyLiveSize();
 /** Trả về số byte của ảnh JPEG, 0 nếu khung chưa sẵn sàng. */
 uint32_t sonyLive(uint8_t* buffer, uint32_t size, const uint8_t** image);

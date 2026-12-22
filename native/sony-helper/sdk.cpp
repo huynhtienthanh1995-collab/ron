@@ -16,6 +16,10 @@ class Callback : public SDK::IDeviceCallback {
   void OnConnected(SDK::DeviceConnectionVersioin) { events->connected(); }
   void OnDisconnected(CrInt32u error) { events->disconnected(error); }
   void OnCompleteDownload(CrChar* filename, CrInt32u = 0) { events->downloaded(filename); }
+  void OnWarning(CrInt32u code) {
+    if (code == SDK::CrNotify_Captured_Event) events->captured();
+    else events->warning(code);
+  }
   void OnError(CrInt32u error) { events->error(error); }
 };
 
@@ -38,6 +42,27 @@ const PropDef kProps[] = {
     {"kelvin", SDK::CrDevicePropertyCode::CrDeviceProperty_Colortemp},
 };
 constexpr CrInt32u kPropCount = sizeof(kProps) / sizeof(kProps[0]);
+
+// Theo đúng thứ tự của SonyItem.
+struct ItemDef {
+  CrInt32u code;
+  SDK::CrDataType type;
+};
+const ItemDef kItems[] = {
+    {SDK::CrDevicePropertyCode::CrDeviceProperty_S1, SDK::CrDataType_UInt16},
+    {SDK::CrDevicePropertyCode::CrDeviceProperty_FocusMode, SDK::CrDataType_UInt16},
+    {SDK::CrDevicePropertyCode::CrDeviceProperty_FocusIndication, SDK::CrDataType_UInt32},
+    {SDK::CrDevicePropertyCode::CrDeviceProperty_StillImageStoreDestination, SDK::CrDataType_UInt16Array},
+    {SDK::CrDevicePropertyCode::CrDeviceProperty_PriorityKeySettings, SDK::CrDataType_UInt32Array},
+    {SDK::CrDevicePropertyCode::CrDeviceProperty_FileType, SDK::CrDataType_UInt16Array},
+    {SDK::CrDevicePropertyCode::CrDeviceProperty_RAW_J_PC_Save_Image, SDK::CrDataType_UInt16Array},
+};
+static_assert(SonyReleased == SDK::CrLockIndicator_Unlocked && SonyPressed == SDK::CrLockIndicator_Locked, "S1");
+static_assert(SonyManualFocus == SDK::CrFocus_MF, "FocusMode");
+static_assert(SonySaveToPc == SDK::CrStillImageStoreDestination_HostPC, "StoreDestination");
+static_assert(SonyControlPc == SDK::CrPriorityKey_PCRemote, "PriorityKey");
+static_assert(SonyRawAndJpeg == SDK::CrFileType_RawJpeg, "FileType");
+static_assert(SonyJpegOnly == SDK::CrPropertyRAWJPCSaveImage_JPEGOnly, "RAWJPC");
 
 bool same(const char* a, const char* b) {
   while (*a && *a == *b) ++a, ++b;
@@ -88,15 +113,24 @@ void sonyDisconnect() {
   cameras = nullptr;
 }
 
-void sonySetup(SonyChar* dir, SonyChar* prefix) {
-  SDK::SetSaveInfo(handle, dir, prefix, -1);
-  // Lưu ảnh tĩnh vào máy tính, để mỗi lần chụp SDK tự tải ảnh về.
-  setProperty(SDK::CrDevicePropertyCode::CrDeviceProperty_StillImageStoreDestination,
-              SDK::CrStillImageStoreDestination::CrStillImageStoreDestination_HostPC, SDK::CrDataType::CrDataType_UInt16Array);
-  // Cho phép app đổi thông số chụp (thay vì nút xoay trên máy).
-  setProperty(SDK::CrDevicePropertyCode::CrDeviceProperty_PriorityKeySettings, SDK::CrPriorityKeySettings::CrPriorityKey_PCRemote,
-              SDK::CrDataType::CrDataType_UInt32Array);
+uint32_t sonySaveInfo(SonyChar* dir, SonyChar* prefix) { return SDK::SetSaveInfo(handle, dir, prefix, -1); }
+
+uint32_t sonyGet(SonyItem item, uint64_t* value) {
+  CrInt32u code = kItems[item].code;
+  SDK::CrDeviceProperty* props = nullptr;
+  CrInt32 n = 0;
+  auto err = static_cast<uint32_t>(SDK::GetSelectDeviceProperties(handle, 1, &code, &props, &n));
+  if (err) return err;
+  err = 0xFFFFFFFF;
+  if (props && n > 0 && props[0].IsGetEnableCurrentValue()) {
+    *value = props[0].GetCurrentValue();
+    err = 0;
+  }
+  if (props) SDK::ReleaseDeviceProperties(handle, props);
+  return err;
 }
+
+uint32_t sonySet(SonyItem item, uint64_t value) { return setProperty(kItems[item].code, value, kItems[item].type); }
 
 uint32_t sonyLiveSize() {
   SDK::CrImageInfo info;

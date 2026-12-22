@@ -20,6 +20,7 @@
 #include <thread>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -65,6 +66,17 @@ std::string hex(uint32_t v) {
   return buf;
 }
 
+fs::path saveDir;
+
+/** Ghi lại diễn biến (trong thư mục tạm ronbooth-sony) để tìm lỗi khi máy ảnh không chụp. */
+void note(const std::string& text) {
+  static std::mutex mu;
+  static const auto start = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> l(mu);
+  std::ofstream f(saveDir / "nhat-ky.txt", std::ios::app);
+  f << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() << " ms  " << text << "\n";
+}
+
 // Trạng thái do sự kiện của SDK cập nhật (chạy trên luồng của SDK).
 struct State {
   std::mutex mu;
@@ -72,8 +84,9 @@ struct State {
   bool connected = false;
   bool disconnected = false;
   uint32_t lastError = 0;
-  std::string lastFile;
-  int downloads = 0;
+  bool captured = false;
+  std::string lastFile;  // ảnh JPEG vừa nhận
+  int others = 0;        // số file không phải JPEG (RAW, HEIF) vừa nhận
 } cb;
 
 const SonyEvents kEvents = {
@@ -90,20 +103,35 @@ const SonyEvents kEvents = {
       cb.cv.notify_all();
     },
     [](const SonyChar* file) {
+      const std::string name = fromCr(file);
+      note("nhận " + name);
+      std::string ext = name.substr(name.find_last_of('.') + 1);
+      for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      const bool jpeg = ext == "jpg" || ext == "jpeg";
+      if (!jpeg) {
+        std::error_code ec;
+        fs::remove(fs::path(std::basic_string<SonyChar>(file)), ec);  // app không dùng, để lại sẽ đầy ổ
+      }
       std::lock_guard<std::mutex> l(cb.mu);
-      cb.lastFile = fromCr(file);
-      ++cb.downloads;
+      if (jpeg) cb.lastFile = name;
+      else ++cb.others;
+      cb.cv.notify_all();
+    },
+    [] {
+      std::lock_guard<std::mutex> l(cb.mu);
+      cb.captured = true;
       cb.cv.notify_all();
     },
     [](uint32_t error) {
+      note("lỗi " + hex(error));
       std::lock_guard<std::mutex> l(cb.mu);
       cb.lastError = error;
       cb.cv.notify_all();
     },
+    [](uint32_t code) { note("cảnh báo " + hex(code)); },
 };
 
 std::vector<uint8_t> lvBuffer;
-fs::path saveDir;
 
 void releaseCamera() {
   sonyDisconnect();
@@ -152,6 +180,22 @@ void setProp(const std::string& key, long long value) {
   std::this_thread::sleep_for(300ms);  // máy cần chút thời gian để áp giá trị mới
 }
 
+/** Chờ `ready` trong tối đa `limit`, hỏi lại đều đặn vì SDK không báo sự kiện cho mọi thay đổi. */
+template <class F>
+bool poll(std::chrono::milliseconds limit, F ready) {
+  const auto end = std::chrono::steady_clock::now() + limit;
+  while (!ready()) {
+    if (std::chrono::steady_clock::now() >= end) return false;
+    std::this_thread::sleep_for(30ms);
+  }
+  return true;
+}
+
+uint64_t readItem(SonyItem item) {
+  uint64_t v = 0;
+  return sonyGet(item, &v) ? 0 : v;
+}
+
 std::string connect() {
   releaseCamera();
   if (sonyFind() == 0) {
@@ -180,10 +224,23 @@ std::string connect() {
   }
   l.unlock();
 
-  fs::create_directories(saveDir);
   auto dir = toCr(saveDir);
   auto prefix = toCr("RB");
-  sonySetup(dir.data(), prefix.data());
+  note("nơi lưu ảnh " + hex(sonySaveInfo(dir.data(), prefix.data())));
+  // Ngay sau khi kết nối máy chưa nhận thiết lập, nên đặt lại tới khi máy báo đúng giá trị.
+  // Quyền điều khiển từ máy tính phải có trước thì các thiết lập sau mới được nhận.
+  const auto apply = [](SonyItem item, uint64_t value, const char* name) {
+    uint32_t err = 0;
+    const bool ok = readItem(item) == value || poll(2000ms, [&] {
+      err = sonySet(item, value);
+      std::this_thread::sleep_for(150ms);
+      return readItem(item) == value;
+    });
+    note(std::string(name) + (ok ? " được" : " không được " + hex(err)));
+  };
+  apply(SonyControl, SonyControlPc, "điều khiển từ máy tính");
+  apply(SonySaveTo, SonySaveToPc, "lưu ảnh về máy tính");
+  if (readItem(SonyFileType) == SonyRawAndJpeg) apply(SonyRawJpegTransfer, SonyJpegOnly, "chỉ gửi JPEG");
   return model.empty() ? "Sony" : model;
 }
 
@@ -197,22 +254,74 @@ std::vector<uint8_t> grabLiveView() {
   return std::vector<uint8_t>(img, img + len);
 }
 
+bool fired() {
+  std::lock_guard<std::mutex> l(cb.mu);
+  return cb.captured || cb.others || !cb.lastFile.empty();
+}
+
+/**
+ * Nhấn nút chụp như bấm tay: nhấn nửa nút cho máy lấy nét, nhấn hết, rồi nhả.
+ * Trả về true khi máy đã chụp.
+ */
+bool press(bool manual) {
+  if (!manual) {
+    note("nhấn nửa nút " + hex(sonySet(SonyHalfPress, SonyPressed)));
+    uint64_t state = 0;
+    // Hàng trăm của mã: 1 nét, 2 không nét, 3 đang bám nét. AF-C (hàng đơn vị 3) báo không nét khi còn đang dò.
+    poll(2000ms, [&] {
+      state = readItem(SonyFocusState);
+      const auto s = (state >> 8) & 0xF;
+      return s == 1 || s == 3 || (s == 2 && (state & 0xF) != 3);
+    });
+    note("lấy nét " + hex(static_cast<uint32_t>(state)));
+    if (((state >> 8) & 0xF) == 2) {
+      sonySet(SonyHalfPress, SonyReleased);
+      return false;
+    }
+  }
+  const auto err = sonyShutter(1);
+  note("nhấn chụp " + hex(err));
+  // Nhả sớm ngay khi máy đã chụp để không bị chụp liên tiếp.
+  poll(150ms, fired);
+  sonyShutter(0);
+  const bool ok = !err && poll(4000ms, fired);
+  if (!manual) sonySet(SonyHalfPress, SonyReleased);
+  note(ok ? "máy đã chụp" : "máy không chụp");
+  if (err) throw std::runtime_error("Lệnh chụp thất bại " + hex(err));
+  return ok;
+}
+
 std::string capture() {
-  int before;
   {
     std::lock_guard<std::mutex> l(cb.mu);
-    before = cb.downloads;
+    cb.captured = false;
+    cb.others = 0;
     cb.lastFile.clear();
+    cb.lastError = 0;
   }
-  // Nhấn và nhả nút chụp. Lấy nét: để máy ở AF-S hoặc MF tuỳ ánh sáng tại sự kiện.
-  auto err = sonyShutter(1);
-  if (err) throw std::runtime_error("Lệnh chụp thất bại " + hex(err));
-  std::this_thread::sleep_for(50ms);
-  sonyShutter(0);
+  const uint64_t focus = readItem(SonyFocusMode);
+  note("--- chụp, kiểu lấy nét " + std::to_string(focus) + ", loại file " + std::to_string(readItem(SonyFileType)) + ", lưu ở " + std::to_string(readItem(SonySaveTo)));
+  bool ok = press(focus == SonyManualFocus);
+  if (!ok && focus != SonyManualFocus) {
+    // Thiếu sáng hoặc chụp vào mảng trơn, máy không lấy nét được nên không chịu chụp: tạm khoá nét để vẫn có ảnh.
+    note("chuyển tạm sang lấy nét tay " + hex(sonySet(SonyFocusMode, SonyManualFocus)));
+    poll(1000ms, [] { return readItem(SonyFocusMode) == SonyManualFocus; });
+    try {
+      ok = press(true);
+    } catch (...) {
+      if (focus) sonySet(SonyFocusMode, focus);
+      throw;
+    }
+    if (focus) sonySet(SonyFocusMode, focus);
+  }
+  if (!ok) throw std::runtime_error("Máy Sony không chụp được. Gạt ống kính sang MF, tắt menu đang mở trên máy ảnh rồi thử lại");
 
   std::unique_lock<std::mutex> l(cb.mu);
-  if (!cb.cv.wait_for(l, 20s, [&] { return cb.downloads > before; })) {
-    throw std::runtime_error("Máy Sony không gửi ảnh về. Kiểm tra Still Img. Save Dest. = PC Only");
+  const auto done = [] { return !cb.lastFile.empty() || cb.disconnected; };
+  if (!cb.cv.wait_for(l, 15s, [&] { return done() || cb.others; }) || !cb.cv.wait_for(l, 5s, done) || cb.disconnected) {
+    const bool raw = cb.others > 0;
+    if (cb.disconnected) throw std::runtime_error("Máy Sony vừa ngắt kết nối");
+    throw std::runtime_error(raw ? "Máy Sony chỉ gửi ảnh RAW/HEIF. Đặt định dạng ảnh trên máy là JPEG" : "Máy Sony đã chụp nhưng không gửi ảnh về. Đặt nơi lưu ảnh trên máy là PC Only");
   }
   return cb.lastFile;
 }
@@ -224,6 +333,9 @@ int main() {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
   saveDir = fs::temp_directory_path() / "ronbooth-sony";
+  std::error_code ec;
+  fs::create_directories(saveDir, ec);
+  fs::remove(saveDir / "nhat-ky.txt", ec);
 
   if (!sonyInit(&kEvents)) {
     std::fprintf(stderr, "SCRSDK::Init failed\n");
