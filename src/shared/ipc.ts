@@ -50,6 +50,8 @@ export interface RonBoothApi {
     /** Thông số chụp của máy ảnh rời (ISO, khẩu độ, tốc độ, bù sáng, cân bằng trắng). */
     props(): Promise<CameraProp[]>
     setProp(key: CameraPropKey, value: string): Promise<CameraProp[]>
+    /** Windows: cài driver USB của Sony đi kèm app, trả về lời nhắn cho người dùng. */
+    installSonyDriver(): Promise<string>
     onLiveViewFrame(cb: (dataUrl: string) => void): () => void
     /** App vừa tự dò thấy / mất máy ảnh: trạng thái mới và câu báo cho người dùng. */
     onAutoDetect(cb: (info: { status: CameraStatus; message: string }) => void): () => void
@@ -157,6 +159,7 @@ export const IPC = {
   cameraCapture: 'camera:capture',
   cameraProps: 'camera:props',
   cameraSetProp: 'camera:set-prop',
+  cameraSonyDriver: 'camera:sony-driver',
   cameraFrame: 'camera:frame',
   cameraAuto: 'camera:auto',
   sessionSave: 'session:save',

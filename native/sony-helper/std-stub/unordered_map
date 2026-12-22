@@ -1,0 +1,6 @@
+// Header của SDK chỉ nhắc tới std::unordered_map trong lớp CrEframingInfo mà app không dùng.
+#pragma once
+namespace std {
+template <class K, class V>
+class unordered_map {};
+}  // namespace std

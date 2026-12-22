@@ -34,6 +34,7 @@ const api: RonBoothApi = {
     capture: () => inv(IPC.cameraCapture),
     props: () => inv(IPC.cameraProps),
     setProp: (k, v) => inv(IPC.cameraSetProp, k, v),
+    installSonyDriver: () => inv(IPC.cameraSonyDriver),
     onLiveViewFrame: (cb) => {
       const h = (_e: unknown, dataUrl: string): void => cb(dataUrl)
       ipcRenderer.on(IPC.cameraFrame, h)

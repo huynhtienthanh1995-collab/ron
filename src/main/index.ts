@@ -8,6 +8,7 @@ import { paperInches, validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
+import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
@@ -302,6 +303,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cameraStopLive, () => camera.stopLiveView())
   ipcMain.handle(IPC.cameraProps, () => camera.props())
   ipcMain.handle(IPC.cameraSetProp, (_e, key: CameraPropKey, value: string) => camera.setProp(key, String(value)))
+  ipcMain.handle(IPC.cameraSonyDriver, () => installSonyDriver(helperRoot))
   ipcMain.handle(IPC.cameraCapture, async () => {
     requireLicense()
     return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`

@@ -18,7 +18,7 @@ if(MSVC)
   add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 if(MINGW)
-  # Build chéo từ Linux/Mac (chỉ dùng được cho Canon, SDK Sony cần MSVC): gộp sẵn thư viện chạy của GCC.
+  # Build chéo từ Linux/Mac (phần Sony cần thêm clang, xem sony-helper/CMakeLists.txt): gộp sẵn thư viện chạy của GCC.
   add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
   add_link_options(-static)
 endif()

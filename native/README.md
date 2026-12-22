@@ -9,7 +9,7 @@ RonBooth điều khiển máy ảnh qua một chương trình phụ cho mỗi h�
 
 Chạy được trên **Windows** và **macOS**. Hai SDK này không được phép phân phối lại, nên **không nằm trong kho** (kể cả file đã build kèm thư viện của SDK). Bạn tự đăng ký tải bản cho hệ điều hành mình dùng rồi build trên chính máy đó.
 
-> **Trạng thái:** trên Mac đã chạy với Canon EOS M50. Bản Windows của Canon đã build được với EDSDK 13.21.10 nhưng **chưa thử với máy thật**; bản Windows của Sony chưa build.
+> **Trạng thái:** trên Mac đã chạy với Canon EOS M50. Bản Windows của Canon đã build được với EDSDK 13.21.10 nhưng **chưa thử với máy thật**; bản Windows của Sony đã build được với Camera Remote SDK 2.02.00 nhưng cũng **chưa thử với máy thật**.
 
 ## 1. Tải SDK
 
@@ -26,10 +26,11 @@ cmake --build native\build --config Release
 npm run dist:win
 ```
 
-**Canon cho Windows, build từ Linux/Mac** (cần `mingw-w64`, không cần Visual Studio; Sony thì bắt buộc Visual Studio):
+**Build cho Windows từ Linux/Mac** (cần `mingw-w64`, phần Sony cần thêm `clang`; không cần Visual Studio):
 
 ```bash
-cmake -S native -B native/build-win -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_BUILD_TYPE=Release -DCANON_EDSDK_DIR=$HOME/sdk/EDSDK-Windows
+cmake -S native -B native/build-win -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_BUILD_TYPE=Release -DCANON_EDSDK_DIR=$HOME/sdk/EDSDK-Windows \
+  -DSONY_CRSDK_DIR=$HOME/sdk/CrSDK-Windows -DSONY_DRIVER_DIR=$HOME/sdk/CrSDK-Windows/Driver -DVC_RUNTIME_DIR=$HOME/sdk/vcruntime
 cmake --build native/build-win
 ```
 
@@ -65,7 +66,8 @@ Khi chạy `npm run dev`, app cũng tìm helper ở các thư mục này.
 - Menu → Network/Setup → PC Remote Function: **PC Remote: On**, **PC Remote Cnct Method: USB**.
 - **Still Img. Save Dest.: PC Only** (ảnh chụp tự chuyển về máy tính).
 - Lấy nét AF-S hoặc MF, tắt tự tắt nguồn, dùng pin giả.
-- Có thể cần cài driver Sony (đi kèm SDK hoặc Imaging Edge Desktop).
+- Trên Windows cần driver USB của Sony: giải nén `Driver.zip` trong SDK và đặt `SONY_DRIVER_DIR` khi build,
+  app sẽ có nút **Cài driver Sony** trong Quản trị → Máy ảnh. `VC_RUNTIME_DIR` là thư mục chứa ba DLL Visual C++ Runtime mà SDK cần.
 
 ## 4. Chạy thử riêng helper (không cần mở app)
 

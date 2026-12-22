@@ -651,8 +651,30 @@ function CameraTab(): React.JSX.Element {
           không cần cài thêm gì. Tắt Photos, Image Capture, EOS Utility, Evoto, LUMIX Tether trước khi kết nối.
         </p>
       )}
+      {isWin && s.camera.driver === 'sony' && (
+        <p className="hint">
+          Lần đầu dùng máy Sony trên máy tính này: bấm <b>Cài driver Sony</b> và chọn Yes khi Windows hỏi. Trên máy ảnh bật PC Remote, cách
+          kết nối USB, nơi lưu ảnh là PC Only. Tắt Imaging Edge trước khi kết nối.
+        </p>
+      )}
       {s.camera.driver !== 'webcam' && (
         <div className="row">
+          {isWin && s.camera.driver === 'sony' && (
+            <button
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  window.alert(await window.ronbooth.camera.installSonyDriver())
+                } catch (e) {
+                  window.alert((e as Error).message)
+                }
+                setBusy(false)
+              }}
+            >
+              Cài driver Sony
+            </button>
+          )}
           <button
             disabled={busy}
             onClick={async () => {
