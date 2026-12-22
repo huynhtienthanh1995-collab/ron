@@ -747,6 +747,33 @@ function PrinterTab(): React.JSX.Element {
   )
 }
 
+/** Vẽ tờ in thử (khung viền + chữ), dải 2x6 thì vẽ 2 dải cạnh nhau để xem dao cắt. */
+function testPage([iw, ih]: [number, number], strip: boolean): string {
+  const c = document.createElement('canvas')
+  c.width = iw * 300
+  c.height = ih * 300
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fff'
+  g.fillRect(0, 0, c.width, c.height)
+  g.strokeStyle = '#000'
+  g.fillStyle = '#000'
+  g.lineWidth = 24
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  const cols = strip ? 2 : 1
+  const w = c.width / cols
+  for (let i = 0; i < cols; i++) {
+    g.strokeRect(i * w + 12, 12, w - 24, c.height - 24)
+    g.save()
+    g.translate(i * w + w / 2, c.height / 2)
+    if (strip) g.rotate(Math.PI / 2)
+    g.font = 'bold 90px sans-serif'
+    g.fillText(strip ? `Dải ${i + 1} - in thử cắt đôi` : `RonBooth - in thử ${iw}x${ih}`, 0, 0)
+    g.restore()
+  }
+  return c.toDataURL('image/jpeg', 0.92)
+}
+
 function PrinterBox({
   title,
   sub,
@@ -810,7 +837,7 @@ function PrinterBox({
         disabled={off}
         onClick={async () => {
           setMsg('Đang gửi lệnh in thử…')
-          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches)
+          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, testPage(inches ?? [4, 6], !!strip))
           setMsg(r.ok ? 'Đã gửi lệnh in thử' : `Lỗi: ${r.error}`)
         }}
       >

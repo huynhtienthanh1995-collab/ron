@@ -56,7 +56,7 @@ const api: RonBoothApi = {
   printer: {
     list: () => inv(IPC.printerList),
     print: (i) => inv(IPC.printerPrint, i),
-    test: (n, size, strip, inches) => inv(IPC.printerTest, n, size, strip, inches),
+    test: (n, size, strip, inches, image) => inv(IPC.printerTest, n, size, strip, inches, image),
     usbDevices: () => inv(IPC.printerUsb),
     openDriverPage: (id) => inv(IPC.printerDriverPage, id),
     openSystemSettings: () => inv(IPC.printerSystemSettings),
