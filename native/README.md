@@ -9,7 +9,7 @@ RonBooth điều khiển máy ảnh qua một chương trình phụ cho mỗi h�
 
 Chạy được trên **Windows** và **macOS**. Hai SDK này không được phép phân phối lại, nên **không nằm trong kho** (kể cả file đã build kèm thư viện của SDK). Bạn tự đăng ký tải bản cho hệ điều hành mình dùng rồi build trên chính máy đó.
 
-> **Trạng thái:** mã C++ được viết theo tài liệu SDK, đã kiểm tra cú pháp với bản khai báo rút gọn của SDK, nhưng **chưa build với SDK thật và chưa chạy thử với máy thật**. Lần build đầu có thể cần sửa vài chỗ cho khớp phiên bản SDK. Phần giao thức (`common/protocol.hpp`) và phía app đã được kiểm thử.
+> **Trạng thái:** trên Mac đã chạy với Canon EOS M50. Bản Windows của Canon đã build được với EDSDK 13.21.10 nhưng **chưa thử với máy thật**; bản Windows của Sony chưa build.
 
 ## 1. Tải SDK
 
@@ -24,6 +24,13 @@ Chạy được trên **Windows** và **macOS**. Hai SDK này không được ph
 cmake -S native -B native\build -A x64 -DCANON_EDSDK_DIR=C:/sdk/EDSDK -DSONY_CRSDK_DIR=C:/sdk/CrSDK
 cmake --build native\build --config Release
 npm run dist:win
+```
+
+**Canon cho Windows, build từ Linux/Mac** (cần `mingw-w64`, không cần Visual Studio; Sony thì bắt buộc Visual Studio):
+
+```bash
+cmake -S native -B native/build-win -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_BUILD_TYPE=Release -DCANON_EDSDK_DIR=$HOME/sdk/EDSDK-Windows
+cmake --build native/build-win
 ```
 
 **macOS** (cài Xcode Command Line Tools: `xcode-select --install`, và CMake: `brew install cmake`):
