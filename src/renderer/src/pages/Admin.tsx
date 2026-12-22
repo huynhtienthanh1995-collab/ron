@@ -9,7 +9,7 @@ import { LicenseTab } from '../components/License'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, CameraStatus, PrinterChoice, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 
@@ -710,8 +710,8 @@ function PrinterTab(): React.JSX.Element {
           title="Máy in chính"
           sub="Khung 4x6 (không cắt)"
           printers={printers}
-          value={{ name: s.printer.name, cupsPageSize: s.printer.cupsPageSize }}
-          onChange={(v) => void save({ printer: { ...s.printer, name: v.name, cupsPageSize: v.cupsPageSize } })}
+          value={{ name: s.printer.name, cupsPageSize: s.printer.cupsPageSize, devmode: s.printer.devmode }}
+          onChange={(v) => void save({ printer: { ...s.printer, name: v.name, cupsPageSize: v.cupsPageSize, devmode: v.devmode } })}
           emptyLabel="Máy in mặc định của máy"
         />
         <PrinterBox
@@ -741,7 +741,7 @@ function PrinterTab(): React.JSX.Element {
       <p className="hint">
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
         trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows app tự bật cắt đôi cho khung dải và tắt cho khung khác.
-        Nếu In thử ở máy in thứ 2 báo không tự bật được thì thêm một bản sao máy in DNP, bật &quot;2inch cut&quot; trong Printing Preferences rồi chọn bản sao đó. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
+        Nếu máy vẫn không cắt, bấm Cài đặt driver ở máy in thứ 2, bật &quot;2inch cut&quot;; ở máy in chính cũng bấm Cài đặt driver và để &quot;2inch cut&quot; tắt. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
         thì vẫn theo máy in riêng đó.
       </p>
       <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
@@ -789,8 +789,8 @@ function PrinterBox({
   title: string
   sub: string
   printers: { name: string; isDefault: boolean }[]
-  value: { name?: string; cupsPageSize?: string }
-  onChange: (v: { name?: string; cupsPageSize?: string }) => void
+  value: PrinterChoice
+  onChange: (v: PrinterChoice) => void
   emptyLabel: string
   strip?: boolean
   inches?: [number, number]
@@ -814,7 +814,7 @@ function PrinterBox({
       <p className="hint">{sub}</p>
       <label>
         Máy in
-        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined })}>
+        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined })}>
           <option value="">{emptyLabel}</option>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
@@ -844,11 +844,31 @@ function PrinterBox({
           </select>
         </label>
       )}
+      {platform === 'win32' && (
+        <div>
+          <button
+            onClick={async () => {
+              setMsg('Đang mở bảng cài đặt của driver…')
+              const r = await window.ronbooth.printer.driverSetup(value.name, value.devmode)
+              if (r.error) return setMsg(`Lỗi: ${r.error}`)
+              if (!r.devmode) return setMsg(null)
+              onChange({ ...value, name: r.printer || value.name, devmode: r.devmode })
+              setMsg('Đã lưu cài đặt driver cho loại khung này')
+            }}
+          >
+            Cài đặt driver…
+          </button>
+          {value.devmode && <button onClick={() => onChange({ ...value, devmode: undefined })}>Bỏ cài đặt đã lưu</button>}
+          <p className="hint">
+            {value.devmode ? 'Đang dùng cài đặt driver đã lưu riêng cho loại khung này.' : strip ? 'Máy không tự cắt? Bấm nút này, bật "2inch cut" rồi bấm OK.' : 'Cài đặt riêng cho loại khung này, không ảnh hưởng khung khác.'}
+          </p>
+        </div>
+      )}
       <button
         disabled={off}
         onClick={async () => {
           setMsg('Đang gửi lệnh in thử…')
-          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, testPage(inches ?? [4, 6], !!strip))
+          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, testPage(inches ?? [4, 6], !!strip), value.devmode)
           setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
         }}
       >

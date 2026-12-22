@@ -12,6 +12,7 @@ import type { CameraPropKey } from '@shared/camera-props'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
+import { winDriverSetup } from './print-win'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { Store } from './store'
@@ -354,6 +355,23 @@ function registerIpc(): void {
   })
 
   // Máy in
+  /** Ghi lại lần in khung dải gần nhất để tra khi máy không cắt. */
+  const logCut = (printer: string | undefined, r: { cut?: string; cutDetail?: string; paper?: string }): void => {
+    if (process.platform !== 'win32') return
+    const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, printer ?? '(mặc định)', r.paper ?? '', r.cut ?? '', r.cutDetail ?? ''].join('\n')
+    fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
+  }
+  ipcMain.handle(IPC.printerDriverSetup, async (_e, name?: string, devmode?: string) => {
+    if (process.platform !== 'win32') return {}
+    try {
+      // Gắn bảng cài đặt vào cửa sổ app để không bị che khi app toàn màn hình.
+      const h = mainWindow?.getNativeWindowHandle()
+      const owner = h ? (h.length >= 8 ? h.readBigInt64LE() : BigInt(h.readInt32LE())).toString() : undefined
+      return await winDriverSetup({ printer: name || store.getSettings().printer.name, devmode, owner })
+    } catch (e) {
+      return { error: (e as Error).message }
+    }
+  })
   ipcMain.handle(IPC.printerList, () => listPrinters(mainWindow!))
   ipcMain.handle(IPC.printerPrint, async (_e, input: { sessionId: string; eventId: string; copies: number; printerName?: string }) => {
     if (!license.usable()) return { ok: false, error: NOT_LICENSED }
@@ -371,17 +389,24 @@ function registerIpc(): void {
     // Khung dải 2x6 ra máy in thứ 2 (cắt đôi) nếu đã cài; khung riêng của từng khung vẫn được ưu tiên.
     const paper = tpl?.paper ?? '4x6'
     const alt = paper === '2x6' ? s.printer.strip : paper === '5x7' || paper === '6x8' ? s.printer.sizes?.[paper] : undefined
-    const dest = alt?.name || alt?.cupsPageSize ? { name: alt.name || s.printer.name, size: alt.cupsPageSize } : { name: s.printer.name, size: s.printer.cupsPageSize }
+    const dest =
+      alt?.name || alt?.cupsPageSize
+        ? { name: alt.name || s.printer.name, size: alt.cupsPageSize, devmode: alt.devmode }
+        : { name: s.printer.name, size: s.printer.cupsPageSize, devmode: paper === '2x6' ? undefined : s.printer.devmode }
+    const ownPrinter = input.printerName || tpl?.printerName
     try {
-      await printImage({
+      const r = await printImage({
         imageFile: rec.compositeFile,
         orientation: tpl?.orientation ?? 'portrait',
         copies,
-        printerName: input.printerName || tpl?.printerName || dest.name,
+        printerName: ownPrinter || dest.name,
         cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size),
         inches: paperInches(paper),
-        strip: paper === '2x6'
+        strip: paper === '2x6',
+        // Cài đặt driver chỉ đúng cho máy in đã lưu.
+        devmode: ownPrinter && ownPrinter !== dest.name ? undefined : dest.devmode
       })
+      if (paper === '2x6') logCut(ownPrinter || dest.name, r)
       const updated = store.addPrints(ev.id, copies)
       store.updateSession({ ...rec, printed: rec.printed + copies })
       return { ok: true, printCount: updated?.printCount }
@@ -409,21 +434,20 @@ function registerIpc(): void {
   )
   ipcMain.handle(
     IPC.printerTest,
-    async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string) => {
+    async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string) => {
       const s = store.getSettings()
       const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
       try {
         // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
         if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
         fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
-        const r = await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: inches ?? [4, 6], strip: !!strip })
-        // Lưu chi tiết để tra khi app không tự bật được cắt đôi.
-        if (strip && r.cutDetail) fs.writeFileSync(path.join(store.dataDir, 'cat-doi.txt'), `${r.cut}\n${r.cutDetail}\n`)
+        const r = await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: inches ?? [4, 6], strip: !!strip, devmode })
+        if (strip) logCut(printerName || s.printer.name, r)
         const note =
           strip && r.cut === 'on'
-            ? 'đã tự bật cắt đôi'
+            ? 'đã yêu cầu driver cắt đôi. Nếu tờ in vẫn chưa cắt, bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
             : strip && (r.cut === 'none' || r.cut === 'error')
-              ? 'app không tự bật được cắt đôi với driver này, hãy bật "2inch cut" trong Printing Preferences của máy in'
+              ? 'app không tự bật được cắt đôi với driver này. Bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
               : undefined
         return { ok: true, note }
       } catch (e) {

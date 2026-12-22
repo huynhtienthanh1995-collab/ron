@@ -103,6 +103,15 @@ export interface BoothEvent {
 
 export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
 
+/** Máy in cho một loại khung. */
+export interface PrinterChoice {
+  name?: string
+  /** Khổ giấy của driver. */
+  cupsPageSize?: string
+  /** Windows: cài đặt driver đã lưu (DEVMODE, base64), vd. bật "2inch cut" chỉ cho khung dải. */
+  devmode?: string
+}
+
 export interface Settings {
   adminPin: string
   currentEventId: string | null
@@ -121,14 +130,16 @@ export interface Settings {
     name?: string
     /** Khổ giấy của driver cho máy in chính. */
     cupsPageSize?: string
+    /** Windows: cài đặt driver đã lưu cho máy in chính. */
+    devmode?: string
     enabled: boolean
     /**
      * Máy in thứ 2 cho khung dải 2x6 (cắt đôi): bản sao máy DNP đã bật cắt, hoặc cùng máy nhưng khổ "div2" trên Mac.
      * Trống = khung dải in ra máy in chính.
      */
-    strip?: { name?: string; cupsPageSize?: string }
+    strip?: PrinterChoice
     /** Máy in cho khổ 5x7 và 6x8 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
-    sizes?: { '5x7'?: { name?: string; cupsPageSize?: string }; '6x8'?: { name?: string; cupsPageSize?: string } }
+    sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice }
   }
   share: {
     enabled: boolean

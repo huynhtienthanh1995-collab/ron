@@ -14,6 +14,8 @@ export interface PrintJob {
   inches?: [number, number]
   /** Khung dải 2x6 cần cắt đôi (Windows: tự bật/tắt tuỳ chọn cắt của driver). */
   strip?: boolean
+  /** Windows: cài đặt driver đã lưu cho loại khung này. */
+  devmode?: string
 }
 
 /**
@@ -21,7 +23,7 @@ export interface PrintJob {
  * Với dải 2x6, ảnh đã được ghép 2 dải cạnh nhau trên khổ 4x6; việc cắt đôi do driver DNP đảm nhận
  * (xem docs/may-in.md: tạo bản sao máy in có bật "2 inch cut" rồi gán cho khung dải).
  */
-export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDetail?: string }> {
+export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDetail?: string; paper?: string }> {
   if (process.platform === 'win32') {
     return printWindows({
       file: job.imageFile,
@@ -29,7 +31,8 @@ export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDe
       paper: job.cupsPageSize,
       inches: job.inches ?? [4, 6],
       copies: job.copies,
-      strip: job.strip
+      strip: job.strip,
+      devmode: job.devmode
     })
   }
   await printWithLp(job)

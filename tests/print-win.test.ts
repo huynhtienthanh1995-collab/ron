@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { describeWinPaper, findCutOption, listWinPapers, parseReply, printWindows } from '../src/main/print-win'
+import { describeWinPaper, findCutOption, listWinPapers, parseReply, printWindows, winDriverSetup } from '../src/main/print-win'
 
 describe('in trên Windows', () => {
   it('đọc phản hồi của PowerShell, bỏ dòng lạ', () => {
@@ -63,13 +63,49 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
     const job = { file: jpg, printer, paper: 'A4', inches: [4, 6] as [number, number], copies: 1, strip: true }
     const opt = { cutFeature: 'PageOrientation', cutOn: '^Landscape$', cutOff: '^Portrait$' }
     const on = await printWindows({ ...job, ...opt, printToFile: path.join(dir, '1.pdf') })
-    expect(on).toEqual({ paper: 'A4', landscape: true, cut: 'on' })
+    expect(on).toMatchObject({ paper: 'A4', landscape: true, cut: 'on' })
     const off = await printWindows({ ...job, ...opt, strip: false, printToFile: path.join(dir, '2.pdf') })
-    expect(off).toEqual({ paper: 'A4', landscape: false, cut: 'off' })
+    expect(off).toMatchObject({ paper: 'A4', landscape: false, cut: 'off' })
     const none = await printWindows({ ...job, printToFile: path.join(dir, '3.pdf') })
     expect(none.cut).toBe('none')
     expect(none.cutDetail).toContain('PageOrientation')
   }, 90000)
+
+  it('in theo cài đặt driver đã lưu', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-dev-'))
+    const jpg = path.join(dir, 'a.jpg')
+    execFileSync('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      "Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap 1200,1800; $b.Save($env:RB_JPG, [Drawing.Imaging.ImageFormat]::Jpeg)"
+    ], { env: { ...process.env, RB_JPG: jpg } })
+    // Đổi khổ giấy trong cài đặt thành A5 (dmPaperSize ở byte 78). Không có cài đặt này app sẽ chọn Statement vì gần cỡ hơn.
+    const got = await winDriverSetup({ printer, quiet: true })
+    const raw = Buffer.from(got.devmode!, 'base64')
+    raw.writeInt16LE(11, 78)
+    raw.writeUInt32LE(raw.readUInt32LE(72) | 2, 72)
+    const saved = await winDriverSetup({ printer, quiet: true, devmode: raw.toString('base64') })
+    const job = { file: jpg, printer, inches: [5.65, 8.4] as [number, number], copies: 1, strip: true }
+    expect((await printWindows({ ...job, printToFile: path.join(dir, '1.pdf') })).paper).toBe('Statement')
+    expect(await printWindows({ ...job, devmode: saved.devmode, printToFile: path.join(dir, '2.pdf') })).toEqual({ paper: 'A5', landscape: false, cut: 'driver' })
+  }, 90000)
+
+  it('bảng cài đặt của driver hiện ra, bấm Cancel thì không lưu gì', async () => {
+    const wait = winDriverSetup({ printer })
+    const seen = execFileSync('powershell.exe', ['-NoProfile', '-Command', `
+      $u = Add-Type -PassThru -Namespace T -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
+      foreach ($i in 1..80) {
+        $h = [IntPtr]::Zero
+        while (($h = $u::FindWindowEx([IntPtr]::Zero, $h, '#32770', $null)) -ne [IntPtr]::Zero) {
+          $s = New-Object Text.StringBuilder 300; [void]$u::GetWindowText($h, $s, 300)
+          if ($s.ToString() -match 'Print to PDF') { Start-Sleep 1; $v = $u::IsWindowVisible($h); [void]$u::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); "visible=$v"; exit }
+        }
+        Start-Sleep -Milliseconds 500
+      }
+      'khong thay'`]).toString().trim()
+    expect(seen).toBe('visible=True')
+    expect(await wait).toEqual({ printer })
+  }, 60000)
 
   it('báo lỗi rõ khi không có máy in', async () => {
     await expect(printWindows({ file: 'x', printer: 'Không có', inches: [4, 6], copies: 1 })).rejects.toThrow('Không thấy máy in')

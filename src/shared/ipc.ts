@@ -68,7 +68,9 @@ export interface RonBoothApi {
   printer: {
     list(): Promise<{ name: string; isDefault: boolean }[]>
     print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
-    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string): Promise<PrintResult>
+    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string): Promise<PrintResult>
+    /** Windows: mở bảng cài đặt của driver; trả về cài đặt đã chọn (không có devmode nếu bấm Cancel). */
+    driverSetup(printerName?: string, devmode?: string): Promise<{ printer?: string; devmode?: string; error?: string }>
     /** Máy in đang cắm USB (Mac), kèm đã có driver chưa. */
     usbDevices(): Promise<UsbPrinter[]>
     /** Mở trang tải driver chính hãng theo mã hãng trong PRINTER_DRIVERS. */
@@ -168,6 +170,7 @@ export const IPC = {
   printerList: 'printer:list',
   printerPrint: 'printer:print',
   printerTest: 'printer:test',
+  printerDriverSetup: 'printer:driver-setup',
   printerUsb: 'printer:usb',
   printerDriverPage: 'printer:driver-page',
   printerSystemSettings: 'printer:system-settings',
