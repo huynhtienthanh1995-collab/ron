@@ -77,6 +77,8 @@ export interface RonBoothApi {
     openSystemSettings(): Promise<void>
     /** Danh sách khổ giấy CUPS của máy in (chỉ macOS, nơi khác trả mảng rỗng). */
     pageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]>
+    /** Mac: tên driver của hàng in (vd. "Generic PostScript Printer" là chưa cài driver đúng). */
+    model(printerName?: string): Promise<string | null>
   }
   share: {
     info(): Promise<ShareInfo>
@@ -170,6 +172,7 @@ export const IPC = {
   printerDriverPage: 'printer:driver-page',
   printerSystemSettings: 'printer:system-settings',
   printerPageSizes: 'printer:page-sizes',
+  printerModel: 'printer:model',
   shareInfo: 'share:info',
   shareRestart: 'share:restart',
   shareUrlFor: 'share:url-for',
