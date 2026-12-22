@@ -68,6 +68,7 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
     expect(off).toEqual({ paper: 'A4', landscape: false, cut: 'off' })
     const none = await printWindows({ ...job, printToFile: path.join(dir, '3.pdf') })
     expect(none.cut).toBe('none')
+    expect(none.cutDetail).toContain('PageOrientation')
   }, 90000)
 
   it('báo lỗi rõ khi không có máy in', async () => {

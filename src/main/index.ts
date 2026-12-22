@@ -417,6 +417,8 @@ function registerIpc(): void {
         if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
         fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
         const r = await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: inches ?? [4, 6], strip: !!strip })
+        // Lưu chi tiết để tra khi app không tự bật được cắt đôi.
+        if (strip && r.cutDetail) fs.writeFileSync(path.join(store.dataDir, 'cat-doi.txt'), `${r.cut}\n${r.cutDetail}\n`)
         const note =
           strip && r.cut === 'on'
             ? 'đã tự bật cắt đôi'

@@ -104,8 +104,15 @@ function SetCut($ps, $page, $strip, $a) {
     $ticket = $conv.ConvertDevModeToPrintTicket($dev)
     $server = New-Object System.Printing.LocalPrintServer
     $queue = $server.GetPrintQueue($ps.PrinterName)
-    $cut = FindCut (ReadXml $queue.GetPrintCapabilitiesAsXml($ticket)) $feature $on $off
-    if (-not $cut) { return 'none' }
+    $caps = ReadXml $queue.GetPrintCapabilitiesAsXml($ticket)
+    $cut = FindCut $caps $feature $on $off
+    if (-not $cut) {
+      # Ghi lại các tuỳ chọn driver có, để biết driver gọi việc cắt đôi là gì.
+      $script:cutInfo = (@($caps.DocumentElement.ChildNodes | Where-Object { $_.LocalName -eq 'Feature' } | ForEach-Object {
+        $_.GetAttribute('name') + ' "' + (Label $_) + '": ' + (@($_.ChildNodes | Where-Object { $_.LocalName -eq 'Option' } | ForEach-Object { $_.GetAttribute('name') + ' "' + (Label $_) + '"' }) -join ', ')
+      }) -join [Environment]::NewLine)
+      return 'none'
+    }
     $want = if ($strip) { $cut.on } else { $cut.off }
 
     $x = ReadXml $ticket.GetXmlStream()
@@ -223,7 +230,7 @@ try {
   for ($i = 0; $i -lt $times; $i++) { $doc.Print() }
   $img.Dispose()
   if ($script:pageError) { throw $script:pageError }
-  Reply @{ ok = $true; paper = $page.PaperSize.PaperName; landscape = $page.Landscape; cut = $cut; cutError = $cutError }
+  Reply @{ ok = $true; paper = $page.PaperSize.PaperName; landscape = $page.Landscape; cut = $cut; cutError = $(if ($cutError) { $cutError } else { $script:cutInfo }) }
 } catch {
   $m = $_.Exception.Message
   if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
@@ -288,10 +295,9 @@ function runScript(args: Record<string, unknown>, timeoutMs: number): Promise<Re
 }
 
 /** In một ảnh, không hiện hộp thoại. Trả về khổ giấy đã dùng. */
-export async function printWindows(job: WinPrintJob & { printToFile?: string; cutFeature?: string; cutOn?: string; cutOff?: string }): Promise<{ paper?: string; landscape?: boolean; cut?: CutState }> {
+export async function printWindows(job: WinPrintJob & { printToFile?: string; cutFeature?: string; cutOn?: string; cutOff?: string }): Promise<{ paper?: string; landscape?: boolean; cut?: CutState; cutDetail?: string }> {
   const r = await runScript({ mode: 'print', ...job }, 60000)
-  if (r.cutError) console.warn('[print] không chỉnh được cắt đôi:', r.cutError)
-  return { paper: r.paper, landscape: r.landscape, ...(r.cut ? { cut: r.cut } : {}) }
+  return { paper: r.paper, landscape: r.landscape, ...(r.cut ? { cut: r.cut } : {}), ...(r.cutError ? { cutDetail: r.cutError } : {}) }
 }
 
 /** Tìm tuỳ chọn cắt đôi trong PrintCapabilities (dùng khi kiểm thử): [tính năng, bật, tắt]. */
