@@ -1,30 +1,17 @@
 import { execFile } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { BrowserWindow } from 'electron'
+import type { BrowserWindow } from 'electron'
 import type { Orientation } from '@shared/types'
+import { listWinPapers, printWindows } from './print-win'
 
 export interface PrintJob {
   imageFile: string
   orientation: Orientation
   copies: number
   printerName?: string
-  /** Khổ giấy CUPS (chỉ macOS). */
+  /** Khổ giấy của driver: tên CUPS trên macOS, tên khổ giấy trong driver trên Windows. */
   cupsPageSize?: string
   /** Cạnh ngắn x cạnh dài của giấy (inch), mặc định 4x6. */
   inches?: [number, number]
-}
-
-/** HTML in một ảnh tràn hết khổ giấy, không lề. */
-export function printHtml(imageFileName: string, orientation: Orientation, inches: [number, number] = [4, 6]): string {
-  const [a, b] = inches
-  const size = orientation === 'landscape' ? `${b}in ${a}in` : `${a}in ${b}in`
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-@page { size: ${size}; margin: 0 }
-html,body { margin:0; padding:0; width:100%; height:100%; background:#fff }
-img { display:block; width:100vw; height:100vh; object-fit:cover }
-</style></head><body><img src="${encodeURI(imageFileName)}"></body></html>`
 }
 
 /**
@@ -33,35 +20,17 @@ img { display:block; width:100vw; height:100vh; object-fit:cover }
  * (xem docs/may-in.md: tạo bản sao máy in có bật "2 inch cut" rồi gán cho khung dải).
  */
 export async function printImage(job: PrintJob): Promise<void> {
-  if (process.platform === 'darwin') return printWithLp(job)
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ronbooth-print-'))
-  const img = path.join(dir, 'in.jpg')
-  fs.copyFileSync(job.imageFile, img)
-  const html = path.join(dir, 'in.html')
-  fs.writeFileSync(html, printHtml('in.jpg', job.orientation, job.inches))
-
-  const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true } })
-  try {
-    await win.loadFile(html)
-    await new Promise<void>((resolve, reject) => {
-      win.webContents.print(
-        {
-          silent: true,
-          printBackground: true,
-          deviceName: job.printerName || undefined,
-          copies: Math.max(1, job.copies),
-          landscape: job.orientation === 'landscape',
-          margins: { marginType: 'none' },
-          // Micromet, đơn vị Electron dùng cho pageSize.
-          pageSize: { width: Math.round((job.inches?.[0] ?? 4) * 25400), height: Math.round((job.inches?.[1] ?? 6) * 25400) }
-        },
-        (success, reason) => (success ? resolve() : reject(new Error(reason || 'In thất bại')))
-      )
+  if (process.platform === 'win32') {
+    await printWindows({
+      file: job.imageFile,
+      printer: job.printerName || undefined,
+      paper: job.cupsPageSize,
+      inches: job.inches ?? [4, 6],
+      copies: job.copies
     })
-  } finally {
-    win.destroy()
-    fs.rm(dir, { recursive: true, force: true }, () => undefined)
+    return
   }
+  return printWithLp(job)
 }
 
 export async function listPrinters(win: BrowserWindow): Promise<{ name: string; isDefault: boolean }[]> {
@@ -120,9 +89,10 @@ export function describePageSize(value: string): string {
   return `${inch(m[1])}x${inch(m[2])} inch${rest} – ${value}`
 }
 
-export async function listCupsPageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]> {
-  if (process.platform !== 'darwin') return []
+/** Danh sách khổ giấy của driver máy in (macOS qua CUPS, Windows qua System.Drawing). */
+export async function listPageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]> {
   try {
+    if (process.platform === 'win32') return await listWinPapers(printerName)
     const args = printerName ? ['-p', printerName, '-l'] : ['-l']
     return parseCupsPageSizes(await run('lpoptions', args))
   } catch {

@@ -31,7 +31,7 @@ export interface Template {
   /** Tên máy in riêng cho khung này (vd. bản sao máy DNP đã bật cắt 2 inch). Trống = máy in mặc định. */
   printerName?: string
   /**
-   * Chỉ dùng trên macOS: khổ giấy CUPS của driver máy in cho khung này,
+   * Khổ giấy của driver máy in cho khung này (tên CUPS trên macOS, tên khổ giấy trên Windows),
    * vd. khổ 4x6 cắt đôi của DNP. Trống = khổ mặc định của driver.
    */
   cupsPageSize?: string
@@ -113,13 +113,13 @@ export interface Settings {
     mirrorLiveView: boolean
     /** Xoay hình máy ảnh (máy gắn dọc): áp cho cả hình xem trước và ảnh chụp. */
     rotate?: 0 | 90 | 180 | 270
-    /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật, chỉ trên Mac). */
+    /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật). */
     autoDetect?: boolean
   }
   printer: {
     /** Máy in chính: khung 4x6 (không cắt). */
     name?: string
-    /** Khổ giấy CUPS của máy in chính (chỉ Mac). */
+    /** Khổ giấy của driver cho máy in chính. */
     cupsPageSize?: string
     enabled: boolean
     /**

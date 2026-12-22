@@ -79,7 +79,7 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
     void window.ronbooth.app.platform().then(setPlatform)
   }, [])
   useEffect(() => {
-    if (platform === 'darwin') void window.ronbooth.printer.pageSizes(t.printerName).then(setPageSizes)
+    if (platform === 'darwin' || platform === 'win32') void window.ronbooth.printer.pageSizes(t.printerName).then(setPageSizes)
   }, [platform, t.printerName])
 
   const set = <K extends keyof Template>(k: K, v: Template[K]): void => setT({ ...t, [k]: v })
@@ -155,9 +155,11 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
             ))}
           </select>
         </label>
-        {platform === 'darwin' && (
+        {(platform === 'darwin' || platform === 'win32') && (
           <label>
-            Khổ giấy của driver (Mac). Với DNP, chọn khổ 4x6 có "div2" để máy cắt đôi dải 2x6
+            {platform === 'darwin'
+              ? 'Khổ giấy của driver (Mac). Với DNP, chọn khổ 4x6 có "div2" để máy cắt đôi dải 2x6'
+              : 'Khổ giấy của driver. Để mặc định thì app tự chọn khổ đúng cỡ khung'}
             <select value={t.cupsPageSize ?? ''} onChange={(e) => set('cupsPageSize', e.target.value || undefined)}>
               <option value="">Mặc định của driver</option>
               {pageSizes.map((p) => (

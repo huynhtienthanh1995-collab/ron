@@ -1,0 +1,54 @@
+# Kiểm thử trên Windows, đóng gói bộ cài và cài thử. Bộ cài ở đây KHÔNG kèm chương trình điều khiển
+# Canon/Sony (SDK của hãng không được đưa lên kho), nên chỉ dùng để kiểm tra.
+name: Windows
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run dist:win
+      - name: Cài im lặng, mở app, kiểm tra trang tải ảnh
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/RonBooth-Setup-*.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter RonBooth.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Không thấy RonBooth.exe sau khi cài' }
+          $exe.FullName
+          Start-Process $exe.FullName
+          $ok = $false
+          foreach ($i in 1..30) {
+            Start-Sleep 1
+            try { Invoke-WebRequest http://127.0.0.1:8686/ -UseBasicParsing -SkipHttpErrorCheck | Out-Null; $ok = $true; break } catch {}
+          }
+          Get-Process RonBooth | Format-Table Id, MainWindowTitle
+          if (-not $ok) { throw 'App mở nhưng trang tải ảnh không chạy' }
+          # Cập nhật im lặng khi app đang mở: bộ cài phải tự tắt app cũ và mở lại app.
+          $old = (Get-Process RonBooth).Id
+          Start-Process $setup.FullName -ArgumentList '--updated', '/S', '--force-run' -Wait
+          Start-Sleep 8
+          $new = (Get-Process RonBooth -ErrorAction Stop).Id
+          if ($new | Where-Object { $old -contains $_ }) { throw 'App cũ chưa được thay' }
+      - uses: actions/upload-artifact@v4
+        with: { name: RonBooth-Setup, path: dist/RonBooth-Setup-*.exe, retention-days: 7 }

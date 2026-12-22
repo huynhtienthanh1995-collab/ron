@@ -41,5 +41,6 @@ docs           hướng dẫn máy ảnh, máy in
 
 ## Tài liệu
 
+- [Cài trên Windows](docs/cai-windows.md)
 - [Máy ảnh](docs/may-anh.md)
 - [Máy in](docs/may-in.md)

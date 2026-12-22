@@ -10,7 +10,7 @@ import { listUsbCameras, pickDriver } from './camera/detect'
 import type { CameraPropKey } from '@shared/camera-props'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
-import { listCupsPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
+import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { Store } from './store'
@@ -25,7 +25,7 @@ function requireLicense(): void {
 }
 const helperRoot = app.isPackaged
   ? path.join(process.resourcesPath, 'camera-helper')
-  : path.join(app.getAppPath(), 'resources', 'camera-helper')
+  : path.join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'camera-helper-win' : 'camera-helper')
 const camera = new CameraManager(helperRoot)
 const share = new ShareServer(
   (id) => store.findSession(id),
@@ -104,6 +104,11 @@ async function autoDetectCamera(): Promise<void> {
       canon: fs.existsSync(helperPath(helperRoot, 'canon')),
       sony: fs.existsSync(helperPath(helperRoot, 'sony'))
     })
+    if (!driver) {
+      // Windows không có gphoto2: giữ nguồn ảnh đang chọn, chỉ báo cho biết.
+      notify(`Thấy ${cam.name}, nhưng bản cài này chưa kèm chương trình điều khiển ${cam.brand === 'canon' ? 'Canon' : cam.brand === 'sony' ? 'Sony' : 'hãng này'} qua USB.`)
+      return
+    }
     if (s.camera.driver !== driver) {
       store.setSettings({ camera: { ...s.camera, driver } })
       camera.setKind(driver)
@@ -435,7 +440,7 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle(IPC.printerPageSizes, (_e, name?: string) => listCupsPageSizes(name || store.getSettings().printer.name))
+  ipcMain.handle(IPC.printerPageSizes, (_e, name?: string) => listPageSizes(name || store.getSettings().printer.name))
 
   // Chia sẻ
   ipcMain.handle(IPC.shareInfo, () => {
@@ -509,6 +514,7 @@ function registerIpc(): void {
 
 app.whenReady().then(async () => {
   updater = new Updater()
+  updater.cleanOldDownloads()
   // Cho phép giao diện dùng camera (webcam / HDMI capture).
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
   camera.setKind(store.getSettings().camera.driver)

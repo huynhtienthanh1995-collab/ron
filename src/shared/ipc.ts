@@ -75,7 +75,7 @@ export interface RonBoothApi {
     openDriverPage(id: string): Promise<void>
     /** Mở phần cài đặt máy in của hệ điều hành. */
     openSystemSettings(): Promise<void>
-    /** Danh sách khổ giấy CUPS của máy in (chỉ macOS, nơi khác trả mảng rỗng). */
+    /** Danh sách khổ giấy của driver máy in (CUPS trên macOS, tên khổ giấy trên Windows). */
     pageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]>
   }
   share: {

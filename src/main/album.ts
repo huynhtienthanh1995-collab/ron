@@ -103,8 +103,12 @@ export async function ensureEventFolders(ev: Pick<BoothEvent, 'name' | 'date'>, 
   return made
 }
 
-/** Thư mục nằm trong Google Drive cho máy tính (macOS: ~/Library/CloudStorage/GoogleDrive-...). */
+/**
+ * Thư mục nằm trong Google Drive cho máy tính.
+ * macOS: ~/Library/CloudStorage/GoogleDrive-...; Windows: ổ ảo (vd. G:\\My Drive) hoặc thư mục đồng bộ cùng tên.
+ */
 export function isGoogleDrivePath(p: string): boolean {
+  if (/^[A-Z]:\\(?:.*\\)?(?:My Drive|Drive của tôi|Shared drives|Bộ nhớ dùng chung)(?:\\|$)/i.test(p.normalize('NFC'))) return true
   return /[\\/]CloudStorage[\\/]GoogleDrive-[^\\/]+[\\/]/.test(p)
 }
 
@@ -120,7 +124,7 @@ export function driveFolderUrl(id: string): string {
 
 /**
  * Đọc mã thư mục Google Drive mà app Google Drive gắn vào thư mục (thuộc tính mở rộng
- * com.google.drivefs.item-id#S). Thư mục mới tạo cần vài giây để Drive cấp mã, nên chờ tối đa `waitMs`.
+ * com.google.drivefs.item-id#S; trên Windows là luồng dữ liệu phụ user.drive.id). Thư mục mới tạo cần vài giây để Drive cấp mã, nên chờ tối đa `waitMs`.
  */
 export async function readDriveId(dir: string, waitMs = 30000, read = readXattr): Promise<string | null> {
   const until = Date.now() + waitMs
@@ -134,6 +138,7 @@ export async function readDriveId(dir: string, waitMs = 30000, read = readXattr)
 }
 
 function readXattr(dir: string): Promise<string> {
+  if (process.platform === 'win32') return fs.promises.readFile(`${dir}:user.drive.id`, 'utf8')
   return new Promise((resolve, reject) =>
     execFile('xattr', ['-p', 'com.google.drivefs.item-id#S', dir], { timeout: 5000 }, (err, out) => (err ? reject(err) : resolve(String(out))))
   )

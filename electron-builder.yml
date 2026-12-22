@@ -6,16 +6,25 @@ directories:
 files:
   - out/**/*
   - package.json
-extraResources:
-  - from: resources/camera-helper
-    to: camera-helper
-    filter: ["**/*"]
 win:
   target: nsis
+  icon: resources/icon.png
+  extraResources:
+    - from: resources/camera-helper-win
+      to: camera-helper
+      filter: ["**/*"]
+# Cài một lần bấm, cho riêng người dùng đang đăng nhập: không cần quyền quản trị,
+# và bản cập nhật tự cài im lặng được.
 nsis:
-  oneClick: false
-  allowToChangeInstallationDirectory: true
+  oneClick: true
+  perMachine: false
+  artifactName: RonBooth-Setup-${version}.${ext}
+  shortcutName: RonBooth
 mac:
+  extraResources:
+    - from: resources/camera-helper
+      to: camera-helper
+      filter: ["**/*"]
   # Đóng gói theo kiến trúc của máy Mac đang build (Apple Silicon hoặc Intel),
   # để khớp với chương trình điều khiển máy ảnh build trên cùng máy.
   target: dmg

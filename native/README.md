@@ -35,12 +35,12 @@ npm run dist:mac
 ```
 
 Chỉ có một SDK thì bỏ tham số của hãng kia. Sau khi build, chương trình và thư viện của SDK được chép vào
-`resources/camera-helper/canon/` và `resources/camera-helper/sony/`, rồi lệnh `dist` đóng gói kèm.
+`resources/camera-helper/` (Mac) hoặc `resources/camera-helper-win/` (Windows), mỗi hãng một thư mục con, rồi lệnh `dist` đóng gói kèm.
 
 Trên Mac, nếu SDK chỉ có bản Intel (x86_64) mà máy là Apple Silicon, thêm `-DCMAKE_OSX_ARCHITECTURES=x86_64` khi chạy cmake
 (chương trình chạy qua Rosetta). Bộ cài `.dmg` chưa ký số: lần đầu mở, bấm chuột phải vào RonBooth → Open.
 
-Khi chạy `npm run dev`, app cũng tìm helper ở `resources/camera-helper/`.
+Khi chạy `npm run dev`, app cũng tìm helper ở các thư mục này.
 
 ## 3. Cài đặt máy ảnh
 

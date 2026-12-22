@@ -13,6 +13,8 @@ import type { AlbumStatus, BoothEvent, CameraStatus, SessionRecord, Settings, Sh
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 
+const isWin = navigator.userAgent.includes('Windows')
+
 export default function Admin(): React.JSX.Element {
   const nav = useNavigate()
   const [version, setVersion] = useState('')
@@ -90,7 +92,7 @@ function AlbumTab(): React.JSX.Element {
       <h2>Album trên Google Drive / NAS</h2>
       <p className="hint">
         Sau mỗi lượt chụp, RonBooth tự chép ảnh in và ảnh lẻ vào các thư mục dưới đây, mỗi sự kiện một thư mục con. Chọn thư mục do app đồng bộ
-        quản lý thì ảnh tự lên mạng: <b>Google Drive cho máy tính</b> (thư mục trong &quot;Google Drive&quot; ở Finder), <b>Synology Drive Client</b>{' '}
+        quản lý thì ảnh tự lên mạng: <b>Google Drive cho máy tính</b> ({isWin ? 'ổ Google Drive trong File Explorer, thường là G:' : 'thư mục trong "Google Drive" ở Finder'}), <b>Synology Drive Client</b>{' '}
         hoặc QNAP Qsync, hoặc ổ NAS đã kết nối trong Finder. Mất mạng ở sự kiện thì ảnh vẫn nằm trên máy, có mạng lại là tự đẩy lên. App cũng tự chép bù
         ảnh còn thiếu khi mở và mỗi 5 phút.
       </p>
@@ -596,7 +598,7 @@ function CameraTab(): React.JSX.Element {
           checked={s.camera.autoDetect !== false}
           onChange={(e) => void save({ camera: { ...s.camera, autoDetect: e.target.checked } })}
         />
-        Tự dò máy ảnh cắm qua USB và kết nối luôn (Canon, Sony, Nikon, Fuji, Lumix)
+        Tự dò máy ảnh cắm qua USB và kết nối luôn ({isWin ? 'Canon, Sony' : 'Canon, Sony, Nikon, Fuji, Lumix'})
       </label>
       {autoMsg && <p className="hint">{autoMsg}</p>}
       <label>
@@ -611,7 +613,7 @@ function CameraTab(): React.JSX.Element {
           <option value="webcam">Webcam / thẻ HDMI capture (Sony, Canon qua HDMI)</option>
           <option value="canon">Canon qua USB (EDSDK)</option>
           <option value="sony">Sony qua USB (Camera Remote SDK)</option>
-          <option value="gphoto2">Canon / Lumix / Nikon / Fuji qua USB (gphoto2, Mac)</option>
+          {!isWin && <option value="gphoto2">Canon / Lumix / Nikon / Fuji qua USB (gphoto2, Mac)</option>}
         </select>
       </label>
       {s.camera.driver === 'webcam' && (
@@ -738,8 +740,8 @@ function PrinterTab(): React.JSX.Element {
       </div>
       <p className="hint">
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
-        trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows thêm một bản sao máy in DNP,
-        bật &quot;2inch cut&quot; trong Printing Preferences rồi chọn bản sao đó. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
+        trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows chọn khổ giấy cắt đôi của driver nếu có, hoặc thêm một
+        bản sao máy in DNP, bật &quot;2inch cut&quot; trong Printing Preferences rồi chọn bản sao đó. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
         thì vẫn theo máy in riêng đó.
       </p>
       <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
@@ -773,7 +775,7 @@ function PrinterBox({
     void window.ronbooth.app.platform().then(setPlatform)
   }, [])
   useEffect(() => {
-    if (platform === 'darwin') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
+    if (platform === 'darwin' || platform === 'win32') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
   }, [platform, value.name])
   const off = (strip || !!inches) && !value.name && !value.cupsPageSize
   return (
@@ -792,7 +794,7 @@ function PrinterBox({
           ))}
         </select>
       </label>
-      {platform === 'darwin' && sizes.length > 0 && (
+      {sizes.length > 0 && (
         <label>
           Khổ giấy của driver
           <select value={value.cupsPageSize ?? ''} onChange={(e) => onChange({ ...value, cupsPageSize: e.target.value || undefined })}>

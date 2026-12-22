@@ -9,11 +9,12 @@ RonBooth in thẳng không hiện hộp thoại, khổ 4x6 inch (10x15 cm), khô
 Khung "Dải 2x6" được ghép thành 2 dải giống nhau đặt cạnh nhau trên tờ 4x6. Muốn máy cắt đôi:
 
 1. Cài driver DNP mới nhất.
-2. Trong Windows → Printers & scanners, thêm **một bản sao** của máy DNP (Add printer → chọn cùng cổng USB, đặt tên ví dụ `DNP cat doi`).
-3. Mở Printing Preferences của bản sao đó: chọn khổ **PC_6x4 (2x6x2)** hoặc khổ 4x6 rồi bật **2 inch cut**.
-4. Trong RonBooth → Khung ảnh → sửa khung dải → **Máy in riêng cho khung này**: chọn `DNP cat doi`.
+2. RonBooth → Máy in → **Máy in thứ 2**: chọn máy DNP, xem ô **Khổ giấy của driver**. Có khổ cắt đôi thì chọn khổ đó rồi bấm **In thử**, vậy là xong.
+3. Nếu driver không có khổ cắt đôi mà chỉ có tuỳ chọn "2inch cut": trong Windows → Printers & scanners, thêm **một bản sao** của máy DNP
+   (cùng cổng USB, đặt tên ví dụ `DNP cat doi`), mở Printing Preferences của bản sao, chọn khổ 4x6 và bật **2inch cut**.
+   Sau đó chọn bản sao này ở **Máy in thứ 2**, để khổ giấy là mặc định.
 
-Khung 4x6 thường vẫn in qua máy in chung (không cắt).
+Khi khổ giấy để mặc định: app giữ khổ đang đặt trong driver nếu đúng cỡ khung, không thì tự chọn khổ gần nhất.
 
 ## Trên Mac
 

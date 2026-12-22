@@ -11,3 +11,5 @@ resources/camera-helper/canon/
 resources/camera-helper/sony/
 native/build/
 native/build-*/
+resources/camera-helper-win/canon/
+resources/camera-helper-win/sony/

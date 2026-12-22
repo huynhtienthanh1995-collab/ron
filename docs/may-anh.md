@@ -21,7 +21,9 @@ Chọn "Canon qua USB" hoặc "Sony qua USB", bấm **Kết nối** rồi **Ch�
 Mỗi hãng cần một chương trình điều khiển build từ SDK chính hãng (Canon EDSDK, Sony Camera Remote SDK).
 Hướng dẫn tải SDK, build và cài đặt máy ảnh: [native/README.md](../native/README.md).
 
-Lưu ý: hai chương trình này **chưa chạy thử với máy thật**; cần build và thử trên máy Windows có máy ảnh.
+Trên Mac đã chạy với Canon EOS M50. Trên Windows **chưa chạy thử với máy thật**.
+
+Trên Windows không có gphoto2, nên máy Canon hoặc Sony cần chương trình điều khiển ở trên. Trong lúc chưa có, dùng Canon EOS Webcam Utility rồi chọn nguồn "Webcam".
 
 ## 4. Panasonic Lumix (và Nikon, Fuji...) qua USB bằng gphoto2 — Mac
 
