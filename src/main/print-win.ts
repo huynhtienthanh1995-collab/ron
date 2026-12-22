@@ -280,7 +280,7 @@ try {
   if ($a.printer) { $ps.PrinterName = $a.printer }
   if (-not $ps.IsValid) { throw 'NO_PRINTER' }
   $name = $ps.PrinterName
-  $w = Add-Type -PassThru -Namespace RonBooth -Name Spool -MemberDefinition '[DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool OpenPrinter(string n, out IntPtr h, IntPtr d); [DllImport("winspool.drv")] public static extern bool ClosePrinter(IntPtr h); [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int DocumentProperties(IntPtr w, IntPtr h, string n, IntPtr o, IntPtr i, int m);'
+  $w = Add-Type -PassThru -Namespace RonBooth -Name Spool -MemberDefinition '[DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool OpenPrinter(string n, out IntPtr h, IntPtr d); [DllImport("winspool.drv")] public static extern bool ClosePrinter(IntPtr h); [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int DocumentProperties(IntPtr w, IntPtr h, string n, IntPtr o, IntPtr i, int m); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
   $m = [System.Runtime.InteropServices.Marshal]
   $h = [IntPtr]::Zero
   if (-not $w::OpenPrinter($name, [ref]$h, [IntPtr]::Zero)) { throw 'NO_PRINTER' }
@@ -301,10 +301,21 @@ try {
     if (-not $a.quiet) {
       $mode = $mode -bor 4
       if ($a.owner) { $owner = [IntPtr][int64]$a.owner }
-      # Tiến trình chạy ẩn: Windows ẩn luôn cửa sổ đầu tiên, nên mở một cửa sổ trống trước.
-      $f = New-Object System.Windows.Forms.Form
-      $f.ShowInTaskbar = $false; $f.Opacity = 0; $f.StartPosition = 'Manual'; $f.Left = -32000
-      $f.Show(); $f.Close()
+      # Tiến trình chạy ẩn nên Windows ẩn luôn bảng cài đặt: canh khi bảng mở thì cho hiện lên.
+      $script:win = $w
+      $t = New-Object System.Windows.Forms.Timer
+      $t.Interval = 200
+      $t.add_Tick({
+        $d = [IntPtr]::Zero
+        while (($d = $script:win::FindWindowEx([IntPtr]::Zero, $d, '#32770', [NullString]::Value)) -ne [IntPtr]::Zero) {
+          $p = [uint32]0
+          [void]$script:win::GetWindowThreadProcessId($d, [ref]$p)
+          if ($p -eq $PID -and -not $script:win::IsWindowVisible($d)) {
+            [void]$script:win::ShowWindow($d, 5); [void]$script:win::SetForegroundWindow($d)
+          }
+        }
+      })
+      $t.Start()
     }
     $r = $w::DocumentProperties($owner, $h, $name, $out, $in, $mode)
     if ($r -lt 0) { throw 'Không mở được bảng cài đặt của driver' }
