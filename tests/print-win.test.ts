@@ -92,9 +92,10 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
 
   it('bảng cài đặt của driver hiện ra, bấm Cancel thì không lưu gì', async () => {
     const wait = winDriverSetup({ printer })
+    wait.catch((e) => console.log('cut setup', e))
     const seen = execFileSync('powershell.exe', ['-NoProfile', '-Command', `
       $u = Add-Type -PassThru -Namespace T -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
-      foreach ($i in 1..80) {
+      foreach ($i in 1..24) {
         $h = [IntPtr]::Zero
         while (($h = $u::FindWindowEx([IntPtr]::Zero, $h, '#32770', $null)) -ne [IntPtr]::Zero) {
           $s = New-Object Text.StringBuilder 300; [void]$u::GetWindowText($h, $s, 300)
@@ -102,7 +103,11 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
         }
         Start-Sleep -Milliseconds 500
       }
-      'khong thay'`]).toString().trim()
+      $h = [IntPtr]::Zero
+      while (($h = $u::FindWindowEx([IntPtr]::Zero, $h, $null, $null)) -ne [IntPtr]::Zero) {
+        $s = New-Object Text.StringBuilder 300; [void]$u::GetWindowText($h, $s, 300)
+        if ($s.Length) { "cut $($u::IsWindowVisible($h)) $s" }
+      }`]).toString().trim()
     expect(seen).toBe('visible=True')
     expect(await wait).toEqual({ printer })
   }, 60000)
