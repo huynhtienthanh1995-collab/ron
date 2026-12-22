@@ -22,7 +22,7 @@ const PRESETS: { label: string; cols: number; rows: number }[] = [
 
 const pct = (v: number): number => Math.round(v * 1000) / 10
 
-/** Đọc ảnh khung, thu nhỏ còn khoảng 400 px rồi dò các vùng trong suốt làm ô ảnh. */
+/** Đọc ảnh khung, thu nhỏ còn khoảng 1000 px rồi dò các vùng trong suốt làm ô ảnh. */
 async function analyzeOverlay(path: string): Promise<{ slots: Slot[]; width: number; height: number } | null> {
   const src = await window.ronbooth.templates.readOverlay(path)
   if (!src) return null
@@ -32,7 +32,7 @@ async function analyzeOverlay(path: string): Promise<{ slots: Slot[]; width: num
     i.onerror = () => reject(new Error('Không đọc được ảnh khung'))
     i.src = src
   })
-  const k = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight))
+  const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight))
   const w = Math.max(1, Math.round(img.naturalWidth * k))
   const h = Math.max(1, Math.round(img.naturalHeight * k))
   const c = document.createElement('canvas')
