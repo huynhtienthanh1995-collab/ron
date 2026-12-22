@@ -137,7 +137,9 @@ export class GPhotoDriver implements CameraDriver {
     private bin = findGphoto2(),
     private liveFps = 15,
     private platform: NodeJS.Platform = process.platform,
-    private settleMs = 600
+    private settleMs = 600,
+    /** Tham số đứng trước tham số của gphoto2 (kiểm thử chạy bản giả lập qua node, dùng được cả trên Windows). */
+    private preArgs: string[] = []
   ) {}
 
   status(): CameraStatus {
@@ -151,7 +153,7 @@ export class GPhotoDriver implements CameraDriver {
   }
 
   private gp(args: string[], timeout = 30000): Promise<string> {
-    return run(this.bin, args, timeout).catch((e: Error) => {
+    return run(this.bin, [...this.preArgs, ...args], timeout).catch((e: Error) => {
       if (/ENOENT/.test(e.message)) throw new Error('Chưa cài gphoto2. Trên Mac chạy: brew install gphoto2')
       throw new Error(friendlyError(e.message))
     })
@@ -186,7 +188,7 @@ export class GPhotoDriver implements CameraDriver {
       this.lastFrameAt = now
       this.onFrame?.(jpeg)
     })
-    const proc = spawn(this.bin, liveViewArgs(this.st.model), { stdio: ['ignore', 'pipe', 'pipe'] })
+    const proc = spawn(this.bin, [...this.preArgs, ...liveViewArgs(this.st.model)], { stdio: ['ignore', 'pipe', 'pipe'] })
     proc.stdout!.on('data', (c: Buffer) => splitter.push(c))
     proc.stderr!.on('data', (d) => {
       const s = String(d).trim()
