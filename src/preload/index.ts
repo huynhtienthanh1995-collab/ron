@@ -60,7 +60,8 @@ const api: RonBoothApi = {
     usbDevices: () => inv(IPC.printerUsb),
     openDriverPage: (id) => inv(IPC.printerDriverPage, id),
     openSystemSettings: () => inv(IPC.printerSystemSettings),
-    pageSizes: (n) => inv(IPC.printerPageSizes, n)
+    pageSizes: (n) => inv(IPC.printerPageSizes, n),
+    model: (n) => inv(IPC.printerModel, n)
   },
   share: {
     info: () => inv(IPC.shareInfo),

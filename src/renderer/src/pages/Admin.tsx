@@ -801,8 +801,10 @@ function PrinterBox({
   useEffect(() => {
     void window.ronbooth.app.platform().then(setPlatform)
   }, [])
+  const [model, setModel] = useState<string | null>(null)
   useEffect(() => {
     if (platform === 'darwin' || platform === 'win32') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
+    if (platform === 'darwin') void window.ronbooth.printer.model(value.name).then(setModel)
   }, [platform, value.name])
   const off = (strip || !!inches) && !value.name && !value.cupsPageSize
   return (
@@ -821,6 +823,12 @@ function PrinterBox({
           ))}
         </select>
       </label>
+      {model && /generic/i.test(model) && (
+        <p className="warn">
+          Máy in này đang dùng driver chung &quot;{model}&quot;, máy in ảnh sẽ không in được. Cài driver của hãng (mục Cài driver máy in bên dưới), rồi
+          vào Cài đặt hệ thống, Máy in, xoá máy in này và thêm lại, chọn đúng driver của hãng.
+        </p>
+      )}
       {sizes.length > 0 && (
         <label>
           Khổ giấy của driver

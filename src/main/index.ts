@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, ShareMenu } from 'electron'
@@ -422,6 +423,17 @@ function registerIpc(): void {
     }
   )
 
+  ipcMain.handle(IPC.printerModel, (_e, name?: string) => {
+    const n = name || store.getSettings().printer.name
+    if (process.platform !== 'darwin' || !n) return null
+    return new Promise<string | null>((resolve) =>
+      execFile('lpoptions', ['-p', n], { timeout: 5000 }, (err, out) => {
+        if (err) return resolve(null)
+        const m = /printer-make-and-model='([^']*)'|printer-make-and-model=(\S+)/.exec(out)
+        resolve(m ? (m[1] ?? m[2] ?? '').replace(/\\ /g, ' ') : null)
+      })
+    )
+  })
   ipcMain.handle(IPC.printerPageSizes, (_e, name?: string) => listPageSizes(name || store.getSettings().printer.name))
 
   // Chia sẻ
