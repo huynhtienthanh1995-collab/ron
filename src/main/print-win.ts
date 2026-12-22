@@ -111,14 +111,24 @@ function SetCut($ps, $page, $strip, $a) {
     $x = ReadXml $ticket.GetXmlStream()
     $old = TicketFeature $x $cut.f
     if ($old) { [void]$x.DocumentElement.RemoveChild($old) }
-    $f = $x.CreateElement('psf', 'Feature', $psf)
-    $f.SetAttribute('xmlns:rbf', $cut.f[0]); $f.SetAttribute('name', 'rbf:' + $cut.f[1])
-    $o = $x.CreateElement('psf', 'Option', $psf)
-    $o.SetAttribute('xmlns:rbo', $want[0]); $o.SetAttribute('name', 'rbo:' + $want[1])
-    [void]$f.AppendChild($o); [void]$x.DocumentElement.AppendChild($f)
+    # Driver chỉ nhận tên có tiền tố khai báo ở thẻ gốc, và thẻ con dùng đúng tiền tố của Print Schema.
+    $root = $x.DocumentElement
+    $name = {
+      param($q, $new)
+      $p = $root.GetPrefixOfNamespace($q[0])
+      if (-not $p) { $p = $new; $root.SetAttribute('xmlns:' + $p, $q[0]) }
+      return $p + ':' + $q[1]
+    }
+    $f = $x.CreateElement($root.Prefix, 'Feature', $psf)
+    $f.SetAttribute('name', (& $name $cut.f 'rbf'))
+    $o = $x.CreateElement($root.Prefix, 'Option', $psf)
+    $o.SetAttribute('name', (& $name $want 'rbo'))
+    [void]$f.AppendChild($o); [void]$root.AppendChild($f)
     $ms = New-Object System.IO.MemoryStream
     $x.Save($ms); $ms.Position = 0
-    $new = $conv.ConvertPrintTicketToDevMode((New-Object System.Printing.PrintTicket $ms), [System.Printing.Interop.BaseDevModeType]::UserDefault)
+    try {
+      $new = $conv.ConvertPrintTicketToDevMode((New-Object System.Printing.PrintTicket $ms), [System.Printing.Interop.BaseDevModeType]::UserDefault)
+    } catch { throw ($_.Exception.Message + ' | ' + $f.OuterXml) }
 
     # Đọc ngược lại để chắc driver đã nhận.
     $back = TicketFeature (ReadXml $conv.ConvertDevModeToPrintTicket($new).GetXmlStream()) $cut.f
