@@ -379,7 +379,8 @@ function registerIpc(): void {
         copies,
         printerName: input.printerName || tpl?.printerName || dest.name,
         cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size),
-        inches: paperInches(paper)
+        inches: paperInches(paper),
+        strip: paper === '2x6'
       })
       const updated = store.addPrints(ev.id, copies)
       store.updateSession({ ...rec, printed: rec.printed + copies })
@@ -408,15 +409,21 @@ function registerIpc(): void {
   )
   ipcMain.handle(
     IPC.printerTest,
-    async (_e, printerName?: string, cupsPageSize?: string, _strip?: boolean, inches?: [number, number], image?: string) => {
+    async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string) => {
       const s = store.getSettings()
       const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
       try {
         // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
         if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
         fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
-        await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: inches ?? [4, 6] })
-        return { ok: true }
+        const r = await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: inches ?? [4, 6], strip: !!strip })
+        const note =
+          strip && r.cut === 'on'
+            ? 'đã tự bật cắt đôi'
+            : strip && (r.cut === 'none' || r.cut === 'error')
+              ? 'app không tự bật được cắt đôi với driver này, hãy bật "2inch cut" trong Printing Preferences của máy in'
+              : undefined
+        return { ok: true, note }
       } catch (e) {
         return { ok: false, error: (e as Error).message }
       }

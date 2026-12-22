@@ -740,8 +740,8 @@ function PrinterTab(): React.JSX.Element {
       </div>
       <p className="hint">
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
-        trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows chọn khổ giấy cắt đôi của driver nếu có, hoặc thêm một
-        bản sao máy in DNP, bật &quot;2inch cut&quot; trong Printing Preferences rồi chọn bản sao đó. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
+        trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows app tự bật cắt đôi cho khung dải và tắt cho khung khác.
+        Nếu In thử ở máy in thứ 2 báo không tự bật được thì thêm một bản sao máy in DNP, bật &quot;2inch cut&quot; trong Printing Preferences rồi chọn bản sao đó. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
         thì vẫn theo máy in riêng đó.
       </p>
       <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
@@ -806,7 +806,8 @@ function PrinterBox({
     if (platform === 'darwin' || platform === 'win32') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
     if (platform === 'darwin') void window.ronbooth.printer.model(value.name).then(setModel)
   }, [platform, value.name])
-  const off = (strip || !!inches) && !value.name && !value.cupsPageSize
+  // Windows: máy in thứ 2 để trống vẫn in thử được, ra máy in chính có cắt đôi.
+  const off = (strip ? platform !== 'win32' : !!inches) && !value.name && !value.cupsPageSize
   return (
     <div className="printer-box">
       <h3>{title}</h3>
@@ -848,7 +849,7 @@ function PrinterBox({
         onClick={async () => {
           setMsg('Đang gửi lệnh in thử…')
           const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, testPage(inches ?? [4, 6], !!strip))
-          setMsg(r.ok ? 'Đã gửi lệnh in thử' : `Lỗi: ${r.error}`)
+          setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
         }}
       >
         In thử

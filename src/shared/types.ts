@@ -222,6 +222,8 @@ export interface AlbumStatus {
 export interface PrintResult {
   ok: boolean
   error?: string
+  /** Ghi chú kèm kết quả in thử (vd. app có tự bật được cắt đôi không). */
+  note?: string
   printCount?: number
   limitReached?: boolean
 }

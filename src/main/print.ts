@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import type { BrowserWindow } from 'electron'
 import type { Orientation } from '@shared/types'
-import { listWinPapers, printWindows } from './print-win'
+import { listWinPapers, printWindows, type CutState } from './print-win'
 
 export interface PrintJob {
   imageFile: string
@@ -12,6 +12,8 @@ export interface PrintJob {
   cupsPageSize?: string
   /** Cạnh ngắn x cạnh dài của giấy (inch), mặc định 4x6. */
   inches?: [number, number]
+  /** Khung dải 2x6 cần cắt đôi (Windows: tự bật/tắt tuỳ chọn cắt của driver). */
+  strip?: boolean
 }
 
 /**
@@ -19,18 +21,19 @@ export interface PrintJob {
  * Với dải 2x6, ảnh đã được ghép 2 dải cạnh nhau trên khổ 4x6; việc cắt đôi do driver DNP đảm nhận
  * (xem docs/may-in.md: tạo bản sao máy in có bật "2 inch cut" rồi gán cho khung dải).
  */
-export async function printImage(job: PrintJob): Promise<void> {
+export async function printImage(job: PrintJob): Promise<{ cut?: CutState }> {
   if (process.platform === 'win32') {
-    await printWindows({
+    return printWindows({
       file: job.imageFile,
       printer: job.printerName || undefined,
       paper: job.cupsPageSize,
       inches: job.inches ?? [4, 6],
-      copies: job.copies
+      copies: job.copies,
+      strip: job.strip
     })
-    return
   }
-  return printWithLp(job)
+  await printWithLp(job)
+  return {}
 }
 
 export async function listPrinters(win: BrowserWindow): Promise<{ name: string; isDefault: boolean }[]> {
