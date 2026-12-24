@@ -55,6 +55,8 @@ const api: RonBoothApi = {
   },
   session: {
     save: (i) => inv(IPC.sessionSave, i),
+    addGif: (eventId, sessionId, gif) => inv(IPC.sessionAddGif, eventId, sessionId, gif),
+    gif: (eventId, sessionId) => inv(IPC.sessionGif, eventId, sessionId),
     list: (id) => inv(IPC.sessionList, id),
     remove: (eventId, ids) => inv(IPC.sessionRemove, eventId, ids),
     openFolder: (id) => inv(IPC.sessionOpenFolder, id),
@@ -76,7 +78,7 @@ const api: RonBoothApi = {
     info: () => inv(IPC.shareInfo),
     restart: () => inv(IPC.shareRestart),
     urlFor: (id) => inv(IPC.shareUrlFor, id),
-    driveLink: (id) => inv(IPC.shareDriveLink, id),
+    driveLink: (id, what) => inv(IPC.shareDriveLink, id, what),
     airdrop: (input) => inv(IPC.shareAirdrop, input)
   },
   upload: {

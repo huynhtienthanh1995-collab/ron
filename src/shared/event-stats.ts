@@ -10,7 +10,7 @@ export interface EventStats {
   sessions: number
   /** Trong đó khách gửi ảnh từ điện thoại. */
   phone: number
-  /** Số GIF và Boomerang. */
+  /** Số GIF và Boomerang, gồm cả GIF ghép từ khung nhiều ảnh. */
   gifs: number
   /** Số ảnh đơn đã chụp (không tính ảnh khách gửi từ điện thoại). */
   photos: number
@@ -27,7 +27,7 @@ export function countSession(s: SessionRecord): SessionCount {
   return {
     sessions: 1,
     phone: phone ? 1 : 0,
-    gifs: s.kind === 'gif' || s.kind === 'boomerang' ? 1 : 0,
+    gifs: s.kind === 'gif' || s.kind === 'boomerang' || s.gifFile ? 1 : 0,
     photos: phone ? 0 : (s.photoFiles?.length ?? 0),
     prints: s.printed || 0,
     lastAt: s.createdAt || 0

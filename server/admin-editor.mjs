@@ -243,11 +243,11 @@ const EVENT_FIELDS = [
   [0, 'Màu ảnh', 'head'],
   ['filterMode', 'Bộ lọc', 'select', [['off', 'Tắt'], ['fixed', 'Một bộ lọc cho cả sự kiện'], ['guest', 'Cho khách tự chọn']]], ['filter', 'Bộ lọc dùng / chọn sẵn', 'select', FILTERS], ['beauty', 'Làm mịn da (0 = tắt)', 'number', [0, 10]],
   [0, 'Gửi ảnh và ảnh động', 'head'],
-  ['airdrop', 'Nút AirDrop (chỉ Mac)', 'check'], ['zalo', 'Nút Gửi qua Zalo', 'check'], ['gifMode', 'Nút Ảnh GIF', 'check'], ['boomerangMode', 'Nút Boomerang', 'check'],
+  ['airdrop', 'Nút AirDrop (chỉ Mac)', 'check'], ['zalo', 'Nút Gửi qua Zalo', 'check'], ['frameGif', 'Tạo thêm GIF khi khung có từ 2 ảnh', 'check'], ['gifMode', 'Nút Ảnh GIF', 'check'], ['boomerangMode', 'Nút Boomerang', 'check'],
   [0, 'Phông xanh', 'head'],
   ['gs.enabled', 'Bật phông xanh', 'check'], ['gs.color', 'Màu cần xoá', 'color'], ['gs.tolerance', 'Độ nhạy (0-100)', 'number', [0, 100]], ['gs.smoothness', 'Độ mịn viền (0-100)', 'number', [0, 100]], ['gs.pick', 'Chọn ảnh nền', 'select', [['guest', 'Khách tự chọn'], ['cycle', 'Tự đổi mỗi lượt']]]
 ]
-const EVENT_DEFAULT = { reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, shootLiveView: true, shootCrop: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, gifMode: false, boomerangMode: false }
+const EVENT_DEFAULT = { reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, shootLiveView: true, shootCrop: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false }
 
 function eventsPanel(getBooth) {
   const p = panel(getBooth)
@@ -336,7 +336,7 @@ function albumPanel(getBooth) {
   }
   async function view(s, n) {
     document.querySelector('.view')?.remove()
-    const v = el1('<div class="view" role="dialog" aria-label="Xem ảnh"><div class="row"><button data-c>Đóng</button>' + Array.from({ length: Number(s.photos) + 1 }, (_, i) => '<button data-n="' + i + '"' + (i === n ? ' class="pri"' : '') + '>' + (i ? 'Ảnh ' + i : 'Ảnh in') + '</button>').join('') + '<a data-dl hidden>Tải về</a></div><span role="status">Đang lấy ảnh từ booth…</span></div>')
+    const v = el1('<div class="view" role="dialog" aria-label="Xem ảnh"><div class="row"><button data-c>Đóng</button>' + Array.from({ length: Number(s.photos) + 1 + (s.gif ? 1 : 0) }, (_, i) => '<button data-n="' + i + '"' + (i === n ? ' class="pri"' : '') + '>' + (i > Number(s.photos) ? 'Ảnh GIF' : i ? 'Ảnh ' + i : 'Ảnh in') + '</button>').join('') + '<a data-dl hidden>Tải về</a></div><span role="status">Đang lấy ảnh từ booth…</span></div>')
     const close = () => { v.remove(); document.removeEventListener('keydown', esc_) }
     const esc_ = e => { if (e.key === 'Escape') close() }
     document.addEventListener('keydown', esc_)

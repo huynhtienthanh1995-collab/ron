@@ -7,7 +7,8 @@ import TemplateThumb from '../components/TemplateThumb'
 import { ShareButtons } from '../components/ShareButtons'
 import { composePrint, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
-import { sessionQr } from '../lib/qr'
+import { buildFrameGif, wantsFrameGif } from '../lib/frame-gif'
+import { gifQr, sessionQr } from '../lib/qr'
 import { rotateDataUrl } from '../lib/rotate'
 import { friendlyError } from '../lib/errors'
 import { designSize } from '@shared/layout'
@@ -71,6 +72,9 @@ export default function Booth(): React.JSX.Element {
   const [motionMsg, setMotionMsg] = useState<string | null>(null)
   const [qrNote, setQrNote] = useState<string | null>(null)
   const [viaDrive, setViaDrive] = useState(false)
+  // GIF ghép từ các ảnh của khung: 'wait' là đang tạo ở nền.
+  const [frameGif, setFrameGif] = useState<string | 'wait' | null>(null)
+  const [frameGifQr, setFrameGifQr] = useState<string | null>(null)
 
   const gs = ev?.greenScreen
   const chromaOn = !!gs?.enabled && !phone && !motion
@@ -348,9 +352,28 @@ export default function Booth(): React.JSX.Element {
     }
   }, [step, tpl, ev])
 
+  /** Tạo GIF từ các ảnh của khung ở nền. Khách về màn chờ sớm thì vẫn làm tiếp để ảnh có trong album và mã QR. */
+  const makeFrameGif = async (rec: SessionRecord, t: Template): Promise<void> => {
+    setFrameGif('wait')
+    try {
+      const gif = await buildFrameGif(t, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) })
+      const saved = await window.ronbooth.session.addGif(rec.eventId, rec.id, gif)
+      if (aborted.current || !saved) return
+      setFrameGif(gif)
+      if (settings?.share.qrSource !== 'drive') return
+      const q = await gifQr(rec.id, 480)
+      if (!aborted.current) setFrameGifQr(q)
+    } catch (e) {
+      // Thiếu GIF thì ảnh in vẫn đủ, không làm phiền khách.
+      console.warn('[gif] không tạo được GIF từ khung:', e)
+      if (!aborted.current) setFrameGif(null)
+    }
+  }
+
   const finish = async (print: boolean): Promise<void> => {
     if ((!tpl && !motion) || !ev || !composite || busy) return
     setBusy(true)
+    const withGif = !motion && !phone && wantsFrameGif(ev, photos)
     try {
       const rec = await window.ronbooth.session.save({
         eventId: ev.id,
@@ -358,7 +381,8 @@ export default function Booth(): React.JSX.Element {
         composite,
         photos: motion ? [] : photos,
         source: phone ? 'phone' : 'booth',
-        kind: motion ?? 'photo'
+        kind: motion ?? 'photo',
+        gifPending: withGif
       })
       setRecord(rec)
       setShare(await window.ronbooth.share.info())
@@ -371,9 +395,15 @@ export default function Booth(): React.JSX.Element {
       })
       if (print) {
         setPrintMsg('Đang in ảnh…')
-        const r = await window.ronbooth.printer.print({ sessionId: rec.id, eventId: ev.id, copies })
+        // Gửi lệnh in trước, rồi mới tạo GIF song song.
+        const printing = window.ronbooth.printer.print({ sessionId: rec.id, eventId: ev.id, copies })
+        if (withGif && tpl) void makeFrameGif(rec, tpl)
+        const r = await printing
         setPrintMsg(r.ok ? 'Ảnh đang được in, vui lòng chờ ở khay máy in' : `Không in được: ${r.error}`)
-      } else setPrintMsg(null)
+      } else {
+        setPrintMsg(null)
+        if (withGif && tpl) void makeFrameGif(rec, tpl)
+      }
       setStep('done')
     } finally {
       setBusy(false)
@@ -626,7 +656,22 @@ export default function Booth(): React.JSX.Element {
 
       {step === 'done' && (
         <section className="step done">
-          {composite && <img className="preview small" src={composite} alt="" />}
+          {composite && (
+            <div className={frameGif ? 'pics' : undefined}>
+              <img className="preview small" src={composite} alt="" />
+              {frameGif && (
+                <div className="gif-side">
+                  {frameGif === 'wait' ? <p className="hint">Đang tạo ảnh GIF…</p> : <img src={frameGif} alt="Ảnh GIF" />}
+                  {frameGifQr && (
+                    <>
+                      <img className="qr" src={frameGifQr} alt="QR ảnh GIF" />
+                      <p>Quét mã này để tải ảnh GIF</p>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           <div className="actions">
             <h2>Cảm ơn bạn!</h2>
             {printMsg && <p>{printMsg}</p>}

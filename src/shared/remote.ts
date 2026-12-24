@@ -46,7 +46,7 @@ export type RemoteCommand =
   /** Bắt đầu gửi hình trực tiếp; tự dừng khi không còn ai xem. */
   | { type: 'live.start' }
   | { type: 'album.list'; event: string; page: number }
-  /** n = 0: ảnh in; từ 1: ảnh gốc thứ n. */
+  /** n = 0: ảnh in; từ 1: ảnh gốc thứ n; sau ảnh gốc cuối cùng là GIF ghép từ khung (nếu có). */
   | { type: 'album.image'; event: string; session: string; n: number }
 
 /** Kết quả một lệnh; `data` là nội dung trả về trang quản lý (danh sách, ảnh), chỉ đi qua bộ nhớ máy chủ. */

@@ -58,6 +58,27 @@ describe('ShareServer', () => {
   it('sessionPage liệt kê ảnh in và ảnh lẻ', () => {
     expect(sessionPage(rec, 'x')).toContain('Tải ảnh 1')
   })
+
+  it('GIF từ khung: trang chờ khi đang tạo, có rồi thì hiện và tải được', async () => {
+    expect(sessionPage(rec, 'x')).not.toMatch(/GIF/)
+    expect(sessionPage({ ...rec, createdAt: Date.now(), gifPending: true }, 'x')).toContain('id="gw"')
+    expect(sessionPage({ ...rec, createdAt: Date.now() - 3600_000, gifPending: true }, 'x')).not.toContain('id="gw"')
+    const url = `${base}/f/${rec.id}/ronbooth-gif.gif`
+    const gifFile = path.join(dir, 'ronbooth-gif.gif')
+    fs.writeFileSync(gifFile, 'GIFDATA')
+    expect((await fetch(url)).status).toBe(404)
+    rec.gifFile = gifFile
+    try {
+      const r = await fetch(url)
+      expect(r.headers.get('content-type')).toBe('image/gif')
+      expect(await r.text()).toBe('GIFDATA')
+      const html = sessionPage(rec, 'x')
+      expect(html).toContain('Tải ảnh động (GIF)')
+      expect(html).not.toContain('id="gw"')
+    } finally {
+      delete rec.gifFile
+    }
+  })
 })
 
 describe('ShareServer nhận ảnh từ điện thoại', () => {

@@ -1,5 +1,11 @@
 import QRCode from 'qrcode'
 
+/** Mã QR mở thẳng GIF ghép từ khung trên Google Drive. Chế độ QR trong mạng thì không cần: trang tải ảnh đã có sẵn GIF. */
+export async function gifQr(sessionId: string, width: number): Promise<string | null> {
+  const link = await window.ronbooth.share.driveLink(sessionId, 'gif')
+  return link ? QRCode.toDataURL(link, { margin: 1, width }) : null
+}
+
 /**
  * Mã QR tải ảnh của một lượt chụp. Chế độ Google Drive: chờ link Drive (có thể mất vài chục giây),
  * không lấy được thì quay về trang trên máy này. `note` báo trạng thái để hiện cho khách.

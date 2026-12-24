@@ -291,7 +291,7 @@ export class RemoteRunner {
     const all = this.c.store.listSessions(ev.id)
     const items: unknown[] = []
     for (const rec of all.slice(page * ALBUM_PAGE, (page + 1) * ALBUM_PAGE)) {
-      items.push({ id: rec.id, at: rec.createdAt, printed: rec.printed, photos: rec.photoFiles.length, thumb: thumbOf(rec) })
+      items.push({ id: rec.id, at: rec.createdAt, printed: rec.printed, photos: rec.photoFiles.length, gif: !!rec.gifFile, thumb: thumbOf(rec) })
       // Nhường máy giữa các ảnh, để khách đang chụp không bị khựng.
       await new Promise((r) => setTimeout(r, 15))
     }
@@ -451,7 +451,7 @@ export class RemoteRunner {
       case 'album.image': {
         this.needPhotos()
         const rec = store.getSession(this.event(cmd.event).id, cmd.session)
-        const src = rec && (cmd.n === 0 ? rec.compositeFile : rec.photoFiles[cmd.n - 1])
+        const src = rec && (cmd.n === 0 ? rec.compositeFile : (rec.photoFiles[cmd.n - 1] ?? (cmd.n === rec.photoFiles.length + 1 ? rec.gifFile : undefined)))
         const image = src ? readImage(src, 1600) : ''
         if (!image) throw new Error('Booth không còn ảnh này.')
         return { message: '', data: { image } }
