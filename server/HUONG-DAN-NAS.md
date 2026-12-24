@@ -36,5 +36,20 @@ Thử trong mạng nhà: mở `http://<IP-của-NAS>:8787/admin` trên trình du
 
 Gửi địa chỉ đó cho Claude để gắn vào app RonBooth.
 
+## Cập nhật máy chủ
+1. Chép đè các file `.mjs`, `Dockerfile`, `package.json`, `package-lock.json` mới vào `docker/ronbooth-license`.
+   Giữ nguyên thư mục `data` và file `docker-compose.yml` đang dùng.
+2. Container Manager → Dự án → `ronbooth-license` → Dừng, rồi Hành động → **Xây dựng (Build)** để tạo lại và chạy.
+3. Mở `/admin`: thấy hai mục **Khách** và **Booth từ xa** là xong.
+
+## Booth từ xa
+Trên booth: Admin → Hệ thống → **Bật hỗ trợ từ xa**, nhập PIN. Booth phải có internet và đã đăng nhập bằng email (mục Bản quyền).
+Sau đó mở `/admin` → **Booth từ xa** để xem tình trạng, đổi máy in, căn chỉnh, in thử, kết nối lại máy ảnh, cập nhật app.
+
+- Booth tự gọi ra máy chủ, không cần mở cổng ở nơi đặt booth.
+- Lệnh booth chưa nhận trong 2 phút thì tự huỷ. Mỗi lệnh chỉ giao một lần.
+- Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.
+- Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows.
+
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách) và `private.pem`. Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.

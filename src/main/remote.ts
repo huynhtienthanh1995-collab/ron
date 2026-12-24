@@ -1,0 +1,137 @@
+import { parseCommand, type RemoteCommand, type RemoteInfo, type RemoteResult, type RemoteStatus } from '@shared/remote'
+
+export interface RemoteSession {
+  server: string
+  email: string
+  token: string
+  machineCode: string
+}
+
+interface Deps {
+  /** Tài khoản đã đăng nhập trên booth, null nếu chưa. */
+  session(): RemoteSession | null
+  enabled(): boolean
+  status(): Promise<RemoteStatus>
+  /** Làm một lệnh, trả về câu báo kết quả; lỗi thì ném ra. */
+  run(cmd: RemoteCommand): Promise<string>
+  /** Đổi thời gian chờ khi kiểm thử. */
+  wait?(ms: number): number
+}
+
+const RETRY = 15000
+/** Máy chủ từ chối (chưa cập nhật, sai phiên): thử lại thưa hơn. */
+const RETRY_REFUSED = 5 * 60 * 1000
+
+/**
+ * Hỗ trợ từ xa. Booth luôn là bên gọi ra máy chủ, nên chạy được ở mọi mạng có internet mà không phải mở cổng.
+ * Mỗi lệnh chỉ nhận một lần (máy chủ không gửi lại), để mất mạng giữa chừng không in hai lần.
+ */
+export class RemoteClient {
+  private timer: NodeJS.Timeout | null = null
+  private results: RemoteResult[] = []
+  private seen = new Set<string>()
+  private work: Promise<unknown> = Promise.resolve()
+  private polling = false
+  private again = false
+  private info_: Pick<RemoteInfo, 'lastContact' | 'error' | 'lastAction'> = {}
+
+  constructor(private readonly deps: Deps) {}
+
+  info(): RemoteInfo {
+    return { enabled: this.deps.enabled(), signedIn: !!this.deps.session(), ...this.info_ }
+  }
+
+  /** Bắt đầu, hoặc gọi ngay sau khi bật/tắt. */
+  async poke(): Promise<void> {
+    if (this.polling) {
+      this.again = true
+      return
+    }
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    this.polling = true
+    let next = RETRY
+    try {
+      next = await this.poll()
+    } finally {
+      this.polling = false
+      const wait = this.again ? 0 : next
+      this.again = false
+      if (this.deps.enabled()) {
+        this.timer = setTimeout(() => void this.poke(), this.deps.wait?.(wait) ?? wait)
+        this.timer.unref?.()
+      }
+    }
+  }
+
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+  }
+
+  /** Tắt hỗ trợ từ xa: báo máy chủ bỏ các lệnh đang chờ. Mất mạng cũng không sao vì booth đã thôi hỏi lệnh. */
+  async signOff(): Promise<void> {
+    this.stop()
+    this.results = []
+    this.info_ = {}
+    await this.send({ enabled: false }).catch(() => undefined)
+  }
+
+  private async send(body: object): Promise<{ status: number; json: Record<string, unknown> }> {
+    const s = this.deps.session()
+    if (!s) return { status: 401, json: {} }
+    const r = await fetch(`${s.server}/api/remote/poll`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: s.email, token: s.token, machineCode: s.machineCode, ...body }),
+      signal: AbortSignal.timeout(15000)
+    })
+    return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> }
+  }
+
+  private async poll(): Promise<number> {
+    if (!this.deps.enabled() || !this.deps.session()) return RETRY
+    const sending = [...this.results]
+    let res: Awaited<ReturnType<RemoteClient['send']>>
+    try {
+      const status = await this.deps.status()
+      // Vừa tắt trong lúc gom tình trạng thì thôi, không gửi nữa.
+      if (!this.deps.enabled()) return RETRY
+      res = await this.send({ enabled: true, status, results: sending })
+    } catch {
+      this.info_.error = 'Không kết nối được máy chủ RonBooth.'
+      return RETRY
+    }
+    if (res.status !== 200) {
+      this.info_.error = res.status === 404 ? 'Máy chủ RonBooth chưa cập nhật để hỗ trợ từ xa.' : String(res.json.error ?? `Lỗi máy chủ (${res.status})`)
+      return res.status >= 500 ? RETRY : RETRY_REFUSED
+    }
+    this.results = this.results.filter((r) => !sending.includes(r))
+    this.info_.error = undefined
+    this.info_.lastContact = Date.now()
+    if (!this.deps.enabled()) return RETRY
+    for (const c of Array.isArray(res.json.commands) ? res.json.commands : []) this.accept(c as { id?: unknown })
+    return Math.min(60000, Math.max(2000, Number(res.json.next) || RETRY))
+  }
+
+  private accept(raw: { id?: unknown }): void {
+    const id = String(raw?.id ?? '')
+    if (!id || this.seen.has(id)) return
+    this.seen.add(id)
+    // Làm lần lượt từng lệnh, ở nền để booth vẫn báo về đều.
+    this.work = this.work.then(async () => {
+      let result: RemoteResult
+      try {
+        if (!this.deps.enabled()) throw new Error('Hỗ trợ từ xa đã tắt trên booth.')
+        const cmd = parseCommand(raw)
+        if (!cmd) throw new Error('Booth không hiểu lệnh này, cần cập nhật app.')
+        result = { id, ok: true, message: await this.deps.run(cmd) }
+      } catch (e) {
+        result = { id, ok: false, message: (e as Error).message }
+      }
+      this.results.push(result)
+      this.info_.lastAction = { at: Date.now(), text: result.message, ok: result.ok }
+      if (this.deps.enabled()) void this.poke()
+    })
+  }
+}

@@ -163,6 +163,13 @@ export class License {
     return { ...base, state: 'expired', trialEndsAt: endsAt }
   }
 
+  /** Tài khoản đang đăng nhập trên máy này, dùng cho hỗ trợ từ xa. */
+  session(): { server: string; email: string; token: string; machineCode: string } | null {
+    const d = this.read()
+    const server = this.server(d)
+    return d.account && server ? { server, ...d.account, machineCode: this.code } : null
+  }
+
   private async call(path: string, body: object): Promise<Record<string, unknown>> {
     const server = this.server(this.read())
     if (!server) throw new Error('Chưa cấu hình máy chủ tài khoản.')

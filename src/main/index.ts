@@ -10,6 +10,8 @@ import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
 import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
+import { RemoteClient } from './remote'
+import { noteError, RemoteRunner } from './remote-run'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
@@ -131,6 +133,53 @@ async function autoDetectCamera(): Promise<void> {
   }
 }
 
+/** Ghi lại lần in khung dải gần nhất để tra khi máy không cắt. */
+function logCut(printer: string | undefined, r: { cut?: string; cutDetail?: string; paper?: string }): void {
+  if (process.platform !== 'win32') return
+  const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, printer ?? '(mặc định)', r.paper ?? '', r.cut ?? '', r.cutDetail ?? ''].join('\n')
+  fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
+}
+
+/** In tờ thử do giao diện vẽ sẵn. */
+async function testPrint(
+  printerName?: string,
+  cupsPageSize?: string,
+  strip?: boolean,
+  inches?: [number, number],
+  image?: string,
+  devmode?: string
+): Promise<{ ok: boolean; error?: string; note?: string }> {
+  const s = store.getSettings()
+  const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
+  try {
+    // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
+    if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
+    fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
+    const size = inches ?? [4, 6]
+    const paper = strip ? '2x6' : (`${size[0]}x${size[1]}` as PaperKind)
+    const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
+    const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
+    if (strip) logCut(printerName || s.printer.name, r)
+    const note =
+      strip && r.cut === 'on'
+        ? 'đã yêu cầu driver cắt đôi. Nếu tờ in vẫn chưa cắt, bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
+        : strip && (r.cut === 'none' || r.cut === 'error')
+          ? 'app không tự bật được cắt đôi với driver này. Bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
+          : undefined
+    return { ok: true, note }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message }
+  }
+}
+
+const runner = new RemoteRunner({ store, camera, updater: () => updater, window: () => mainWindow, testPrint })
+const remote = new RemoteClient({
+  session: () => license.session(),
+  enabled: () => store.getSettings().remote?.enabled === true,
+  status: () => runner.status(),
+  run: (cmd) => runner.run(cmd)
+})
+
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
 function albumJob(run: (folders: string[], originals: boolean) => Promise<{ copied: number; errors: string[] }>): Promise<AlbumStatus> {
   const job = albumBusy.then(async () => {
@@ -224,6 +273,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.settingsSet, async (_e, patch: Partial<Settings>) => {
     const clean = { ...patch }
     if (!clean.adminPin) delete clean.adminPin
+    // Hỗ trợ từ xa chỉ bật/tắt được qua remoteSetEnabled (có hỏi PIN).
+    delete clean.remote
     const next = store.setSettings(clean)
     if (patch.camera?.driver) camera.setKind(next.camera.driver)
     if (patch.share) await startShare()
@@ -307,7 +358,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cameraSonyDriver, () => installSonyDriver(helperRoot))
   ipcMain.handle(IPC.cameraCapture, async () => {
     requireLicense()
-    return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`
+    try {
+      return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`
+    } catch (e) {
+      noteError(`Chụp lỗi: ${(e as Error).message}`)
+      throw e
+    }
   })
 
   // Lượt chụp
@@ -358,12 +414,6 @@ function registerIpc(): void {
   })
 
   // Máy in
-  /** Ghi lại lần in khung dải gần nhất để tra khi máy không cắt. */
-  const logCut = (printer: string | undefined, r: { cut?: string; cutDetail?: string; paper?: string }): void => {
-    if (process.platform !== 'win32') return
-    const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, printer ?? '(mặc định)', r.paper ?? '', r.cut ?? '', r.cutDetail ?? ''].join('\n')
-    fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
-  }
   ipcMain.handle(IPC.printerDriverSetup, async (_e, name?: string, devmode?: string) => {
     if (process.platform !== 'win32') return {}
     try {
@@ -414,6 +464,7 @@ function registerIpc(): void {
       store.updateSession({ ...rec, printed: rec.printed + copies })
       return { ok: true, printCount: updated?.printCount }
     } catch (e) {
+      noteError(`In lỗi: ${(e as Error).message}`)
       return { ok: false, error: (e as Error).message }
     }
   })
@@ -435,32 +486,7 @@ function registerIpc(): void {
       process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.Print-Scanner-Settings.extension' : 'ms-settings:printers'
     )
   )
-  ipcMain.handle(
-    IPC.printerTest,
-    async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string) => {
-      const s = store.getSettings()
-      const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
-      try {
-        // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
-        if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
-        fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
-        const size = inches ?? [4, 6]
-        const paper = strip ? '2x6' : (`${size[0]}x${size[1]}` as PaperKind)
-        const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
-        const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
-        if (strip) logCut(printerName || s.printer.name, r)
-        const note =
-          strip && r.cut === 'on'
-            ? 'đã yêu cầu driver cắt đôi. Nếu tờ in vẫn chưa cắt, bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
-            : strip && (r.cut === 'none' || r.cut === 'error')
-              ? 'app không tự bật được cắt đôi với driver này. Bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
-              : undefined
-        return { ok: true, note }
-      } catch (e) {
-        return { ok: false, error: (e as Error).message }
-      }
-    }
-  )
+  ipcMain.handle(IPC.printerTest, (_e, ...a: Parameters<typeof testPrint>) => testPrint(...a))
 
   ipcMain.handle(IPC.printerModel, (_e, name?: string) => {
     const n = name || store.getSettings().printer.name
@@ -536,6 +562,15 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateCheck, () => updater.check())
   ipcMain.handle(IPC.updateInstall, () => updater.install())
 
+  ipcMain.handle(IPC.remoteInfo, () => remote.info())
+  ipcMain.handle(IPC.remoteSetEnabled, async (_e, on: boolean, pin: string) => {
+    if (String(pin) !== store.getSettings().adminPin) return 'Sai mã PIN'
+    store.setSettings({ remote: { enabled: on === true } })
+    if (on === true) void remote.poke()
+    else void remote.signOff()
+    return null
+  })
+
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)
   ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
@@ -565,6 +600,7 @@ app.whenReady().then(async () => {
   // Kiểm tra bản mới lúc mở app và mỗi 6 giờ (chỉ báo, không tự cài giữa sự kiện).
   void updater.check()
   setInterval(() => void updater.check(), 6 * 60 * 60 * 1000)
+  void remote.poke()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

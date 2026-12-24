@@ -52,8 +52,8 @@ export class Updater {
     return this.st
   }
 
-  /** Tải bản mới, kiểm tra mã, thay app đã cài rồi mở lại. */
-  async install(): Promise<UpdateStatus> {
+  /** Tải bản mới, kiểm tra mã, thay app đã cài rồi mở lại. `ready`: chờ tới lúc được phép thay app (vd. khách chụp xong). */
+  async install(ready?: () => Promise<void>): Promise<UpdateStatus> {
     const m = this.manifest
     if (!m || this.st.state !== 'available' || !this.canInstall()) return this.st
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ronbooth-update-'))
@@ -74,6 +74,7 @@ export class Updater {
       await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())))
       if (hash.digest('hex') !== m.sha256) throw new Error('File tải về bị lỗi, thử lại.')
 
+      await ready?.()
       this.st = { ...this.st, state: 'installing', progress: 1 }
       const unpack = path.join(work, 'app')
       if (process.platform === 'win32') {

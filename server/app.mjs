@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
+import { createLockout, createRemote } from './remote.mjs'
 
 const DAY = 86400000
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -44,6 +45,8 @@ export function createApp(opts) {
   const db = new Db(path.join(opts.dataDir, 'db.json'))
   db.data.config ??= {}
   const cfg = db.data.config
+  const remote = createRemote({ db, now })
+  const lockout = createLockout({ now })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
     const [salt, h] = String(stored).split(':')
@@ -131,6 +134,23 @@ export function createApp(opts) {
       m.lastSeen = now()
       db.save()
       return [200, { key: keyFor(c, machine), account: account(c) }]
+    },
+
+    /** Hỗ trợ từ xa: booth gửi tình trạng, nhận lệnh đang chờ. */
+    async 'POST /api/remote/poll'(b) {
+      const email = norm(b.email)
+      const c = db.data.customers[email]
+      const machine = String(b.machineCode ?? '').trim().toUpperCase()
+      const m = c?.machines[machine]
+      if (!m || m.tokenHash !== sha(String(b.token ?? ''))) return [401, { error: 'Phiên đăng nhập không hợp lệ, đăng nhập lại.' }]
+      if (c.disabled) return [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }]
+      return [200, remote.poll(email, machine, b)]
+    },
+    async 'GET /api/admin/booths'() {
+      return [200, remote.list()]
+    },
+    async 'POST /api/admin/booth-command'(b) {
+      return remote.command(norm(b.email), String(b.machine ?? ''), b.type, b.args)
     },
 
     /** Lần đầu chưa có mật khẩu quản lý: cho đặt (không cần đăng nhập). */
@@ -274,13 +294,21 @@ export function createApp(opts) {
     }
     const fn = api[`${req.method} ${url.pathname}`]
     if (!fn) return send(404, { error: 'Không tìm thấy.' })
-    if (url.pathname.startsWith('/api/admin/') && !checkAdmin(req)) return send(401, { error: 'Sai mật khẩu quản lý.' })
+    if (url.pathname.startsWith('/api/admin/')) {
+      if (lockout.locked(req)) return send(429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' })
+      if (!checkAdmin(req)) {
+        lockout.fail(req)
+        return send(401, { error: 'Sai mật khẩu quản lý.' })
+      }
+      lockout.ok(req)
+    }
     let body = {}
     if (req.method === 'POST') {
       let raw = ''
       for await (const chunk of req) {
         raw += chunk
-        if (raw.length > 10000) return send(413, { error: 'Quá lớn.' })
+        // Tình trạng booth kèm danh sách máy in nên dài hơn các lệnh khác.
+        if (raw.length > (url.pathname === '/api/remote/poll' ? 60000 : 10000)) return send(413, { error: 'Quá lớn.' })
       }
       try {
         body = JSON.parse(raw || '{}')

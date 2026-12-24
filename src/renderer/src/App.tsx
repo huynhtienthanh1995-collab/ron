@@ -4,9 +4,12 @@ import Gallery from "./pages/Gallery";
 import Booth from "./pages/Booth";
 import Admin from "./pages/Admin";
 import { LicenseGate } from "./components/License";
+import { RemoteBridge } from "./components/Remote";
 
 export default function App(): React.JSX.Element {
   return (
+    <>
+    <RemoteBridge />
     <LicenseGate>
       <HashRouter>
         <Routes>
@@ -17,5 +20,6 @@ export default function App(): React.JSX.Element {
         </Routes>
       </HashRouter>
     </LicenseGate>
+    </>
   );
 }

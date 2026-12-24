@@ -1,4 +1,6 @@
 // Trang quản lý khách (một file HTML, gọi API bằng mật khẩu quản lý).
+import { boothsCss, boothsJs } from './admin-booths.mjs'
+
 export const adminPage = () => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RonBooth · Quản lý khách</title>
@@ -16,15 +18,18 @@ th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vert
 .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}.trial{background:#3a2a10;color:#ffb347}.lic{background:#103a22;color:#5fe39a}.exp{background:#3a1414;color:#ff8a8a}.off{background:#333;color:#aaa}
 .small{color:var(--muted);font-size:12px}.acts{display:flex;flex-wrap:wrap;gap:6px}.acts button{padding:4px 9px;font-size:13px}
 code{font-size:12px}
-</style></head><body>
+${boothsCss}</style></head><body>
 <div id="app"></div>
 <script>
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d }
+// Tên, email, tên máy in... do máy khách gửi lên: luôn đổi ký tự HTML trước khi đưa vào trang.
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
 const fmt = (t) => t ? new Date(t).toLocaleDateString('vi-VN') : ''
 let pw = sessionStorage.getItem('pw') || ''
 async function call(method, url, body) {
   const r = await fetch(url, { method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + pw }, body: body ? JSON.stringify(body) : undefined })
   const j = await r.json()
+  if (r.status === 429) { stopBooths(); login(j.error); throw new Error('429') }
   if (r.status === 401) { sessionStorage.removeItem('pw'); pw = ''; login('Sai mật khẩu'); throw new Error('401') }
   if (!r.ok) { alert(j.error); throw new Error(j.error) }
   return j
@@ -46,8 +51,8 @@ async function setup() {
 async function settings() {
   const s = await call('GET', '/api/admin/settings')
   const box = $('<div style="background:var(--panel);border-radius:12px;padding:16px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;max-width:640px"><b>Gmail gửi mã cho khách</b>'
-    + '<div class="small">' + (s.smtpSet ? 'Đang gửi bằng <b>' + s.smtpUser + '</b>. Nhập lại bên dưới nếu muốn đổi.' : '<span style="color:#ffb347">Chưa cài: khách chưa nhận được mã.</span>') + ' Mật khẩu ứng dụng (16 ký tự) tạo ở <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color:var(--acc)">myaccount.google.com/apppasswords</a>, tài khoản phải bật xác minh 2 bước.</div>'
-    + '<input id="su" placeholder="Địa chỉ Gmail" value="' + s.smtpUser + '"><input id="sp" type="password" placeholder="Mật khẩu ứng dụng 16 ký tự"><div><button class="pri" id="ss">Lưu và gửi thư thử</button> <span class="small" id="sm"></span></div></div>').firstChild
+    + '<div class="small">' + (s.smtpSet ? 'Đang gửi bằng <b>' + esc(s.smtpUser) + '</b>. Nhập lại bên dưới nếu muốn đổi.' : '<span style="color:#ffb347">Chưa cài: khách chưa nhận được mã.</span>') + ' Mật khẩu ứng dụng (16 ký tự) tạo ở <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color:var(--acc)">myaccount.google.com/apppasswords</a>, tài khoản phải bật xác minh 2 bước.</div>'
+    + '<input id="su" placeholder="Địa chỉ Gmail" value="' + esc(s.smtpUser) + '"><input id="sp" type="password" placeholder="Mật khẩu ứng dụng 16 ký tự"><div><button class="pri" id="ss">Lưu và gửi thư thử</button> <span class="small" id="sm"></span></div></div>').firstChild
   box.querySelector('#ss').onclick = async () => {
     box.querySelector('#sm').textContent = 'Đang gửi thử…'
     try { await call('POST', '/api/admin/smtp', { user: box.querySelector('#su').value, pass: box.querySelector('#sp').value }); box.querySelector('#sm').textContent = 'Đã lưu. Kiểm tra hộp thư để thấy thư thử.' } catch { box.querySelector('#sm').textContent = '' }
@@ -56,8 +61,8 @@ async function settings() {
 }
 function login(err) {
   const app = document.getElementById('app')
-  app.innerHTML = '<form class="login"><b style="color:var(--acc);letter-spacing:.3em;font-size:13px">RONBOOTH</b><h2 style="margin:0">Quản lý khách</h2><input type="password" placeholder="Mật khẩu quản lý" autofocus><button class="pri">Vào</button><div class="small" style="color:#ff8a8a">' + (err || '') + '</div></form>'
-  app.querySelector('form').onsubmit = (e) => { e.preventDefault(); pw = app.querySelector('input').value; sessionStorage.setItem('pw', pw); load() }
+  app.innerHTML = '<form class="login"><b style="color:var(--acc);letter-spacing:.3em;font-size:13px">RONBOOTH</b><h2 style="margin:0">Quản lý khách</h2><input type="password" placeholder="Mật khẩu quản lý" autofocus><button class="pri">Vào</button><div class="small" style="color:#ff8a8a">' + esc(err) + '</div></form>'
+  app.querySelector('form').onsubmit = (e) => { e.preventDefault(); pw = app.querySelector('input').value; sessionStorage.setItem('pw', pw); open_() }
 }
 function state(c, now) {
   if (c.disabled) return ['off', 'Đã khoá']
@@ -66,12 +71,23 @@ function state(c, now) {
   return c.trialEnd > now ? ['trial', 'Dùng thử đến ' + fmt(c.trialEnd)] : ['exp', 'Hết dùng thử ' + fmt(c.trialEnd)]
 }
 async function act(email, body) { await call('POST', '/api/admin/update', { email, ...body }); load() }
+function head(tab) {
+  const h = $('<header><b>RONBOOTH</b><h1>' + (tab === 'booths' ? 'Booth từ xa' : 'Quản lý khách') + '</h1>' + (tab === 'booths' ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>Khách</button><button data-t2>Booth từ xa</button></nav>')
+  h.querySelector('[data-out]').onclick = () => { sessionStorage.removeItem('pw'); location.reload() }
+  h.querySelector('[data-t1]').onclick = () => go('')
+  h.querySelector('[data-t2]').onclick = () => go('booths')
+  h.querySelector(tab === 'booths' ? '[data-t2]' : '[data-t1]').className = 'on'
+  return h
+}
+function go(tab) { history.replaceState(null, '', location.pathname + (tab ? '#' + tab : '')); open_() }
+function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else load().catch(() => {}) }
+${boothsJs}
 async function load() {
   const { customers, now } = await call('GET', '/api/admin/customers')
   const n = (f) => customers.filter(f).length
   const app = document.getElementById('app')
   app.innerHTML = ''
-  app.append($('<header><b>RONBOOTH</b><h1>Quản lý khách</h1><input id="q" placeholder="Tìm email, tên, số điện thoại"><button onclick="sessionStorage.removeItem(\\'pw\\');location.reload()">Thoát</button></header>'))
+  app.append(...head('').childNodes)
   const main = document.createElement('main'); app.append(main)
   main.append(await settings())
   main.append($('<div class="stats">' + [['Tổng khách', customers.length], ['Đang dùng thử', n(c => !c.disabled && c.licenseEnd == null && c.trialEnd > now)], ['Đã mua', n(c => c.licenseEnd === 0 || c.licenseEnd > now)], ['Hết hạn', n(c => state(c, now)[0] === 'exp')]].map(([l, v]) => '<div class="stat"><span>' + l + '</span><b>' + v + '</b></div>').join('') + '</div>'))
@@ -82,9 +98,9 @@ async function load() {
     for (const c of customers.filter(c => !q || [c.email, c.name, c.phone].join(' ').toLowerCase().includes(q))) {
       const [cls, label] = state(c, now)
       const tr = document.createElement('tr')
-      tr.innerHTML = '<td><b>' + (c.name || '') + '</b><br>' + c.email + '<br><span class="small">' + (c.phone || '') + ' · đăng ký ' + fmt(c.createdAt) + '</span></td>'
+      tr.innerHTML = '<td><b>' + esc(c.name) + '</b><br>' + esc(c.email) + '<br><span class="small">' + esc(c.phone) + ' · đăng ký ' + fmt(c.createdAt) + '</span></td>'
         + '<td><span class="tag ' + cls + '">' + label + '</span></td>'
-        + '<td class="small">' + c.machines.map(m => '<div><code>' + m.code + '</code> · ' + fmt(m.lastSeen) + ' <a href="#" data-rm="' + m.code + '" style="color:#ff8a8a">gỡ</a></div>').join('') + 'Tối đa ' + (c.maxMachines || 1) + ' máy</td>'
+        + '<td class="small">' + c.machines.map(m => '<div><code>' + esc(m.code) + '</code> · ' + fmt(m.lastSeen) + ' <a href="#" data-rm="' + esc(m.code) + '" style="color:#ff8a8a">gỡ</a></div>').join('') + 'Tối đa ' + (c.maxMachines || 1) + ' máy</td>'
         + '<td><div class="acts"><button data-d="30">+1 tháng</button><button data-d="90">+3 tháng</button><button data-d="365">+1 năm</button><button data-p>Vĩnh viễn</button><button data-t>+7 ngày thử</button><button data-m>Số máy</button><button data-r>Thu hồi</button><button data-x>' + (c.disabled ? 'Mở khoá' : 'Khoá') + '</button></div></td>'
       tr.querySelectorAll('[data-d]').forEach(b => b.onclick = () => act(c.email, { licenseDays: Number(b.dataset.d) }))
       tr.querySelector('[data-p]').onclick = () => act(c.email, { permanent: true })
@@ -100,5 +116,5 @@ async function load() {
   render('')
   app.querySelector('#q').oninput = (e) => render(e.target.value.toLowerCase())
 }
-fetch('/api/setup').then(r => r.json()).then(j => j.needsPassword ? setup() : pw ? load().catch(() => {}) : login())
+fetch('/api/setup').then(r => r.json()).then(j => j.needsPassword ? setup() : pw ? open_() : login())
 </script></body></html>`

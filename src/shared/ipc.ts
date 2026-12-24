@@ -1,3 +1,4 @@
+import type { RemoteInfo } from './remote'
 import type { CameraProp, CameraPropKey } from './camera-props'
 import type { UsbPrinter } from './printer-drivers'
 import type {
@@ -20,6 +21,8 @@ export interface RonBoothApi {
     get(): Promise<Settings>
     set(patch: Partial<Settings>): Promise<Settings>
     checkPin(pin: string): Promise<boolean>
+    /** Cài đặt vừa bị đổi từ xa: các màn đang mở cần đọc lại. */
+    onChanged(cb: () => void): () => void
   }
   events: {
     list(): Promise<BoothEvent[]>
@@ -128,6 +131,15 @@ export interface RonBoothApi {
     check(): Promise<UpdateStatus>
     install(): Promise<UpdateStatus>
   }
+  /** Hỗ trợ từ xa. */
+  remote: {
+    info(): Promise<RemoteInfo>
+    /** Bật/tắt, cần đúng PIN. Trả về câu báo lỗi hoặc null. */
+    setEnabled(on: boolean, pin: string): Promise<string | null>
+    onTestPage(cb: (req: { id: number; inches: [number, number]; strip: boolean }) => void): () => void
+    testPageReady(id: number, image: string): Promise<void>
+    onHome(cb: () => void): () => void
+  }
   app: {
     version(): Promise<string>
     platform(): Promise<string>
@@ -201,6 +213,12 @@ export const IPC = {
   updateStatus: 'update:status',
   updateCheck: 'update:check',
   updateInstall: 'update:install',
+  settingsChanged: 'settings:changed',
+  remoteInfo: 'remote:info',
+  remoteSetEnabled: 'remote:set-enabled',
+  remoteTestPage: 'remote:test-page',
+  remoteTestPageReady: 'remote:test-page-ready',
+  remoteHome: 'remote:home',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',

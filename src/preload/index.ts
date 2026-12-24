@@ -3,11 +3,18 @@ import { IPC, type RonBoothApi } from '@shared/ipc'
 
 const inv = ipcRenderer.invoke.bind(ipcRenderer)
 
+const on = <A extends unknown[]>(channel: string, cb: (...a: A) => void): (() => void) => {
+  const h = (_e: unknown, ...a: unknown[]): void => cb(...(a as A))
+  ipcRenderer.on(channel, h)
+  return () => ipcRenderer.off(channel, h)
+}
+
 const api: RonBoothApi = {
   settings: {
     get: () => inv(IPC.settingsGet),
     set: (p) => inv(IPC.settingsSet, p),
-    checkPin: (pin) => inv(IPC.settingsCheckPin, pin)
+    checkPin: (pin) => inv(IPC.settingsCheckPin, pin),
+    onChanged: (cb) => on(IPC.settingsChanged, cb)
   },
   events: {
     list: () => inv(IPC.eventsList),
@@ -101,6 +108,13 @@ const api: RonBoothApi = {
     status: () => inv(IPC.updateStatus),
     check: () => inv(IPC.updateCheck),
     install: () => inv(IPC.updateInstall)
+  },
+  remote: {
+    info: () => inv(IPC.remoteInfo),
+    setEnabled: (v, pin) => inv(IPC.remoteSetEnabled, v, pin),
+    onTestPage: (cb) => on(IPC.remoteTestPage, cb),
+    testPageReady: (id, image) => inv(IPC.remoteTestPageReady, id, image),
+    onHome: (cb) => on(IPC.remoteHome, cb)
   },
   app: {
     version: () => inv(IPC.appVersion),

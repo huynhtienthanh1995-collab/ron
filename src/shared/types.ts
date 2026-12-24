@@ -165,6 +165,8 @@ export interface Settings {
     /** Chép cả ảnh gốc từng tấm vào album; tắt thì chỉ chép ảnh in (đã ghép khung). Mặc định bật. */
     originals: boolean
   }
+  /** Hỗ trợ từ xa qua trang quản lý trên máy chủ. Mặc định tắt, bật bằng PIN trong Admin > Hệ thống. */
+  remote?: { enabled: boolean }
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number
   kiosk: boolean
