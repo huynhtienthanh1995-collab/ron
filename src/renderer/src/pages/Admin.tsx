@@ -787,7 +787,8 @@ function PrinterTab(): React.JSX.Element {
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
         trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows app tự bật cắt đôi cho khung dải và tắt cho khung khác.
         Nếu máy vẫn không cắt, bấm Cài đặt driver ở máy in thứ 2, bật &quot;2inch cut&quot;; ở máy in chính cũng bấm Cài đặt driver và để &quot;2inch cut&quot; tắt. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
-        thì vẫn theo máy in riêng đó. Khung A4 cần máy in có khổ A4; nếu máy chừa lề trắng làm mất viền khung thì thu nhỏ khung trong Căn chỉnh khi in (thử 95%).
+        thì vẫn theo máy in riêng đó. Khung A4 cần máy in có khổ A4; máy in thường chừa lề trắng khoảng 3 mm nên viền khung sát mép sẽ mất:
+        thu nhỏ khung trong Căn chỉnh khi in (thử 96%), hoặc bấm Cài đặt driver ở ô Máy in khổ A4 rồi bật &quot;Borderless&quot; để in tràn viền.
       </p>
       <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
     </div>
