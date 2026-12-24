@@ -52,7 +52,7 @@ const stopServer = (): void => {
   srv.close()
   srv.closeAllConnections()
 }
-const newWeb = (): WebAlbum => new WebAlbum({ store, session: () => session, shrink: (b) => b, wait: (ms) => Math.min(ms, 30) })
+const newWeb = (): WebAlbum => new WebAlbum({ store, session: () => session, shrink: (b) => b, thumb: (b) => b, wait: (ms) => Math.min(ms, 30) })
 const shoot = (over = {}): SessionRecord => store.saveSession({ eventId: store.listEvents()[0].id, templateId: 't', composite: jpg, photos: [jpg, jpg], ...over })
 const idle = async (): Promise<void> => {
   for (let i = 0; i < 200 && web.status().waiting; i++) await new Promise((r) => setTimeout(r, 10))
@@ -229,6 +229,92 @@ describe('Trang web tải ảnh', () => {
     })
     await new Promise((r) => setTimeout(r, 50))
     expect((await page(url!)).status).toBe(200)
+  })
+
+  it('album cả sự kiện gom các lượt đã lên web, mới nhất trước, có ảnh nhỏ', async () => {
+    const ev = store.listEvents()[0]
+    const a = shoot()
+    const b = store.saveSession({ eventId: ev.id, templateId: '', composite: gif, photos: [], kind: 'boomerang' })
+    const la = await web.link(a.id)
+    const lb = await web.link(b.id)
+    await idle()
+    const { url, note } = await web.eventLink(ev.id)
+    expect(note).toBeNull()
+    expect(url).toMatch(/\/e\/[A-Za-z0-9_-]{22}$/)
+    const p = await page(url!)
+    expect(p.html).toContain('2 lượt chụp')
+    const [ia, ib] = [la, lb].map((x) => x.url!.split('/').at(-1)!)
+    expect(p.html).toContain(`/a/${ia}/thumb.jpg`)
+    expect(p.html).toContain(`/a/${ib}/ronbooth-boomerang.gif`)
+    expect((await fetch(`${base}/a/${ia}/thumb.jpg`)).status).toBe(200)
+    // Trang của từng khách không lộ link album và không tính ảnh nhỏ.
+    const one = await page(la.url!)
+    expect(one.html).not.toContain(url!.split('/').at(-1)!)
+    expect(one.html).toContain('3 ảnh')
+    // Xoá một lượt thì mất khỏi album.
+    web.removed(store.getSession(ev.id, a.id)!)
+    await idle()
+    expect((await page(url!)).html).toContain('1 lượt chụp')
+    t += 31 * DAY
+    expect((await page(url!)).html).toContain('Chưa có ảnh')
+  })
+
+  it('lượt đã lên web từ bản cũ được đưa vào album, sự kiện khác không lẫn', async () => {
+    const ev = store.listEvents()[0]
+    const a = shoot()
+    await web.link(a.id)
+    await idle()
+    // Giả như bản cũ: chưa có album.
+    fs.rmSync(path.join(dir, 'booth/web-events.json'))
+    const { url } = await web.eventLink(ev.id)
+    await idle()
+    expect((await page(url!)).html).toContain('1 lượt chụp')
+    const other = store.saveEvent({ ...ev, id: 'ev-khac', name: 'Khác' })
+    const o = await web.eventLink(other.id)
+    expect(o.url).not.toBe(url)
+    expect((await page(o.url!)).html).toContain('Chưa có ảnh')
+  })
+
+  it('đổi link album: link cũ thôi mở được, ảnh cũ và mới đều vào link mới', async () => {
+    const ev = store.listEvents()[0]
+    await web.link(shoot().id)
+    await idle()
+    const old = (await web.eventLink(ev.id)).url!
+    const next = (await web.renewEvent(ev.id)).url!
+    expect(next).not.toBe(old)
+    expect((await page(old)).status).toBe(410)
+    const b = shoot()
+    await web.link(b.id)
+    await idle()
+    expect((await page(next)).html).toContain('2 lượt chụp')
+    web.removed(store.getSession(ev.id, b.id)!)
+    await idle()
+    expect((await page(next)).html).toContain('1 lượt chụp')
+  })
+
+  it('album: chia trang, mất mạng vẫn có link, tài khoản khác không chiếm được mã', async () => {
+    const ev = store.listEvents()[0]
+    const { url } = await web.eventLink(ev.id)
+    const id = url!.split('/').at(-1)!
+    const file = path.join(dir, 'server/album-events', `${id}.json`)
+    const e = JSON.parse(fs.readFileSync(file, 'utf8'))
+    e.items = Array.from({ length: 61 }, (_, i) => ({ id: String(i).padStart(22, '0'), pic: 'thumb.jpg', at: i, until: t + DAY }))
+    fs.writeFileSync(file, JSON.stringify(e))
+    expect((await page(url!)).html.match(/<li>/g)).toHaveLength(60)
+    expect((await page(`${url}?p=2`)).html.match(/<li>/g)).toHaveLength(1)
+    expect((await page(`${url}?p=abc`)).status).toBe(200)
+    const g = await login('khac@gmail.com', 'EEEE-EEEE-EEEE')
+    const who = { email: g.email, token: g.token, machineCode: g.machineCode }
+    expect((await post('/api/web/event', { ...who, id })).status).toBe(403)
+    await admin({ email: g.email, company: true })
+    expect((await post('/api/web/event', { ...who, id })).status).toBe(409)
+    await post('/api/web/event', { ...who, id: 'k'.repeat(22), old: id })
+    expect((await page(url!)).html).toContain('61 lượt chụp')
+    stopServer()
+    const off = await web.eventLink(ev.id)
+    expect(off.url).toBe(url)
+    expect(off.note).toContain('Mạng')
+    await start()
   })
 
   it('nhận ra ảnh có thẻ xoay EXIF', () => {

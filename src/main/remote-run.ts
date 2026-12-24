@@ -31,6 +31,8 @@ interface Ctx {
   applySettings(patch: Partial<Settings>): Promise<void>
   /** Bắt đầu gửi hình trực tiếp cho người đang xem. */
   startLive(): Promise<void>
+  /** Link album web của sự kiện, null nếu chưa có. */
+  webAlbum?(eventId: string): string | null
   /** Lưu sự kiện và tạo album của sự kiện. */
   saveEvent(ev: BoothEvent): void
   testPrint(printer: string | undefined, size: string | undefined, strip: boolean, inches: [number, number], image: string, devmode?: string): Promise<{ ok: boolean; error?: string; note?: string }>
@@ -127,7 +129,7 @@ export class RemoteRunner {
     return {
       level: REMOTE_LEVEL,
       ...(({ photos, live, byMain, refused }) => ({ photos, live, byMain, refused }))(this.c.allow()),
-      albumUrl: ev?.albumUrl ?? '',
+      albumUrl: (ev && s.share.qrSource === 'web' && this.c.webAlbum?.(ev.id)) || ev?.albumUrl || '',
       name: os.hostname(),
       version: app.getVersion(),
       platform: process.platform,

@@ -61,9 +61,12 @@ export interface BoothEvent {
   guestGallery?: boolean
   /**
    * Link album cả sự kiện (thư mục Google Drive đã chia sẻ "Bất kỳ ai có đường liên kết", album Synology Photos...).
-   * Có link thì màn cảm ơn và màn xem ảnh hiện thêm mã QR mở album. Khách cần có internet để mở.
+   * Có link thì màn xem ảnh hiện thêm mã QR mở album. Khách cần có internet để mở.
+   * Khi mã QR đang mở trang web (share.qrSource = 'web') thì album cũng mở trang web, link này chỉ để dự phòng.
    */
   albumUrl?: string
+  /** Hiện mã QR album cả sự kiện cho khách ở màn xem ảnh. Mặc định bật. */
+  albumQr?: boolean
   /** albumUrl do app tự lấy từ thư mục Google Drive của sự kiện (đổi tên sự kiện thì app tự cập nhật). */
   albumAuto?: boolean
   /** Số giây hiện to ảnh vừa chụp trước khi chụp tấm tiếp theo (mặc định 2, 0 = không hiện). */

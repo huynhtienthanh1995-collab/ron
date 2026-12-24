@@ -257,13 +257,18 @@ function EventsTab(): React.JSX.Element {
           Cho khách in ảnh từ điện thoại (nút &quot;In ảnh từ điện thoại&quot; trên màn chào, khách quét mã QR để gửi ảnh; cần bật chia sẻ QR)
         </label>
         <label>
-          Link album cả sự kiện cho khách. Để trống: nếu đã chọn thư mục Google Drive ở tab Album, app tự tạo thư mục sự kiện và tự điền link
+          Link album cả sự kiện cho khách (không dùng khi mã QR đang mở trang web tải ảnh). Để trống: nếu đã chọn thư mục Google Drive ở tab Album, app tự tạo thư mục sự kiện và tự điền link
           sau khi lưu (vài giây). Có thể dán link khác (Synology Photos…)
           <input
             placeholder="https://drive.google.com/drive/folders/…"
             value={edit.albumUrl ?? ''}
             onChange={(e) => setEdit({ ...edit, albumUrl: e.target.value.trim() || undefined, albumAuto: false })}
           />
+        </label>
+        {events.some((e) => e.id === edit.id) && <EventWebAlbum eventId={edit.id} />}
+        <label className="check">
+          <input type="checkbox" checked={edit.albumQr !== false} onChange={(e) => set('albumQr', e.target.checked)} />
+          Cho khách thấy mã QR album cả sự kiện (ai quét được đều xem được ảnh của mọi khách; tắt thì bạn tự gửi link)
         </label>
         <label className="check">
           <input type="checkbox" checked={edit.guestGallery !== false} onChange={(e) => set('guestGallery', e.target.checked)} />
@@ -901,6 +906,49 @@ function PrinterBox({
       </button>
       {msg && <p>{msg}</p>}
       <PrintAdjustBox paper={paperOf(inches ?? [4, 6], strip)} value={adjust} onChange={onAdjust} onTest={test} />
+    </div>
+  )
+}
+
+/** Link album cả sự kiện trên trang web: chép gửi chủ tiệc, hoặc đổi link khi lỡ gửi nhầm. */
+function EventWebAlbum({ eventId }: { eventId: string }): React.JSX.Element | null {
+  const [link, setLink] = useState<{ url: string | null; note: string | null } | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    void window.ronbooth.settings.get().then(async (s) => {
+      if (s.share.qrSource !== 'web') return
+      const r = await window.ronbooth.share.albumLink(eventId)
+      setLink(r.web ? r : { url: null, note: r.note })
+    })
+  }, [eventId])
+  if (!link) return null
+  return (
+    <div>
+      <p className="hint">Album cả sự kiện trên trang web, gồm các lượt chụp đã đưa lên web:</p>
+      {link.url && (
+        <div className="row">
+          <code className="album-link">{link.url}</code>
+          <button
+            className="ghost"
+            onClick={() => void navigator.clipboard.writeText(link.url!).then(() => setMsg('Đã chép link.'), () => setMsg('Không chép được, hãy chọn link rồi chép tay.'))}
+          >
+            Chép link
+          </button>
+          <button
+            className="ghost"
+            onClick={async () => {
+              if (!window.confirm('Đổi link album? Link và mã QR album cũ sẽ không mở được nữa.')) return
+              const r = await window.ronbooth.share.albumRenew(eventId)
+              setLink({ url: r.url, note: null })
+              setMsg(r.note ?? 'Đã đổi link album.')
+            }}
+          >
+            Đổi link
+          </button>
+        </div>
+      )}
+      {link.note && <p className="err">{link.note}</p>}
+      {msg && <p className="hint">{msg}</p>}
     </div>
   )
 }

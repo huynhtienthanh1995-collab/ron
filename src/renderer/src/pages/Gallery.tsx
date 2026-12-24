@@ -29,6 +29,7 @@ export default function Gallery(): React.JSX.Element {
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<SessionRecord | null>(null);
   const [showAlbum, setShowAlbum] = useState(false);
+  const [album, setAlbum] = useState<{ url: string | null; note: string | null }>({ url: null, note: null });
 
   useIdle(settings?.idleResetSec ?? 90, home);
 
@@ -41,6 +42,7 @@ export default function Gallery(): React.JSX.Element {
       setSettings(s);
       setEv(e);
       setSessions(e ? await window.ronbooth.session.list(e.id) : []);
+      if (e && e.albumQr !== false) setAlbum(await window.ronbooth.share.albumLink(e.id));
     })();
   }, []);
 
@@ -73,7 +75,7 @@ export default function Gallery(): React.JSX.Element {
       <header className="gallery-head">
         <h2>Ảnh đã chụp</h2>
         <div className="row">
-          {ev?.albumUrl && (
+          {album.url && (
             <button className="primary" onClick={() => setShowAlbum(true)}>
               Album cả sự kiện
             </button>
@@ -112,11 +114,12 @@ export default function Gallery(): React.JSX.Element {
           )}
         </div>
       )}
-      {showAlbum && ev?.albumUrl && (
+      {showAlbum && album.url && (
         <div className="gallery-detail" onClick={() => setShowAlbum(false)}>
           <div className="album-card" onClick={(e) => e.stopPropagation()}>
             <h2>Album ảnh cả sự kiện</h2>
-            <AlbumQr url={ev.albumUrl} size={320} />
+            <AlbumQr url={album.url} size={320} />
+            {album.note && <p className="hint">{album.note}</p>}
             <p className="hint">
               Điện thoại cần có internet (4G hoặc Wi‑Fi có mạng) để mở album.
             </p>

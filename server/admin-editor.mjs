@@ -238,7 +238,7 @@ const FILTERS = [['none', 'Gốc'], ['bw', 'Đen trắng'], ['noir', 'Noir'], ['
 const EVENT_FIELDS = [
   ['name', 'Tên sự kiện', 'text'], ['welcomeText', 'Lời chào trên màn hình', 'text'], ['date', 'Ngày', 'date'], ['accentColor', 'Màu chủ đạo', 'color'],
   ['countdownSec', 'Đếm ngược (giây)', 'number', [1, 10]], ['reviewSec', 'Xem lại mỗi ảnh (giây, 0 = tắt)', 'number', [0, 10, .5]], ['copies', 'Số bản in mặc định', 'number', [1, 10]], ['printLimit', 'Giới hạn tờ in (0 = không giới hạn)', 'number', [0, 100000]],
-  ['albumUrl', 'Link album cho khách (trống = app tự điền nếu có Google Drive)', 'text', 'https://…'], ['phoneUpload', 'Cho khách in ảnh từ điện thoại', 'check'], ['guestGallery', 'Cho khách xem lại ảnh đã chụp', 'check'],
+  ['albumUrl', 'Link album cho khách (không dùng khi mã QR mở trang web)', 'text', 'https://…'], ['phoneUpload', 'Cho khách in ảnh từ điện thoại', 'check'], ['guestGallery', 'Cho khách xem lại ảnh đã chụp', 'check'], ['albumQr', 'Cho khách thấy mã QR album cả sự kiện', 'check'],
   [0, 'Màn hình chụp', 'head'],
   ['shootLiveView', 'Hiện hình máy ảnh lúc đếm ngược', 'check'], ['shootCrop', 'Cắt hình xem trước đúng tỉ lệ ô ảnh', 'check'], ['shootFlash', 'Chớp trắng khi chụp', 'check'], ['shootThumbs', 'Hiện ảnh nhỏ các tấm đã chụp', 'check'], ['shootCancel', 'Nút Huỷ cho khách', 'check'],
   ['thumbPosition', 'Vị trí ảnh nhỏ', 'select', [['bottom', 'Dưới'], ['top', 'Trên'], ['left', 'Trái'], ['right', 'Phải']]], ['cheeseText', 'Chữ hiện lúc chụp (trống = tắt)', 'text'],
@@ -249,7 +249,7 @@ const EVENT_FIELDS = [
   [0, 'Phông xanh', 'head'],
   ['gs.enabled', 'Bật phông xanh', 'check'], ['gs.color', 'Màu cần xoá', 'color'], ['gs.tolerance', 'Độ nhạy (0-100)', 'number', [0, 100]], ['gs.smoothness', 'Độ mịn viền (0-100)', 'number', [0, 100]], ['gs.pick', 'Chọn ảnh nền', 'select', [['guest', 'Khách tự chọn'], ['cycle', 'Tự đổi mỗi lượt']]]
 ]
-const EVENT_DEFAULT = { reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, shootLiveView: true, shootCrop: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false }
+const EVENT_DEFAULT = { reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false }
 
 function eventsPanel(getBooth) {
   const p = panel(getBooth)

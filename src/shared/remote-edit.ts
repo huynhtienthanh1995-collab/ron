@@ -41,6 +41,7 @@ const EVENT = {
   accentColor: color,
   phoneUpload: bool,
   guestGallery: bool,
+  albumQr: bool,
   reviewSec: num(0, 10, false),
   shootLiveView: bool,
   shootCrop: bool,

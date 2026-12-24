@@ -328,3 +328,9 @@ p.ok { color: #5fd38d; }
 .gif-side > img:first-child { max-width: 100%; max-height: 40vh; border-radius: 6px; box-shadow: 0 6px 24px #000; }
 .gif-side .qr, .gallery-card .gif-side .qr { width: 160px; height: 160px; padding: 8px; }
 .gif-side p { margin: 0; }
+.album-link {
+  flex: 1 1 320px;
+  align-self: center;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

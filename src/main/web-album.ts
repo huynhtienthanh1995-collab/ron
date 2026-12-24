@@ -13,6 +13,8 @@ interface Deps {
   session(): RemoteSession | null
   /** Thu nhỏ ảnh lẻ trước khi gửi (ảnh máy ảnh 10 MB thì mạng sự kiện gửi rất lâu). */
   shrink(jpeg: Buffer): Buffer
+  /** Ảnh nhỏ của ảnh in, dùng trong album cả sự kiện. */
+  thumb(jpeg: Buffer): Buffer
   /** Đổi thời gian chờ khi kiểm thử. */
   wait?(ms: number): number
 }
@@ -20,6 +22,8 @@ interface Deps {
 const RETRY = [5000, 15000, 30000, 60000, 120000]
 /** Khách đang đứng chờ mã QR: hỏi máy chủ tối đa chừng này rồi hiện mã luôn. */
 const QR_WAIT = 4000
+/** Trùng tên trong server/albums.mjs. */
+const THUMB = 'thumb.jpg'
 const GIF_WAIT = 2 * 60 * 1000
 
 /** Máy chủ trả lời nhưng không nhận (sai tài khoản, chưa cập nhật, đầy ổ). */
@@ -43,6 +47,8 @@ export function webFiles(rec: SessionRecord): string[] {
  */
 export class WebAlbum {
   private readonly queue: JsonFile<Job[]>
+  /** Mã album web của từng sự kiện. Để riêng khỏi sự kiện: nhân bản hay sửa sự kiện không làm lẫn hoặc mất mã. */
+  private readonly events: JsonFile<Record<string, string>>
   private timer: NodeJS.Timeout | null = null
   private running = false
   private again = false
@@ -53,6 +59,7 @@ export class WebAlbum {
 
   constructor(private readonly deps: Deps) {
     this.queue = new JsonFile(path.join(deps.store.dataDir, 'web-queue.json'), () => [])
+    this.events = new JsonFile(path.join(deps.store.dataDir, 'web-events.json'), () => ({}))
   }
 
   status(): WebAlbumStatus {
@@ -66,7 +73,7 @@ export class WebAlbum {
     const s = this.deps.session()
     if (!rec) return { url: null, note: null }
     if (!s) return { url: null, note: 'Booth chưa đăng nhập nên chưa dùng được trang web.' }
-    if (!rec.webId) rec = store.patchSession(rec.eventId, rec.id, (r) => ({ webId: r.webId ?? crypto.randomBytes(16).toString('base64url') }))
+    if (!rec.webId) rec = store.patchSession(rec.eventId, rec.id, (r) => ({ webId: r.webId ?? newId() }))
     if (!rec?.webId) return { url: null, note: null }
     let note: string | null = null
     try {
@@ -86,6 +93,67 @@ export class WebAlbum {
     return { url: `${s.server}/a/${rec.webId}`, note }
   }
 
+  /** Mã album của sự kiện; tạo lần đầu thì đưa luôn các lượt đã lên web trước đó vào album. */
+  private eventId(eventId: string): string {
+    const all = this.events.read()
+    if (Object.hasOwn(all, eventId)) return all[eventId]
+    return this.setEvent(eventId)
+  }
+
+  private setEvent(eventId: string): string {
+    const id = newId()
+    this.events.write({ ...this.events.read(), [eventId]: id })
+    this.addAll(this.deps.store.listSessions(eventId).filter((r) => r.webId).map((r) => ({ eventId, sessionId: r.id })))
+    void this.run()
+    return id
+  }
+
+  /** Link album nếu sự kiện đã có, không hỏi máy chủ. */
+  eventUrl(eventId: string): string | null {
+    const all = this.events.read()
+    const s = this.deps.session()
+    return s && Object.hasOwn(all, eventId) ? `${s.server}/e/${all[eventId]}` : null
+  }
+
+  private postEvent(eventId: string, id: string, timeout: number, old?: string): Promise<unknown> {
+    const ev = this.deps.store.getEvent(eventId)
+    return this.post('/api/web/event', { id, old, title: ev?.name ?? '', accent: ev?.accentColor }, timeout)
+  }
+
+  /** Link album cả sự kiện trên web. */
+  async eventLink(eventId: string): Promise<WebLink> {
+    if (!this.deps.session()) return { url: null, note: 'Booth chưa đăng nhập nên chưa dùng được trang web.' }
+    try {
+      try {
+        await this.postEvent(eventId, this.eventId(eventId), QR_WAIT)
+      } catch (e) {
+        if (!(e instanceof Refused && e.status === 409)) throw e
+        // Booth đã đổi tài khoản: mã cũ thuộc tài khoản trước, tạo album mới.
+        await this.postEvent(eventId, this.setEvent(eventId), QR_WAIT)
+      }
+    } catch (e) {
+      if (e instanceof Refused && e.status < 500) {
+        this.error = e.message
+        return { url: null, note: 'Chưa dùng được album trên trang web.' }
+      }
+      return { url: this.eventUrl(eventId), note: 'Mạng tại quầy đang chậm hoặc mất, album có thể chưa đủ ảnh.' }
+    }
+    return { url: this.eventUrl(eventId), note: null }
+  }
+
+  /** Đổi link album: ảnh chuyển sang link mới, link cũ thôi mở được. Cần có mạng. */
+  async renewEvent(eventId: string): Promise<WebLink> {
+    const old = this.events.read()[eventId]
+    const id = newId()
+    try {
+      await this.postEvent(eventId, id, 15000, old)
+    } catch (e) {
+      return { url: this.eventUrl(eventId), note: `Chưa đổi được link: ${e instanceof Refused ? e.message : 'không kết nối được máy chủ.'}` }
+    }
+    this.events.write({ ...this.events.read(), [eventId]: id })
+    return { url: this.eventUrl(eventId), note: null }
+  }
+
   /** Lượt đã có trang web vừa có thêm ảnh (GIF). */
   changed(rec: SessionRecord): void {
     if (rec.webId) this.add({ eventId: rec.eventId, sessionId: rec.id })
@@ -97,8 +165,13 @@ export class WebAlbum {
   }
 
   private add(job: Job): void {
+    this.addAll([job])
+  }
+
+  private addAll(jobs: Job[]): void {
+    if (!jobs.length) return
     const list = this.queue.read()
-    if (!list.some((j) => same(j, job))) this.queue.write([...list, job])
+    this.queue.write([...list, ...jobs.filter((job) => !list.some((j) => same(j, job)))])
     this.fails = 0
     void this.run()
   }
@@ -170,13 +243,20 @@ export class WebAlbum {
     const rec = this.deps.store.getSession(job.eventId, job.sessionId)
     if (!rec?.webId) return
     const have = await this.open(rec, 15000)
+    if (!have.includes(THUMB) && this.names(rec).includes(THUMB)) {
+      await this.upload(rec.webId, THUMB, this.deps.thumb(await fs.promises.readFile(rec.compositeFile)))
+    }
     for (const file of webFiles(rec)) {
       const name = path.basename(file)
       if (have.includes(name) || !fs.existsSync(file)) continue
       const raw = await fs.promises.readFile(file)
       const body = rec.photoFiles.includes(file) ? this.deps.shrink(raw) : raw
-      await this.send(`/api/web/file?id=${rec.webId}&name=${encodeURIComponent(name)}`, body, { 'content-type': 'application/octet-stream', 'x-booth': this.header() }, 180000)
+      await this.upload(rec.webId, name, body)
     }
+  }
+
+  private async upload(id: string, name: string, body: Buffer): Promise<void> {
+    await this.send(`/api/web/file?id=${id}&name=${encodeURIComponent(name)}`, body, { 'content-type': 'application/octet-stream', 'x-booth': this.header() }, 180000)
   }
 
   /** Báo máy chủ danh sách ảnh của lượt; trả về các ảnh đã lên. */
@@ -189,6 +269,8 @@ export class WebAlbum {
         title: ev?.name ?? '',
         accent: ev?.accentColor,
         days: this.deps.store.getSettings().share.webDays ?? 30,
+        shotAt: rec.createdAt,
+        event: { id: this.eventId(rec.eventId), title: ev?.name ?? '', accent: ev?.accentColor },
         files: this.names(rec)
       },
       timeout
@@ -200,6 +282,7 @@ export class WebAlbum {
   private names(rec: SessionRecord): string[] {
     const out = webFiles(rec).filter((f) => fs.existsSync(f)).map((f) => path.basename(f))
     if (rec.gifPending && !rec.gifFile && Date.now() - rec.createdAt < GIF_WAIT) out.splice(1, 0, GIF_NAME)
+    if (out[0]?.endsWith('.jpg') && fs.existsSync(rec.compositeFile)) out.push(THUMB)
     return out
   }
 
@@ -235,6 +318,8 @@ export class WebAlbum {
     return j
   }
 }
+
+const newId = (): string => crypto.randomBytes(16).toString('base64url')
 
 function same(a: Job, b: Job): boolean {
   return 'remove' in a ? 'remove' in b && a.remove === b.remove : 'sessionId' in b && a.sessionId === b.sessionId && a.eventId === b.eventId

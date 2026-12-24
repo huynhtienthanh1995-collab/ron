@@ -196,7 +196,7 @@ function saveEvent(ev: BoothEvent): BoothEvent {
 }
 
 const allow = (): ReturnType<typeof remoteState> => remoteState(store.getSettings().remote, license.session()?.email)
-const runner: RemoteRunner = new RemoteRunner({ allow, account: () => license.session()?.email, store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start() })
+const runner: RemoteRunner = new RemoteRunner({ allow, account: () => license.session()?.email, store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start(), webAlbum: (id) => web.eventUrl(id) })
 const live: LiveStream = new LiveStream({
   session: () => license.session(),
   allowed: () => allow().live,
@@ -227,7 +227,7 @@ const remote = new RemoteClient({
   run: (cmd, file) => runner.run(cmd, file)
 })
 
-const web = new WebAlbum({
+const web: WebAlbum = new WebAlbum({
   store,
   session: () => license.session(),
   shrink: (jpeg) => {
@@ -237,6 +237,11 @@ const web = new WebAlbum({
     const { width, height } = img.getSize()
     const k = 2400 / Math.max(width, height)
     return (k < 1 ? img.resize({ width: Math.round(width * k), quality: 'good' }) : img).toJPEG(88)
+  },
+  thumb: (jpeg) => {
+    const img = nativeImage.createFromBuffer(jpeg)
+    if (img.isEmpty()) return jpeg
+    return (img.getSize().width > 480 ? img.resize({ width: 480, quality: 'good' }) : img).toJPEG(78)
   }
 })
 
@@ -588,6 +593,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.shareDriveLink, (_e, id: string, what?: 'gif') => driveLink(id, what))
   ipcMain.handle(IPC.shareWebLink, (_e, id: string) => web.link(id))
   ipcMain.handle(IPC.shareWebStatus, () => web.status())
+  ipcMain.handle(IPC.shareAlbumLink, async (_e, id: string) => {
+    const ev = store.getEvent(id)
+    if (!ev) return { url: null, note: null, web: false }
+    if (store.getSettings().share.qrSource === 'web') {
+      const w = await web.eventLink(id)
+      if (w.url) return { ...w, web: true }
+      return { url: ev.albumUrl ?? null, note: w.note, web: false }
+    }
+    return { url: ev.albumUrl ?? null, note: null, web: false }
+  })
+  ipcMain.handle(IPC.shareAlbumRenew, (_e, id: string) => web.renewEvent(id))
 
   // Khách gửi ảnh từ điện thoại
   ipcMain.handle(IPC.uploadStart, (e) => {
@@ -671,7 +687,7 @@ app.whenReady().then(async () => {
   updater = new Updater()
   updater.cleanOldDownloads()
   // Cho phép giao diện dùng camera (webcam / HDMI capture).
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'))
   camera.setKind(store.getSettings().camera.driver)
   registerIpc()
   await startShare()

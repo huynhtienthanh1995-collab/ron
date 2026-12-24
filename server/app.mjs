@@ -60,7 +60,7 @@ export function createApp(opts) {
   const cfg = db.data.config
   const remote = createRemote({ db, now })
   const lockout = createLockout({ now })
-  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), now, freeBytes: opts.freeBytes })
+  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, freeBytes: opts.freeBytes })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
     const [salt, h] = String(stored).split(':')
@@ -118,6 +118,11 @@ export function createApp(opts) {
     async 'POST /api/web/album'(b) {
       const who = webBooth(boothOf(b))
       return who.error ?? albums.open(who, b)
+    },
+    /** Link album cả sự kiện, hoặc đổi link. */
+    async 'POST /api/web/event'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? albums.event(who, b)
     },
     async 'POST /api/web/remove'(b) {
       const who = boothOf(b)
@@ -388,6 +393,7 @@ export function createApp(opts) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(adminPage())
     }
+    if (req.method === 'GET' && url.pathname.startsWith('/e/')) return albums.serveEvent(url, res)
     if (req.method === 'GET' && url.pathname.startsWith('/a/')) return albums.serve(url, res)
     if (req.method === 'GET' && url.pathname === '/api/health') return send(200, { ok: true })
 

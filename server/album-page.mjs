@@ -22,16 +22,22 @@ p{margin:0;color:#b8b8b8}
 .btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
 figure{margin:28px 0 0}
 figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto;border-radius:8px;background:#222}
+.wide{max-width:1080px}
+.grid{list-style:none;margin:24px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.grid a{display:block;border-radius:8px;background:#222;color:#b8b8b8;text-decoration:none;overflow:hidden;font-size:14px;padding-bottom:6px}
+.grid a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#1a1a1a;margin-bottom:6px}
+.pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
 .tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
 .dot{width:36px;height:36px;margin:28px auto 16px;border:3px solid #444;border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.dot{animation-duration:4s}}`
 
-const shell = (title, accent, body, script = '') => `<!doctype html>
+const shell = (title, accent, body, script = '', wide = false) => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#111111">
 <title>${esc(title)}</title><style>:root{--accent:${accent};--ink:${inkOn(accent)}}
-${CSS}</style></head><body><div class="wrap">${body}</div>${script}</body></html>`
+${CSS}</style></head><body><div class="wrap${wide ? ' wide' : ''}">${body}</div>${script}</body></html>`
 
 export const messagePage = (title, text) => shell(title, '#e8505b', `<h1>${esc(title)}</h1><p>${esc(text)}</p>`)
 
@@ -40,6 +46,22 @@ function label(name) {
   if (name === 'ronbooth-boomerang.gif') return 'Tải Boomerang'
   if (name.endsWith('.gif')) return 'Tải ảnh động (GIF)'
   return `Tải ảnh ${/\d+/.exec(name)[0]}`
+}
+
+/** Album cả sự kiện: lưới ảnh nhỏ, bấm vào là mở trang tải ảnh của lượt đó. */
+export function eventPage(e) {
+  const time = (t) => {
+    const d = new Date(t + 7 * 3600000).toISOString()
+    return `${d.slice(11, 16)} ngày ${d.slice(8, 10)}/${d.slice(5, 7)}`
+  }
+  const title = e.title || 'Album sự kiện'
+  const link = (p, text) => `<a class="btn plain" href="/e/${e.id}?p=${p}">${text}</a>`
+  const grid = e.items.map((x) => `<li><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${time(x.at)}</a></li>`).join('')
+  const pager = e.pages > 1 ? `<nav class="pager" aria-label="Chuyển trang">${e.page > 1 ? link(e.page - 1, 'Mới hơn') : ''}<span>Trang ${e.page}/${e.pages}</span>${e.page < e.pages ? link(e.page + 1, 'Cũ hơn') : ''}</nav>` : ''
+  const body = `<h1>${esc(title)}</h1>${
+    e.total ? `<p>${e.total} lượt chụp. Bấm vào ảnh để xem và lưu về máy.</p><ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
+  }`
+  return shell(title, e.accent, body, '', true)
 }
 
 /** a: { id, title, accent, ready, total, fresh, expiresAt }. Chưa có ảnh nào thì trang tự chờ. */

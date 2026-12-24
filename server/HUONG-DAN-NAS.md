@@ -105,6 +105,8 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 - Mỗi lượt có một link ngẫu nhiên, không có trang nào liệt kê. Ai có link thì xem được, nên khách gửi link cho ai là người đó xem được.
 - Booth mất mạng vẫn hiện mã QR, ảnh tự lên khi có mạng lại, kể cả sau khi mở lại app.
 - Xoá ảnh trong Admin của booth thì ảnh trên web cũng bị xoá.
+- Khi chọn **Trang web tải ảnh**, mã QR **Album cả sự kiện** (màn xem ảnh đã chụp) cũng mở trang web, thay cho Google Drive. Ai có link album đều xem được ảnh của mọi khách. Trong Admin → Sự kiện có thể ẩn mã này, chép link gửi chủ tiệc, hoặc đổi link (cần booth và máy chủ 0.1.18 trở lên).
+- Album chỉ có các lượt chụp đã đưa lên web. Mỗi booth có album riêng cho sự kiện của nó.
 - Ổ đĩa NAS còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
 
 ## Sao lưu
