@@ -1,13 +1,19 @@
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
 import os from 'node:os'
-import { app, type BrowserWindow, ipcMain } from 'electron'
+import path from 'node:path'
+import { app, type BrowserWindow, ipcMain, nativeImage } from 'electron'
 import { IPC } from '@shared/ipc'
-import { paperInches } from '@shared/layout'
+import { guessPaper } from '@shared/detect'
+import { paperInches, paperLabel, validateSlots } from '@shared/layout'
 import { cleanAdjust } from '@shared/print-adjust'
-import { PAPERS, type RemoteCommand, type RemoteStatus } from '@shared/remote'
-import type { PaperKind, PrinterChoice, Settings } from '@shared/types'
+import { editEvent, editSettings, editTemplate, GREEN_DEFAULT } from '@shared/remote-edit'
+import { ALBUM_PAGE, PAPERS, REMOTE_LEVEL, type RemoteCommand, type RemoteDrawJob, type RemoteReply, type RemoteStatus } from '@shared/remote'
+import type { BoothEvent, PaperKind, PrinterChoice, SessionRecord, Settings, Slot, Template } from '@shared/types'
+import { PROP_LABELS } from '@shared/camera-props'
 import type { CameraManager } from './camera/manager'
 import { listPageSizes, listPrinters } from './print'
-import type { Store } from './store'
+import { newEvent, type Store } from './store'
 import type { Updater } from './updater'
 
 interface Ctx {
@@ -15,6 +21,10 @@ interface Ctx {
   camera: CameraManager
   updater: () => Updater
   window: () => BrowserWindow | null
+  /** Lưu cài đặt và áp dụng ngay (đổi máy ảnh, trang chia sẻ, toàn màn hình...). */
+  applySettings(patch: Partial<Settings>): Promise<void>
+  /** Lưu sự kiện và tạo album của sự kiện. */
+  saveEvent(ev: BoothEvent): void
   testPrint(printer: string | undefined, size: string | undefined, strip: boolean, inches: [number, number], image: string, devmode?: string): Promise<{ ok: boolean; error?: string; note?: string }>
 }
 
@@ -41,15 +51,41 @@ export function noteError(text: string): void {
   errors.length = Math.min(errors.length, 5)
 }
 
+/** Đọc ảnh để gửi đi, thu nhỏ theo cạnh rộng. GIF giữ nguyên để còn chuyển động. */
+function readImage(file: string, width: number): string {
+  if (!fs.existsSync(file)) return ''
+  if (file.endsWith('.gif')) {
+    return fs.statSync(file).size <= 12e6 ? `data:image/gif;base64,${fs.readFileSync(file).toString('base64')}` : ''
+  }
+  const img = nativeImage.createFromPath(file)
+  if (img.isEmpty()) return ''
+  const out = img.getSize().width > width ? img.resize({ width, quality: 'good' }) : img
+  return `data:image/jpeg;base64,${out.toJPEG(width > 500 ? 85 : 70).toString('base64')}`
+}
+
+/** Ảnh nhỏ của một lượt; lượt GIF lấy tấm đầu cho nhẹ. */
+function thumbOf(rec: SessionRecord): string {
+  const src = rec.compositeFile.endsWith('.gif') ? rec.photoFiles[0] : rec.compositeFile
+  return src ? readImage(src, 260) : ''
+}
+
+/** Chỉ nhận PNG thật, cỡ hợp lý. */
+export function checkPng(b: Buffer): void {
+  if (b.length < 33 || b.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new Error('File không phải ảnh PNG.')
+  const w = b.readUInt32BE(16)
+  const h = b.readUInt32BE(20)
+  if (!w || !h || w > 8000 || h > 8000) throw new Error('Ảnh khung quá lớn (tối đa 8000 px mỗi cạnh).')
+}
+
 /** Gom tình trạng và làm lệnh từ xa trên booth. */
 export class RemoteRunner {
   private printers: { at: number; list: { name: string; isDefault: boolean }[] } = { at: 0, list: [] }
-  private pages = new Map<number, (image: string) => void>()
-  private nextPage = 1
+  private drawing = new Map<number, (r: { ok: boolean; value: unknown }) => void>()
+  private nextDraw = 1
   private updating = false
 
   constructor(private readonly c: Ctx) {
-    ipcMain.handle(IPC.remoteTestPageReady, (_e, id: number, image: string) => this.pages.get(id)?.(image))
+    ipcMain.handle(IPC.remoteDrawDone, (_e, id: number, r: { ok: boolean; value: unknown }) => this.drawing.get(id)?.(r))
   }
 
   /** Khách đang ở màn chụp. */
@@ -72,6 +108,9 @@ export class RemoteRunner {
     const up = this.c.updater().status()
     const printers = await this.listPrinters().catch(() => [])
     return {
+      level: REMOTE_LEVEL,
+      photos: s.remote?.photos === true,
+      albumUrl: ev?.albumUrl ?? '',
       name: os.hostname(),
       version: app.getVersion(),
       platform: process.platform,
@@ -101,22 +140,23 @@ export class RemoteRunner {
     this.c.window()?.webContents.send(IPC.settingsChanged)
   }
 
-  /** Nhờ giao diện vẽ tờ in thử. Không trả lời nghĩa là màn hình app bị treo. */
-  private drawPage(inches: [number, number], strip: boolean): Promise<string> {
+  /** Nhờ giao diện vẽ giúp (cần canvas). Không trả lời nghĩa là màn hình app bị treo. */
+  private draw<T>(job: RemoteDrawJob): Promise<T> {
     const win = this.c.window()
     if (!win) throw new Error('Cửa sổ RonBooth đang đóng.')
-    const id = this.nextPage++
+    const id = this.nextDraw++
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => {
-        this.pages.delete(id)
+        this.drawing.delete(id)
         reject(new Error('Màn hình RonBooth không phản hồi, cần mở lại app.'))
       }, 10000)
-      this.pages.set(id, (image) => {
+      this.drawing.set(id, (r) => {
         clearTimeout(t)
-        this.pages.delete(id)
-        resolve(image)
+        this.drawing.delete(id)
+        if (r.ok) resolve(r.value as T)
+        else reject(new Error(String(r.value)))
       })
-      win.webContents.send(IPC.remoteTestPage, { id, inches, strip })
+      win.webContents.send(IPC.remoteDraw, id, job)
     })
   }
 
@@ -146,7 +186,113 @@ export class RemoteRunner {
     }
   }
 
-  async run(cmd: RemoteCommand): Promise<string> {
+  private event(id: string): BoothEvent {
+    const ev = this.c.store.getEvent(id)
+    if (!ev) throw new Error('Booth không còn sự kiện này.')
+    return ev
+  }
+
+  private async eventList(): Promise<RemoteReply> {
+    const { store } = this.c
+    const current = store.getEvent(store.getSettings().currentEventId)
+    const templates: unknown[] = []
+    for (const t of store.listTemplates()) {
+      const preview = await this.draw<string>({ kind: 'preview', template: t, event: current }).catch(() => '')
+      templates.push({ id: t.id, name: t.name, paper: paperLabel(t.paper, t.orientation), slots: t.slots.length, preview })
+    }
+    const events = store.listEvents().map((e) => ({ id: e.id, name: e.name, date: e.date, templateIds: e.templateIds }))
+    return { message: '', data: { current: current?.id ?? '', events, templates } }
+  }
+
+  /** Lưu PNG mới, tự dò khổ in và ô ảnh. File lạ hoặc không có chỗ trong suốt thì từ chối, giữ nguyên khung cũ. */
+  private async overlay(cmd: Extract<RemoteCommand, { type: 'template.overlay' }>, png: Buffer): Promise<string> {
+    const { store } = this.c
+    const old = cmd.template ? store.getTemplate(cmd.template) : null
+    if (cmd.template && !old) throw new Error('Booth không còn khung này.')
+    checkPng(png)
+    const dir = path.join(store.dataDir, 'overlays')
+    fs.mkdirSync(dir, { recursive: true })
+    const overlayPath = path.join(dir, `${Date.now()}-tu-xa.png`)
+    fs.writeFileSync(overlayPath, png)
+    try {
+      const r = await this.draw<{ slots: Slot[]; width: number; height: number } | null>({ kind: 'analyze', overlayPath })
+      const paper = r && guessPaper(r.width, r.height)
+      if (!r || !paper) throw new Error('Ảnh khung không đúng tỉ lệ khổ in nào (4x6, 2x6, 5x7, 6x8).')
+      if (!r.slots.length || validateSlots(r.slots)) throw new Error('Ảnh khung không có chỗ trong suốt để đặt ảnh.')
+      const samePaper = old?.paper === paper.paper
+      const t: Template = old
+        ? { ...old, ...paper, overlayPath, slots: r.slots, ...(samePaper ? {} : { printerName: undefined, cupsPageSize: undefined }) }
+        : { id: `tpl-${randomUUID().slice(0, 8)}`, name: cmd.name.trim() || 'Khung mới', ...paper, background: '#ffffff', overlayPath, slots: r.slots, showCaption: false }
+      store.saveTemplate(t)
+      const ev = old ? null : store.getEvent(store.getSettings().currentEventId)
+      if (ev) store.saveEvent({ ...ev, templateIds: [...ev.templateIds, t.id] })
+      this.changed()
+      return `${old ? 'Đã thay ảnh' : 'Đã thêm'} khung "${t.name}": ${paperLabel(t.paper, t.orientation)}, ${t.slots.length} ô ảnh.`
+    } catch (e) {
+      fs.rmSync(overlayPath, { force: true })
+      throw e
+    }
+  }
+
+  private template(id: string): Template {
+    const t = this.c.store.getTemplate(id)
+    if (!t) throw new Error('Booth không còn khung này.')
+    return t
+  }
+
+  private savedEvent(ev: BoothEvent, message: string): RemoteReply {
+    this.c.saveEvent(ev)
+    this.changed()
+    return { message, data: { id: ev.id } }
+  }
+
+  private async eventImage(cmd: Extract<RemoteCommand, { type: 'event.image' }>, img: Buffer): Promise<string> {
+    const ev = this.event(cmd.event)
+    const jpg = cmd.use === 'background' && img.subarray(0, 3).toString('hex') === 'ffd8ff'
+    if (!jpg) checkPng(img)
+    if (cmd.use === 'background' && (ev.greenScreen?.backgrounds.length ?? 0) >= 20) throw new Error('Tối đa 20 ảnh nền.')
+    const file = path.join(this.c.store.dataDir, 'overlays', `${Date.now()}-tu-xa.${jpg ? 'jpg' : 'png'}`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, img)
+    if (nativeImage.createFromPath(file).isEmpty()) {
+      fs.rmSync(file, { force: true })
+      throw new Error('Không đọc được ảnh này.')
+    }
+    const gs = { ...GREEN_DEFAULT, ...ev.greenScreen }
+    const add =
+      cmd.use === 'cheese' ? { cheeseImagePath: file } : cmd.use === 'motion' ? { motionOverlayPath: file } : { greenScreen: { ...gs, backgrounds: [...gs.backgrounds, file] } }
+    this.c.saveEvent({ ...ev, ...add })
+    this.changed()
+    return `Đã thêm ảnh vào sự kiện "${ev.name}".`
+  }
+
+  private async settingsGet(): Promise<RemoteReply> {
+    const s = this.c.store.getSettings()
+    // Dò webcam phải mở máy ảnh, nên không làm khi khách đang chụp.
+    const webcams = s.camera.driver === 'webcam' && !this.busy() ? await this.draw<{ id: string; label: string }[]>({ kind: 'webcams' }).catch(() => []) : []
+    const { wifiPassword, ...share } = s.share
+    return {
+      message: '',
+      data: { camera: s.camera, webcams, share, hasWifiPassword: !!wifiPassword, album: { originals: s.album.originals, folders: s.album.folders.filter(Boolean).length }, idleResetSec: s.idleResetSec, kiosk: s.kiosk }
+    }
+  }
+
+  private needPhotos(): void {
+    if (this.c.store.getSettings().remote?.photos !== true) throw new Error('Booth chưa cho xem ảnh từ xa.')
+  }
+
+  private async albumList(ev: BoothEvent, page: number): Promise<RemoteReply> {
+    const all = this.c.store.listSessions(ev.id)
+    const items: unknown[] = []
+    for (const rec of all.slice(page * ALBUM_PAGE, (page + 1) * ALBUM_PAGE)) {
+      items.push({ id: rec.id, at: rec.createdAt, printed: rec.printed, photos: rec.photoFiles.length, thumb: thumbOf(rec) })
+      // Nhường máy giữa các ảnh, để khách đang chụp không bị khựng.
+      await new Promise((r) => setTimeout(r, 15))
+    }
+    return { message: page === 0 ? `Đã xem album "${ev.name}" (${all.length} lượt).` : '', data: { event: ev.id, page, pages: Math.ceil(all.length / ALBUM_PAGE), total: all.length, items } }
+  }
+
+  async run(cmd: RemoteCommand, file: (id: string) => Promise<Buffer>): Promise<RemoteReply> {
     const { store, camera } = this.c
     const p = store.getSettings().printer
     switch (cmd.type) {
@@ -173,9 +319,133 @@ export class RemoteRunner {
         const unset = cmd.paper !== '4x6' && !v.name && !v.cupsPageSize && !(strip && process.platform === 'win32')
         if (unset) throw new Error(`Chưa chọn ${LABEL[cmd.paper]}.`)
         const inches = strip ? ([4, 6] as [number, number]) : paperInches(cmd.paper)
-        const r = await this.c.testPrint(v.name, v.cupsPageSize, strip, inches, await this.drawPage(inches, strip), v.devmode)
+        const r = await this.c.testPrint(v.name, v.cupsPageSize, strip, inches, await this.draw<string>({ kind: 'test', inches, strip }), v.devmode)
         if (!r.ok) throw new Error(`In thử lỗi: ${r.error}`)
         return `Đã gửi lệnh in thử khổ ${cmd.paper}${r.note ? `: ${r.note}` : '.'}`
+      }
+      case 'camera.props':
+      case 'camera.set': {
+        const st = camera.status()
+        if (st.driver === 'webcam') throw new Error('Webcam / thẻ HDMI không chỉnh thông số từ app được.')
+        if (!st.connected) throw new Error('Máy ảnh chưa kết nối.')
+        if (cmd.type === 'camera.props') return { message: '', data: { props: await camera.props() } }
+        const props = await camera.setProp(cmd.key, cmd.value)
+        const now = props.find((x) => x.key === cmd.key)
+        return { message: `${PROP_LABELS[cmd.key]}: ${now?.label ?? cmd.value}.`, data: { props } }
+      }
+      case 'event.list':
+        return this.eventList()
+      case 'event.select': {
+        const ev = this.event(cmd.event)
+        store.setSettings({ currentEventId: ev.id })
+        this.changed()
+        return `Đã chuyển sang sự kiện "${ev.name}".`
+      }
+      case 'event.templates': {
+        const ev = this.event(cmd.event)
+        const have = new Set(store.listTemplates().map((t) => t.id))
+        const templateIds = [...new Set(cmd.templates)].filter((id) => have.has(id))
+        if (!templateIds.length) throw new Error('Sự kiện cần ít nhất một khung.')
+        store.saveEvent({ ...ev, templateIds })
+        this.changed()
+        return `Sự kiện "${ev.name}" dùng ${templateIds.length} khung, áp dụng từ lượt chụp sau.`
+      }
+      case 'event.get': {
+        const { cheeseImagePath, motionOverlayPath, greenScreen, ...ev } = this.event(cmd.event)
+        const { backgrounds, ...gs } = { ...GREEN_DEFAULT, ...greenScreen }
+        return { message: '', data: { event: { ...ev, greenScreen: gs }, cheese: !!cheeseImagePath, motion: !!motionOverlayPath, backgrounds: backgrounds.length } }
+      }
+      case 'event.save': {
+        const fresh = { id: newEvent().id, printCount: 0, createdAt: Date.now() }
+        const base = cmd.event ? this.event(cmd.event) : cmd.copyOf ? { ...this.event(cmd.copyOf), ...fresh } : newEvent({ templateIds: store.listTemplates().map((t) => t.id) })
+        const ev = editEvent(base, cmd.value)
+        return this.savedEvent(ev, `${cmd.event ? 'Đã lưu' : 'Đã tạo'} sự kiện "${ev.name}".`)
+      }
+      case 'event.image':
+        return this.eventImage(cmd, await file(cmd.file))
+      case 'event.resetPrint': {
+        const ev = this.event(cmd.event)
+        return this.savedEvent({ ...ev, printCount: 0 }, `Đã đặt lại số tờ đã in của "${ev.name}" (trước đó ${ev.printCount}).`)
+      }
+      case 'event.remove': {
+        const ev = this.event(cmd.event)
+        if (store.getSettings().currentEventId === ev.id) throw new Error('Đang chạy sự kiện này, chuyển sang sự kiện khác rồi mới xoá.')
+        store.removeEvent(ev.id)
+        this.changed()
+        return `Đã xoá sự kiện "${ev.name}". Ảnh đã chụp vẫn còn trên booth.`
+      }
+      case 'template.get': {
+        const { overlayPath, ...t } = this.template(cmd.template)
+        let overlay = ''
+        if (overlayPath && fs.existsSync(overlayPath)) {
+          const img = nativeImage.createFromPath(overlayPath)
+          const { width, height } = img.getSize()
+          const k = Math.min(1, 1000 / Math.max(width, height, 1))
+          if (!img.isEmpty()) overlay = `data:image/png;base64,${(k < 1 ? img.resize({ width: Math.round(width * k), quality: 'good' }) : img).toPNG().toString('base64')}`
+        }
+        return { message: '', data: { template: t, overlay, sizes: await listPageSizes(t.printerName || p.name) } }
+      }
+      case 'template.save': {
+        const id = `tpl-${randomUUID().slice(0, 8)}`
+        const blank: Template = { id, name: 'Khung mới', paper: '4x6', orientation: 'portrait', background: '#ffffff', slots: [{ x: 0.05, y: 0.05, w: 0.9, h: 0.75 }], showCaption: true }
+        const t = editTemplate(cmd.template ? this.template(cmd.template) : cmd.copyOf ? { ...this.template(cmd.copyOf), id } : blank, cmd.value)
+        store.saveTemplate(t)
+        this.changed()
+        return { message: `${cmd.template ? 'Đã lưu' : 'Đã tạo'} khung "${t.name}", ${t.slots.length} ô ảnh.`, data: { id: t.id } }
+      }
+      case 'template.detect': {
+        const { overlayPath } = this.template(cmd.template)
+        if (!overlayPath) throw new Error('Khung này không có ảnh khung.')
+        const r = await this.draw<{ slots: Slot[] } | null>({ kind: 'analyze', overlayPath })
+        if (!r?.slots.length) throw new Error('Không thấy chỗ trong suốt nào trong ảnh khung.')
+        return { message: '', data: { slots: r.slots } }
+      }
+      case 'template.remove': {
+        const t = this.template(cmd.template)
+        if (store.listTemplates().length < 2) throw new Error('Cần giữ lại ít nhất một khung.')
+        const alone = store.listEvents().find((e) => e.templateIds.length === 1 && e.templateIds[0] === t.id)
+        if (alone) throw new Error(`Sự kiện "${alone.name}" chỉ dùng khung này, chọn khung khác cho sự kiện rồi mới xoá.`)
+        store.removeTemplate(t.id)
+        for (const e of store.listEvents()) if (e.templateIds.includes(t.id)) store.saveEvent({ ...e, templateIds: e.templateIds.filter((x) => x !== t.id) })
+        this.changed()
+        return `Đã xoá khung "${t.name}".`
+      }
+      case 'printer.sizes':
+        return { message: '', data: { sizes: await listPageSizes(printerFor(p, cmd.paper).name || p.name) } }
+      case 'printer.size': {
+        const cur = printerFor(p, cmd.paper)
+        if (cmd.size && !(await listPageSizes(cur.name || p.name)).some((z) => z.value === cmd.size)) throw new Error('Máy in không có khổ giấy này.')
+        this.savePrinter(withPrinter(p, cmd.paper, { ...cur, cupsPageSize: cmd.size || undefined }))
+        return `Khổ giấy ${LABEL[cmd.paper]}: ${cmd.size || 'mặc định của driver'}.`
+      }
+      case 'settings.get':
+        return this.settingsGet()
+      case 'settings.save': {
+        const patch = editSettings(store.getSettings(), cmd.value)
+        await this.c.applySettings(patch)
+        this.changed()
+        return patch.adminPin ? 'Đã lưu cài đặt và đổi mã PIN.' : 'Đã lưu cài đặt.'
+      }
+      case 'app.restart':
+        await this.leaveBooth(cmd.force)
+        // Chờ booth gửi xong kết quả rồi mới tắt.
+        setTimeout(() => {
+          app.relaunch()
+          app.quit()
+        }, 5000)
+        return 'Đang mở lại app, khoảng nửa phút sau booth kết nối lại.'
+      case 'template.overlay':
+        return this.overlay(cmd, await file(cmd.file))
+      case 'album.list':
+        this.needPhotos()
+        return this.albumList(this.event(cmd.event), cmd.page)
+      case 'album.image': {
+        this.needPhotos()
+        const rec = store.getSession(this.event(cmd.event).id, cmd.session)
+        const src = rec && (cmd.n === 0 ? rec.compositeFile : rec.photoFiles[cmd.n - 1])
+        const image = src ? readImage(src, 1600) : ''
+        if (!image) throw new Error('Booth không còn ảnh này.')
+        return { message: '', data: { image } }
       }
       case 'camera.reconnect':
         await this.leaveBooth(cmd.force)

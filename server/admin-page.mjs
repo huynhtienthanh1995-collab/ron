@@ -1,5 +1,6 @@
 // Trang quản lý khách (một file HTML, gọi API bằng mật khẩu quản lý).
 import { boothsCss, boothsJs } from './admin-booths.mjs'
+import { editorCss, editorJs } from './admin-editor.mjs'
 
 export const adminPage = () => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -18,7 +19,7 @@ th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vert
 .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}.trial{background:#3a2a10;color:#ffb347}.lic{background:#103a22;color:#5fe39a}.exp{background:#3a1414;color:#ff8a8a}.off{background:#333;color:#aaa}
 .small{color:var(--muted);font-size:12px}.acts{display:flex;flex-wrap:wrap;gap:6px}.acts button{padding:4px 9px;font-size:13px}
 code{font-size:12px}
-${boothsCss}</style></head><body>
+${boothsCss}${editorCss}</style></head><body>
 <div id="app"></div>
 <script>
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d }
@@ -82,6 +83,7 @@ function head(tab) {
 function go(tab) { history.replaceState(null, '', location.pathname + (tab ? '#' + tab : '')); open_() }
 function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else load().catch(() => {}) }
 ${boothsJs}
+${editorJs}
 async function load() {
   const { customers, now } = await call('GET', '/api/admin/customers')
   const n = (f) => customers.filter(f).length

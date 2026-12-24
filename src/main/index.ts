@@ -172,12 +172,28 @@ async function testPrint(
   }
 }
 
-const runner = new RemoteRunner({ store, camera, updater: () => updater, window: () => mainWindow, testPrint })
+/** Lưu cài đặt rồi áp dụng ngay những phần đang chạy. */
+async function applySettings(patch: Partial<Settings>): Promise<void> {
+  const next = store.setSettings(patch)
+  if (patch.camera?.driver) camera.setKind(next.camera.driver)
+  if (patch.share) await startShare()
+  if (patch.album) for (const ev of store.listEvents()) void linkEventAlbum(ev.id)
+  if (patch.kiosk !== undefined) mainWindow?.setKiosk(patch.kiosk)
+}
+
+function saveEvent(ev: BoothEvent): BoothEvent {
+  const saved = store.saveEvent(ev)
+  void linkEventAlbum(saved.id)
+  return saved
+}
+
+const runner = new RemoteRunner({ store, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent })
 const remote = new RemoteClient({
   session: () => license.session(),
   enabled: () => store.getSettings().remote?.enabled === true,
   status: () => runner.status(),
-  run: (cmd) => runner.run(cmd)
+  photos: () => store.getSettings().remote?.photos === true,
+  run: (cmd, file) => runner.run(cmd, file)
 })
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
@@ -275,21 +291,14 @@ function registerIpc(): void {
     if (!clean.adminPin) delete clean.adminPin
     // Hỗ trợ từ xa chỉ bật/tắt được qua remoteSetEnabled (có hỏi PIN).
     delete clean.remote
-    const next = store.setSettings(clean)
-    if (patch.camera?.driver) camera.setKind(next.camera.driver)
-    if (patch.share) await startShare()
-    if (patch.album) for (const ev of store.listEvents()) void linkEventAlbum(ev.id)
-    return { ...next, adminPin: '' }
+    await applySettings(clean)
+    return { ...store.getSettings(), adminPin: '' }
   })
   ipcMain.handle(IPC.settingsCheckPin, (_e, pin: string) => String(pin) === store.getSettings().adminPin)
 
   // Sự kiện
   ipcMain.handle(IPC.eventsList, () => store.listEvents())
-  ipcMain.handle(IPC.eventsSave, (_e, ev: BoothEvent) => {
-    const saved = store.saveEvent(ev)
-    void linkEventAlbum(saved.id)
-    return saved
-  })
+  ipcMain.handle(IPC.eventsSave, (_e, ev: BoothEvent) => saveEvent(ev))
   ipcMain.handle(IPC.eventsRemove, (_e, id: string) => store.removeEvent(id))
   ipcMain.handle(IPC.eventsCurrent, () => store.getEvent(store.getSettings().currentEventId))
   ipcMain.handle(IPC.eventsSetCurrent, (_e, id: string) => void store.setSettings({ currentEventId: id }))
@@ -571,11 +580,18 @@ function registerIpc(): void {
     return null
   })
 
+  ipcMain.handle(IPC.remoteSetPhotos, (_e, on: boolean, pin: string) => {
+    const s = store.getSettings()
+    if (String(pin) !== s.adminPin) return 'Sai mã PIN'
+    store.setSettings({ remote: { enabled: s.remote?.enabled === true, photos: on === true } })
+    void remote.poke()
+    return null
+  })
+
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)
   ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
-    store.setSettings({ kiosk: on })
-    mainWindow?.setKiosk(on)
+    void applySettings({ kiosk: on })
   })
   ipcMain.handle(IPC.appQuit, () => app.quit())
 }

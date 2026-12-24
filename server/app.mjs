@@ -10,6 +10,18 @@ import { createLockout, createRemote } from './remote.mjs'
 const DAY = 86400000
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+/** Đọc thân yêu cầu, trả về null nếu dài quá mức. */
+async function readBody(req, max) {
+  const chunks = []
+  let size = 0
+  for await (const c of req) {
+    size += c.length
+    if (size > max) return null
+    chunks.push(c)
+  }
+  return Buffer.concat(chunks)
+}
+
 class Db {
   constructor(file) {
     this.file = file
@@ -77,6 +89,17 @@ export function createApp(opts) {
     return { email: c.email, name: c.name, trialEnd: c.trialEnd, licenseEnd: c.licenseEnd ?? null }
   }
 
+  /** Nhận ra booth theo phiên đăng nhập: { email, machine } hoặc { error }. */
+  function boothOf(b) {
+    const email = norm(b?.email)
+    const c = db.data.customers[email]
+    const machine = String(b?.machineCode ?? '').trim().toUpperCase()
+    const m = c?.machines[machine]
+    if (!m || m.tokenHash !== sha(String(b.token ?? ''))) return { error: [401, { error: 'Phiên đăng nhập không hợp lệ, đăng nhập lại.' }] }
+    if (c.disabled) return { error: [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }] }
+    return { email, machine }
+  }
+
   const api = {
     async 'POST /api/auth/request'(b) {
       const email = norm(b.email)
@@ -138,13 +161,9 @@ export function createApp(opts) {
 
     /** Hỗ trợ từ xa: booth gửi tình trạng, nhận lệnh đang chờ. */
     async 'POST /api/remote/poll'(b) {
-      const email = norm(b.email)
-      const c = db.data.customers[email]
-      const machine = String(b.machineCode ?? '').trim().toUpperCase()
-      const m = c?.machines[machine]
-      if (!m || m.tokenHash !== sha(String(b.token ?? ''))) return [401, { error: 'Phiên đăng nhập không hợp lệ, đăng nhập lại.' }]
-      if (c.disabled) return [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }]
-      return [200, remote.poll(email, machine, b)]
+      const who = boothOf(b)
+      if (who.error) return who.error
+      return [200, remote.poll(who.email, who.machine, b)]
     },
     async 'GET /api/admin/booths'() {
       return [200, remote.list()]
@@ -213,6 +232,53 @@ export function createApp(opts) {
       if (typeof b.note === 'string') c.note = b.note.slice(0, 500)
       db.save()
       return [200, { ok: true }]
+    }
+  }
+
+  /** Đường chuyển ảnh, file của hỗ trợ từ xa: chỉ nằm trong bộ nhớ, không ghi ra ổ đĩa. */
+  const boothHeader = (req) => {
+    try {
+      return boothOf(JSON.parse(Buffer.from(String(req.headers['x-booth'] ?? ''), 'base64url').toString('utf8')))
+    } catch {
+      return boothOf({})
+    }
+  }
+  const raw = {
+    async 'POST /api/remote/data'(req, _res, url, send) {
+      const who = boothHeader(req)
+      if (who.error) return send(...who.error)
+      const id = url.searchParams.get('id') ?? ''
+      if (!remote.wants(who.email, who.machine, id)) return send(404, { error: 'Không có ai chờ nội dung này.' })
+      const body = await readBody(req, 20e6)
+      if (!body) return send(413, { error: 'Quá lớn.' })
+      remote.data(id, body)
+      return send(200, { ok: true })
+    },
+    async 'GET /api/remote/file'(req, res, url, send) {
+      const who = boothHeader(req)
+      if (who.error) return send(...who.error)
+      const f = remote.file(who.email, who.machine, url.searchParams.get('id') ?? '')
+      if (!f) return send(404, { error: 'File đã hết hạn.' })
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': f.length, 'cache-control': 'no-store' })
+      res.end(f)
+    },
+    async 'GET /api/admin/booth-result'(_req, res, url, send) {
+      const r = remote.result(url.searchParams.get('id') ?? '')
+      if (!r) return send(404, { error: 'Kết quả đã hết hạn, làm lại.' })
+      let data = null
+      try {
+        if (r.data) data = JSON.parse(r.data.toString('utf8'))
+      } catch {
+        /* booth gửi nội dung hỏng: coi như không có */
+      }
+      res.setHeader('cache-control', 'no-store')
+      return send(200, { state: r.state, message: r.message, data })
+    },
+    async 'POST /api/admin/booth-file'(req, _res, url, send) {
+      const body = await readBody(req, 20e6)
+      if (!body) return send(413, { error: 'File quá lớn (tối đa 20 MB).' })
+      const id = remote.putFile(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? '', body)
+      return id ? send(200, { id }) : send(404, { error: 'Booth này không bật hỗ trợ từ xa.' })
     }
   }
 
@@ -292,7 +358,7 @@ export function createApp(opts) {
         return send(500, { error: 'Lỗi phát hành: ' + (e?.message ?? e) })
       }
     }
-    const fn = api[`${req.method} ${url.pathname}`]
+    const fn = api[`${req.method} ${url.pathname}`] ?? raw[`${req.method} ${url.pathname}`]
     if (!fn) return send(404, { error: 'Không tìm thấy.' })
     if (url.pathname.startsWith('/api/admin/')) {
       if (lockout.locked(req)) return send(429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' })
@@ -302,16 +368,14 @@ export function createApp(opts) {
       }
       lockout.ok(req)
     }
+    if (raw[`${req.method} ${url.pathname}`]) return fn(req, res, url, send)
     let body = {}
     if (req.method === 'POST') {
-      let raw = ''
-      for await (const chunk of req) {
-        raw += chunk
-        // Tình trạng booth kèm danh sách máy in nên dài hơn các lệnh khác.
-        if (raw.length > (url.pathname === '/api/remote/poll' ? 60000 : 10000)) return send(413, { error: 'Quá lớn.' })
-      }
+      // Tình trạng booth và nội dung sự kiện, khung dài hơn các lệnh khác.
+      const text = await readBody(req, ['/api/remote/poll', '/api/admin/booth-command'].includes(url.pathname) ? 100000 : 10000)
+      if (!text) return send(413, { error: 'Quá lớn.' })
       try {
-        body = JSON.parse(raw || '{}')
+        body = JSON.parse(text.toString('utf8') || '{}')
       } catch {
         return send(400, { error: 'JSON sai.' })
       }

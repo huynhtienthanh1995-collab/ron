@@ -9,6 +9,9 @@ export const COMMAND_TTL = 2 * 60000
 const ANSWER_TTL = 3 * 60000
 export const ONLINE_MS = 50000
 const LOG_MAX = 50
+/** Ảnh, danh sách chuyển qua máy chủ chỉ giữ trong bộ nhớ chừng này rồi bỏ. */
+const KEEP_MS = 5 * 60000
+const MEMORY_MAX = 120e6
 const SAVE_EVERY = 5 * 60000
 
 const str = (v, n = 200) => String(v ?? '').slice(0, n)
@@ -21,6 +24,9 @@ export function cleanStatus(s = {}) {
   const cam = s.camera ?? {}
   const up = s.update ?? {}
   return {
+    level: num(s.level),
+    photos: s.photos === true,
+    albumUrl: /^https?:\/\/\S+$/.test(str(s.albumUrl, 500)) ? str(s.albumUrl, 500) : '',
     name: str(s.name, 100),
     version: str(s.version, 30),
     platform: str(s.platform, 20),
@@ -46,6 +52,15 @@ export function cleanStatus(s = {}) {
   }
 }
 
+/** Lệnh có nội dung dài hoặc riêng tư: booth tự kiểm tra kỹ, máy chủ chỉ chuyển tiếp và không ghi nội dung vào nhật ký. */
+const FORWARD = new Set([
+  'camera.props', 'camera.set', 'printer.sizes', 'printer.size', 'settings.get', 'settings.save', 'app.restart',
+  'event.list', 'event.get', 'event.select', 'event.templates', 'event.save', 'event.image', 'event.resetPrint', 'event.remove',
+  'template.get', 'template.save', 'template.detect', 'template.overlay', 'template.remove', 'album.list', 'album.image'
+])
+/** Lệnh chỉ để đọc: không ghi nhật ký. Mở album (trang đầu) thì có ghi, vì là ảnh của khách. */
+const isQuiet = (type, a) => ['camera.props', 'printer.sizes', 'settings.get', 'event.list', 'event.get', 'template.get', 'template.detect', 'album.image'].includes(type) || (type === 'album.list' && a.page > 0)
+
 /** Kiểm tra lệnh từ trang quản lý; trả về tham số sạch hoặc null. */
 export function cleanCommand(type, a = {}) {
   const paper = PAPERS.includes(a?.paper) ? a.paper : null
@@ -67,18 +82,43 @@ export function cleanCommand(type, a = {}) {
     case 'app.update':
       return {}
     default:
-      return null
+      return FORWARD.has(type) && a && typeof a === 'object' && !Array.isArray(a) ? a : null
   }
 }
 
 export function createRemote({ db, now }) {
   const booths = (db.data.booths ??= {})
   const keyOf = (email, machine) => `${email}|${machine}`
+  // Máy chủ vừa khởi động lại: tham số của lệnh đang chờ đã mất, nên huỷ chứ không giao lệnh rỗng.
+  for (const b of Object.values(booths)) for (const c of b.log) if (c.state === 'queued') Object.assign(c, { state: 'expired', message: 'Máy chủ khởi động lại, đã huỷ lệnh.' })
   let watchedAt = 0
+  let askedAt = 0
+  /** Lệnh đang chạy kèm đủ tham số, chỉ trong bộ nhớ: mã lệnh → { key, c, args, data }. */
+  const jobs = new Map()
+  /** File trang quản lý tải lên cho booth, chỉ trong bộ nhớ. */
+  const files = new Map()
+
+  /** Bỏ nội dung quá hạn hoặc khi bộ nhớ tạm quá đầy (bỏ cái cũ trước). */
+  function sweep() {
+    let total = 0
+    for (const [map, size] of [[jobs, (j) => j.data?.length ?? 0], [files, (f) => f.data.length]]) {
+      for (const [id, x] of [...map].reverse()) {
+        total += size(x)
+        if (now() - x.at > KEEP_MS || total > MEMORY_MAX) map.delete(id)
+      }
+    }
+  }
+
+  /** Mọi lệnh của booth, mới trước: nhật ký và các lệnh đọc đang chờ. */
+  const commands = (b) => {
+    const key = keyOf(b.email, b.machine)
+    const quiet = [...jobs.values()].filter((j) => j.key === key && j.quiet).map((j) => j.c)
+    return [...quiet.reverse(), ...b.log]
+  }
 
   /** Lệnh quá hạn: chưa giao thì huỷ, đã giao mà không thấy trả lời thì ghi rõ là không biết kết quả. */
   function expire(b) {
-    for (const c of b.log) {
+    for (const c of commands(b)) {
       if (c.state === 'queued' && now() - c.at > COMMAND_TTL) Object.assign(c, { state: 'expired', message: 'Booth không kết nối, đã huỷ lệnh.' })
       if (c.state === 'sent' && now() - c.sentAt > ANSWER_TTL) Object.assign(c, { state: 'unknown', message: 'Booth đã nhận lệnh nhưng chưa trả lời.' })
     }
@@ -91,31 +131,32 @@ export function createRemote({ db, now }) {
       if (body.enabled !== true) {
         if (booths[key]) {
           booths[key].enabled = false
-          for (const c of booths[key].log) if (c.state === 'queued') Object.assign(c, { state: 'expired', message: 'Booth đã tắt hỗ trợ từ xa.' })
+          for (const c of commands(booths[key])) if (c.state === 'queued') Object.assign(c, { state: 'expired', message: 'Booth đã tắt hỗ trợ từ xa.' })
           db.save()
         }
         return { commands: [] }
       }
+      sweep()
       const b = (booths[key] ??= { email, machine, log: [], savedAt: 0 })
       let dirty = !b.enabled || now() - b.savedAt > SAVE_EVERY
       b.enabled = true
       b.seen = now()
       b.status = cleanStatus(body.status)
       for (const r of list(body.results, 20)) {
-        const c = b.log.find((x) => x.id === r?.id && (x.state === 'sent' || x.state === 'unknown'))
+        const c = commands(b).find((x) => x.id === r?.id && (x.state === 'sent' || x.state === 'unknown'))
         if (!c) continue
         Object.assign(c, { state: r.ok === true ? 'done' : 'failed', message: str(r.message, 400), doneAt: now() })
-        dirty = true
+        if (b.log.includes(c)) dirty = true
       }
       expire(b)
-      const ready = b.log.filter((c) => c.state === 'queued').reverse()
+      const ready = commands(b).filter((c) => c.state === 'queued').sort((x, y) => x.at - y.at)
       for (const c of ready) Object.assign(c, { state: 'sent', sentAt: now() })
-      if (dirty || ready.length) {
+      if (dirty || ready.some((c) => b.log.includes(c))) {
         b.savedAt = now()
         db.save()
       }
       // Có người đang mở trang quản lý thì hỏi dày hơn để lệnh chạy gần như ngay.
-      return { commands: ready.map(({ id, type, args }) => ({ id, type, args })), next: now() - watchedAt < 60000 ? 3000 : 15000 }
+      return { commands: ready.map(({ id, type, args }) => ({ id, type, args: jobs.get(id)?.args ?? args })), next: now() - askedAt < 90000 ? 1000 : now() - watchedAt < 60000 ? 3000 : 15000 }
     },
 
     list() {
@@ -143,15 +184,55 @@ export function createRemote({ db, now }) {
       const clean = cleanCommand(type, args)
       if (!clean) return [400, { error: 'Lệnh không hợp lệ.' }]
       expire(b)
+      const key = keyOf(email, machine)
+      const quiet = isQuiet(type, clean)
       const same = JSON.stringify(clean)
-      if (b.log.some((c) => (c.state === 'queued' || c.state === 'sent') && c.type === type && JSON.stringify(c.args) === same)) {
-        return [409, { error: 'Lệnh này đang chạy, đợi booth trả lời.' }]
+      const running = commands(b).find((c) => (c.state === 'queued' || c.state === 'sent') && c.type === type && JSON.stringify(jobs.get(c.id)?.args ?? c.args) === same)
+      if (running) return quiet ? [200, { id: running.id }] : [409, { error: 'Lệnh này đang chạy, đợi booth trả lời.' }]
+      // Nhật ký lưu ra file chỉ ghi tham số của lệnh ngắn, không ghi mật khẩu Wi-Fi, PIN hay nội dung sự kiện.
+      const cmd = { id: crypto.randomUUID(), type, args: FORWARD.has(type) ? {} : clean, at: now(), state: 'queued' }
+      jobs.set(cmd.id, { key, c: cmd, args: clean, quiet, at: now(), data: null })
+      askedAt = now()
+      if (!quiet) {
+        b.log.unshift(cmd)
+        b.log.length = Math.min(b.log.length, LOG_MAX)
+        db.save()
       }
-      const cmd = { id: crypto.randomUUID(), type, args: clean, at: now(), state: 'queued' }
-      b.log.unshift(cmd)
-      b.log.length = Math.min(b.log.length, LOG_MAX)
-      db.save()
       return [200, { id: cmd.id }]
+    },
+
+    /** Booth gửi nội dung của một lệnh (danh sách, ảnh). Chỉ nhận cho lệnh đã giao đúng booth đó. */
+    wants(email, machine, id) {
+      const j = jobs.get(id)
+      return Boolean(j && j.key === keyOf(email, machine) && j.c.state === 'sent')
+    },
+    data(id, buf) {
+      const j = jobs.get(id)
+      if (j) Object.assign(j, { data: buf, at: now() })
+      sweep()
+    },
+
+    /** Trang quản lý chờ kết quả một lệnh. */
+    result(id) {
+      const j = jobs.get(id)
+      if (!j) return null
+      watchedAt = askedAt = now()
+      const b = booths[j.key]
+      if (b) expire(b)
+      return { state: j.c.state, message: j.c.message ?? '', data: ['done', 'failed'].includes(j.c.state) ? j.data : null }
+    },
+
+    putFile(email, machine, buf) {
+      const key = keyOf(email, machine)
+      if (!booths[key]?.enabled) return null
+      const id = crypto.randomUUID()
+      files.set(id, { key, data: buf, at: now() })
+      sweep()
+      return id
+    },
+    file(email, machine, id) {
+      const f = files.get(id)
+      return f && f.key === keyOf(email, machine) ? f.data : null
     }
   }
 }

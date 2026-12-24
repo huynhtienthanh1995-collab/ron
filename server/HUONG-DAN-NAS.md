@@ -44,12 +44,21 @@ Gửi địa chỉ đó cho Claude để gắn vào app RonBooth.
 
 ## Booth từ xa
 Trên booth: Admin → Hệ thống → **Bật hỗ trợ từ xa**, nhập PIN. Booth phải có internet và đã đăng nhập bằng email (mục Bản quyền).
-Sau đó mở `/admin` → **Booth từ xa** để xem tình trạng, đổi máy in, căn chỉnh, in thử, kết nối lại máy ảnh, cập nhật app.
+Sau đó mở `/admin` → **Booth từ xa**, bấm vào booth:
+- **Tổng quan**: tình trạng, máy in, căn chỉnh, in thử, thông số máy ảnh (ISO, khẩu độ, tốc độ, cân bằng trắng...), cập nhật app.
+- **Khung**: thay ảnh PNG, thêm khung, kéo ô ảnh, chọn khung cho sự kiện.
+- **Sự kiện**: đổi sự kiện đang chạy, tạo, sửa, xoá.
+- **Album**: xem ảnh khách chụp. Phải bật riêng trên booth: Admin → Hệ thống → **Cho xem ảnh từ xa**.
+- **Cài đặt**: xoay/lật hình, chia sẻ QR, Wi-Fi, kiosk, mã PIN, mở lại app.
+
+Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở lên.
+
+- Ảnh và file chỉ đi qua bộ nhớ của máy chủ tối đa vài phút, không ghi vào ổ đĩa. Ai có mật khẩu quản lý đều xem được album của booth đã bật.
 
 - Booth tự gọi ra máy chủ, không cần mở cổng ở nơi đặt booth.
 - Lệnh booth chưa nhận trong 2 phút thì tự huỷ. Mỗi lệnh chỉ giao một lần.
 - Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.
-- Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows.
+- Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows, nút xoay chế độ và zoom của máy ảnh, thư mục lưu album.
 
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách) và `private.pem`. Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.

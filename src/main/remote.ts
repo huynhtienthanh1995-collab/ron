@@ -1,4 +1,4 @@
-import { parseCommand, type RemoteCommand, type RemoteInfo, type RemoteResult, type RemoteStatus } from '@shared/remote'
+import { parseCommand, type RemoteCommand, type RemoteInfo, type RemoteReply, type RemoteResult, type RemoteStatus } from '@shared/remote'
 
 export interface RemoteSession {
   server: string
@@ -12,8 +12,9 @@ interface Deps {
   session(): RemoteSession | null
   enabled(): boolean
   status(): Promise<RemoteStatus>
-  /** Làm một lệnh, trả về câu báo kết quả; lỗi thì ném ra. */
-  run(cmd: RemoteCommand): Promise<string>
+  photos?(): boolean
+  /** Làm một lệnh, trả về câu báo kết quả (kèm nội dung nếu có); lỗi thì ném ra. */
+  run(cmd: RemoteCommand, file: (id: string) => Promise<Buffer>): Promise<RemoteReply>
   /** Đổi thời gian chờ khi kiểm thử. */
   wait?(ms: number): number
 }
@@ -39,7 +40,7 @@ export class RemoteClient {
   constructor(private readonly deps: Deps) {}
 
   info(): RemoteInfo {
-    return { enabled: this.deps.enabled(), signedIn: !!this.deps.session(), ...this.info_ }
+    return { enabled: this.deps.enabled(), photos: this.deps.photos?.() === true, signedIn: !!this.deps.session(), ...this.info_ }
   }
 
   /** Bắt đầu, hoặc gọi ngay sau khi bật/tắt. */
@@ -96,6 +97,29 @@ export class RemoteClient {
     return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> }
   }
 
+  private headers(): Record<string, string> {
+    const s = this.deps.session()
+    if (!s) throw new Error('Booth chưa đăng nhập bằng email.')
+    return { 'x-booth': Buffer.from(JSON.stringify({ email: s.email, token: s.token, machineCode: s.machineCode })).toString('base64url') }
+  }
+
+  /** Lấy file mà trang quản lý vừa tải lên cho booth này. */
+  private async file(id: string): Promise<Buffer> {
+    const r = await fetch(`${this.deps.session()?.server}/api/remote/file?id=${encodeURIComponent(id)}`, { headers: this.headers(), signal: AbortSignal.timeout(60000) })
+    if (!r.ok) throw new Error('Không tải được file từ máy chủ, thử tải lên lại.')
+    return Buffer.from(await r.arrayBuffer())
+  }
+
+  private async sendData(id: string, data: unknown): Promise<void> {
+    const r = await fetch(`${this.deps.session()?.server}/api/remote/data?id=${encodeURIComponent(id)}`, {
+      method: 'POST',
+      headers: { ...this.headers(), 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+      signal: AbortSignal.timeout(60000)
+    })
+    if (!r.ok) throw new Error('Không gửi được nội dung lên máy chủ.')
+  }
+
   private async poll(): Promise<number> {
     if (!this.deps.enabled() || !this.deps.session()) return RETRY
     const sending = [...this.results]
@@ -118,7 +142,7 @@ export class RemoteClient {
     this.info_.lastContact = Date.now()
     if (!this.deps.enabled()) return RETRY
     for (const c of Array.isArray(res.json.commands) ? res.json.commands : []) this.accept(c as { id?: unknown })
-    return Math.min(60000, Math.max(2000, Number(res.json.next) || RETRY))
+    return Math.min(60000, Math.max(1000, Number(res.json.next) || RETRY))
   }
 
   private accept(raw: { id?: unknown }): void {
@@ -132,12 +156,14 @@ export class RemoteClient {
         if (!this.deps.enabled()) throw new Error('Hỗ trợ từ xa đã tắt trên booth.')
         const cmd = parseCommand(raw)
         if (!cmd) throw new Error('Booth không hiểu lệnh này, cần cập nhật app.')
-        result = { id, ok: true, message: await this.deps.run(cmd) }
+        const reply = await this.deps.run(cmd, (f) => this.file(f))
+        if (typeof reply !== 'string') await this.sendData(id, reply.data)
+        result = { id, ok: true, message: typeof reply === 'string' ? reply : reply.message }
       } catch (e) {
         result = { id, ok: false, message: (e as Error).message }
       }
       this.results.push(result)
-      this.info_.lastAction = { at: Date.now(), text: result.message, ok: result.ok }
+      if (result.message) this.info_.lastAction = { at: Date.now(), text: result.message, ok: result.ok }
       if (this.deps.enabled()) void this.poke()
     })
   }

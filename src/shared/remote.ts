@@ -1,5 +1,6 @@
+import type { CameraPropKey } from './camera-props'
 import { cleanAdjust, type PrintAdjust } from './print-adjust'
-import type { CameraDriverKind, PaperKind } from './types'
+import type { BoothEvent, CameraDriverKind, PaperKind, Template } from './types'
 
 // Hỗ trợ từ xa: booth tự gọi về máy chủ RonBooth để gửi tình trạng và lấy lệnh.
 // Chỉ những lệnh liệt kê ở đây mới chạy được; mọi tham số đều kiểm tra lại trên booth.
@@ -17,6 +18,47 @@ export type RemoteCommand =
   | { type: 'camera.reconnect'; force: boolean }
   | { type: 'camera.driver'; driver: CameraDriverKind; force: boolean }
   | { type: 'app.update' }
+  /** Đọc / đổi thông số chụp (ISO, khẩu độ...). */
+  | { type: 'camera.props' }
+  | { type: 'camera.set'; key: CameraPropKey; value: string }
+  /** Danh sách sự kiện và khung, kèm hình xem trước khung. */
+  | { type: 'event.list' }
+  | { type: 'event.select'; event: string }
+  | { type: 'event.templates'; event: string; templates: string[] }
+  | { type: 'event.get'; event: string }
+  /** `event` trống = tạo mới; `copyOf` = nhân bản. `value` được kiểm tra lại bằng editEvent. */
+  | { type: 'event.save'; event: string; copyOf: string; value: unknown }
+  | { type: 'event.image'; event: string; use: 'cheese' | 'motion' | 'background'; file: string }
+  | { type: 'event.resetPrint'; event: string }
+  | { type: 'event.remove'; event: string }
+  | { type: 'template.get'; template: string }
+  | { type: 'template.save'; template: string; copyOf: string; value: unknown }
+  | { type: 'template.detect'; template: string }
+  | { type: 'template.remove'; template: string }
+  | { type: 'printer.sizes'; paper: PaperKind }
+  | { type: 'printer.size'; paper: PaperKind; size: string }
+  | { type: 'settings.get' }
+  | { type: 'settings.save'; value: unknown }
+  | { type: 'app.restart'; force: boolean }
+  /** Thay ảnh khung, hoặc thêm khung mới vào sự kiện đang chạy nếu `template` trống. `file`: mã file PNG chờ trên máy chủ. */
+  | { type: 'template.overlay'; template: string; name: string; file: string }
+  | { type: 'album.list'; event: string; page: number }
+  /** n = 0: ảnh in; từ 1: ảnh gốc thứ n. */
+  | { type: 'album.image'; event: string; session: string; n: number }
+
+/** Kết quả một lệnh; `data` là nội dung trả về trang quản lý (danh sách, ảnh), chỉ đi qua bộ nhớ máy chủ. */
+export type RemoteReply = string | { message: string; data: unknown }
+
+/** Việc main process nhờ giao diện làm giúp (cần canvas). */
+export type RemoteDrawJob =
+  | { kind: 'test'; inches: [number, number]; strip: boolean }
+  | { kind: 'preview'; template: Template; event: BoothEvent | null }
+  | { kind: 'analyze'; overlayPath: string }
+  | { kind: 'webcams' }
+
+/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album. */
+export const REMOTE_LEVEL = 2
+export const ALBUM_PAGE = 24
 
 export interface RemotePrinter {
   paper: PaperKind
@@ -30,6 +72,11 @@ export interface RemotePrinter {
 
 /** Tình trạng booth gửi về. Không có PIN, mật khẩu Wi-Fi hay ảnh của khách. */
 export interface RemoteStatus {
+  level: number
+  /** Booth cho xem ảnh đã chụp từ xa. */
+  photos: boolean
+  /** Link album Google Drive... của sự kiện đang chạy. */
+  albumUrl: string
   name: string
   version: string
   platform: string
@@ -56,12 +103,18 @@ export interface RemoteResult {
 /** Trạng thái hỗ trợ từ xa hiện trong Admin của booth. */
 export interface RemoteInfo {
   enabled: boolean
+  photos: boolean
   /** Đã đăng nhập bằng email (cần để máy chủ nhận ra booth). */
   signedIn: boolean
   lastContact?: number
   error?: string
   lastAction?: { at: number; text: string; ok: boolean }
 }
+
+const PROP_KEYS: CameraPropKey[] = ['iso', 'av', 'tv', 'ev', 'wb', 'kelvin', 'tint']
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,80}$/.test(v)
+const isNewOrId = (v: unknown): v is string => v === '' || isId(v)
+const isIndex = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 10000
 
 /** Đọc một lệnh từ máy chủ; trả về null nếu lạ hoặc sai tham số. */
 export function parseCommand(raw: unknown): RemoteCommand | null {
@@ -85,7 +138,51 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
       return driver ? { type, driver, force: a.force === true } : null
     }
     case 'app.update':
+    case 'camera.props':
+    case 'event.list':
+    case 'settings.get':
       return { type }
+    case 'camera.set': {
+      const key = PROP_KEYS.find((k) => k === a.key)
+      return key && typeof a.value === 'string' && a.value.length <= 100 ? { type, key, value: a.value } : null
+    }
+    case 'event.select':
+    case 'event.get':
+    case 'event.resetPrint':
+    case 'event.remove':
+      return isId(a.event) ? { type, event: a.event } : null
+    case 'event.save':
+      return isNewOrId(a.event) && isNewOrId(a.copyOf ?? '') ? { type, event: a.event, copyOf: (a.copyOf as string) ?? '', value: a.value } : null
+    case 'event.image': {
+      const use = (['cheese', 'motion', 'background'] as const).find((u) => u === a.use)
+      return isId(a.event) && isId(a.file) && use ? { type, event: a.event, file: a.file, use } : null
+    }
+    case 'template.get':
+    case 'template.detect':
+    case 'template.remove':
+      return isId(a.template) ? { type, template: a.template } : null
+    case 'template.save':
+      return isNewOrId(a.template) && isNewOrId(a.copyOf ?? '') ? { type, template: a.template, copyOf: (a.copyOf as string) ?? '', value: a.value } : null
+    case 'printer.sizes':
+      return paper ? { type, paper } : null
+    case 'printer.size':
+      return paper && typeof a.size === 'string' && a.size.length <= 200 ? { type, paper, size: a.size } : null
+    case 'settings.save':
+      return { type, value: a.value }
+    case 'app.restart':
+      return { type, force: a.force === true }
+    case 'event.templates':
+      return isId(a.event) && Array.isArray(a.templates) && a.templates.length > 0 && a.templates.length <= 200 && a.templates.every(isId)
+        ? { type, event: a.event, templates: a.templates }
+        : null
+    case 'template.overlay':
+      return (a.template === '' || isId(a.template)) && isId(a.file) && typeof a.name === 'string'
+        ? { type, template: a.template, file: a.file, name: a.name.slice(0, 80) }
+        : null
+    case 'album.list':
+      return isId(a.event) && isIndex(a.page) ? { type, event: a.event, page: a.page } : null
+    case 'album.image':
+      return isId(a.event) && isId(a.session) && isIndex(a.n) ? { type, event: a.event, session: a.session, n: a.n } : null
     default:
       return null
   }

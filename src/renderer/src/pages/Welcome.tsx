@@ -11,7 +11,10 @@ export default function Welcome(): React.JSX.Element {
   const taps = useRef<number[]>([])
 
   useEffect(() => {
-    void window.ronbooth.events.current().then(setEv)
+    const load = (): void => void window.ronbooth.events.current().then(setEv)
+    load()
+    // Đổi sự kiện từ xa thì màn chào đổi theo ngay.
+    return window.ronbooth.settings.onChanged(load)
   }, [])
 
   // Chạm 5 lần liên tiếp vào góc trên trái để mở trang quản trị.

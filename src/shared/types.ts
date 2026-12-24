@@ -166,7 +166,11 @@ export interface Settings {
     originals: boolean
   }
   /** Hỗ trợ từ xa qua trang quản lý trên máy chủ. Mặc định tắt, bật bằng PIN trong Admin > Hệ thống. */
-  remote?: { enabled: boolean }
+  remote?: {
+    enabled: boolean
+    /** Cho xem ảnh đã chụp từ xa (công tắc riêng, mặc định tắt). */
+    photos?: boolean
+  }
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number
   kiosk: boolean

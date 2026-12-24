@@ -23,7 +23,14 @@ const CMD = {
   'printer.test': a => 'In thử khổ ' + a.paper,
   'camera.reconnect': () => 'Kết nối lại máy ảnh',
   'camera.driver': a => 'Đổi nguồn ảnh sang ' + CAM[a.driver],
-  'app.update': () => 'Cập nhật app'
+  'app.update': () => 'Cập nhật app',
+  'app.restart': () => 'Mở lại app',
+  'camera.set': () => 'Chỉnh máy ảnh',
+  'printer.size': () => 'Đổi khổ giấy',
+  'settings.save': () => 'Cài đặt',
+  'event.select': () => 'Đổi sự kiện', 'event.templates': () => 'Chọn khung cho sự kiện', 'event.save': () => 'Sửa sự kiện', 'event.image': () => 'Ảnh của sự kiện', 'event.resetPrint': () => 'Đặt lại số in', 'event.remove': () => 'Xoá sự kiện',
+  'template.save': () => 'Sửa khung', 'template.overlay': () => 'Ảnh khung', 'template.remove': () => 'Xoá khung',
+  'album.list': () => 'Xem album'
 }
 const ADJ = [['scale', 'Phóng (%)', 85, 110, 0.5], ['x', 'Phải (mm)', -8, 8, 0.25], ['y', 'Xuống (mm)', -8, 8, 0.25], ['gap', 'Tách dải (mm)', -4, 8, 0.25]]
 const STATE = { queued: 'Đang chờ booth nhận…', sent: 'Booth đang làm…' }
@@ -79,6 +86,19 @@ function printerRow(b, p) {
     + '<div><select aria-label="' + PAPER[p.paper][0] + '"><option value="">' + esc(empty) + '</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === p.name ? ' selected' : '') + '>' + esc(n) + (s.printerNames.includes(n) ? '' : ' (không thấy)') + '</option>').join('') + '</select></div>'
     + '<div class="adj">' + ADJ.filter(a => a[0] !== 'gap' || p.paper === '2x6').map(a => '<label>' + a[1] + '<input type="number" data-k="' + a[0] + '" min="' + a[2] + '" max="' + a[3] + '" step="' + a[4] + '" value="' + p.adjust[a[0]] + '"></label>').join('')
     + '<button data-save>Lưu căn chỉnh</button><button data-test>In thử</button></div></div>').firstChild
+  if (s.level >= 2) {
+    const z = el1('<button class="small" style="margin-top:6px">Đổi khổ giấy…</button>')
+    z.onclick = async () => {
+      z.disabled = true
+      try {
+        const { sizes } = (await ask(b, 'printer.sizes', { paper: p.paper })).data
+        const c = el1('<select style="margin-top:6px" aria-label="Khổ giấy của driver">' + options([['', 'Khổ mặc định của driver'], ...sizes.map(x => [x.value, x.label])], p.size) + '</select>')
+        c.onchange = () => send(b, 'printer.size', { paper: p.paper, size: c.value })
+        z.replaceWith(c)
+      } catch (e) { alert(e.message); z.disabled = false }
+    }
+    row.children[1].append(z)
+  }
   const sel = row.querySelector('select')
   sel.onchange = () => {
     if (p.driverSaved && !confirm('Đổi máy in sẽ mất cài đặt driver đã lưu (ví dụ cắt đôi). Muốn đặt lại phải làm tại booth. Vẫn đổi?')) { sel.value = p.name; return }
@@ -99,11 +119,11 @@ function printerRow(b, p) {
 }
 
 function boothCard(key) {
-  const el = $('<details class="booth"><summary></summary><div class="in"><section data-info></section>'
+  const el = $('<details class="booth"><summary></summary><div class="in"><div class="sub"></div><div data-tab="main" style="display:flex;flex-direction:column;gap:18px"><section data-info></section>'
     + '<div class="row"><button data-update>Cập nhật app</button></div>'
-    + '<section><h3>Máy ảnh</h3><div class="row"><span data-cam></span><select data-driver aria-label="Nguồn ảnh"></select><button data-re>Kết nối lại máy ảnh</button></div></section>'
+    + '<section><h3>Máy ảnh</h3><div class="row"><span data-cam></span><select data-driver aria-label="Nguồn ảnh"></select><button data-re>Kết nối lại máy ảnh</button></div><div data-props></div></section>'
     + '<section><h3>Máy in</h3><div class="row"><span data-pstate></span><button data-penable></button></div><div data-printers></div></section>'
-    + '<section><h3>Nhật ký thao tác</h3><div class="log" data-log></div></section></div></details>').firstChild
+    + '<section><h3>Nhật ký thao tác</h3><div class="log" data-log></div></section></div></div></details>').firstChild
   el.dataset.key = key
   const q = s => el.querySelector(s)
   let b
@@ -114,6 +134,23 @@ function boothCard(key) {
     else e.target.value = b.status.camera.driver
   }
   q('[data-penable]').onclick = () => send(b, 'printer.enable', { enabled: !b.status.printEnabled })
+  const props = cameraProps(() => b)
+  q('[data-props]').append(props.box)
+  const panels = { frames: framesPanel(() => b), events: eventsPanel(() => b), album: albumPanel(() => b), settings: settingsPanel(() => b) }
+  const TABS = [['main', 'Tổng quan'], ['frames', 'Khung'], ['events', 'Sự kiện'], ['album', 'Album'], ['settings', 'Cài đặt']]
+  for (const [k, p] of Object.entries(panels)) { const s = document.createElement('div'); s.dataset.tab = k; s.hidden = true; s.append(p.box); q('.in').append(s) }
+  for (const [k, label] of TABS) {
+    const t = el1('<button' + (k === 'main' ? ' class="on"' : '') + '>' + label + '</button>')
+    t.onclick = () => {
+      for (const x of q('.sub').children) x.className = x === t ? 'on' : ''
+      for (const s of el.querySelectorAll('[data-tab]')) s.hidden = s.dataset.tab !== k
+      if (k === 'main') return
+      if (!(b.status.level >= 2)) { panels[k].body.textContent = 'Booth cần bản RonBooth mới hơn để dùng mục này. Bấm "Cập nhật app" ở mục Tổng quan.'; return }
+      if (b.online) panels[k].open()
+      else panels[k].say('Booth đang mất kết nối.', 'bad')
+    }
+    q('.sub').append(t)
+  }
   let drawn = ''
   el.update = nb => {
     b = nb
@@ -134,7 +171,9 @@ function boothCard(key) {
       drawn = sig
       box.replaceChildren(...b.status.printers.map(p => printerRow(b, p)))
     }
-    q('.in').querySelectorAll('button,select,input').forEach(x => { x.disabled = !b.online })
+    for (const p of [props, ...Object.values(panels)]) p.lock()
+    props.box.hidden = b.status.camera.driver === 'webcam' || !b.status.camera.connected || !(b.status.level >= 2)
+    q('[data-tab=main]').querySelectorAll('button,select,input').forEach(x => { if (!props.box.contains(x)) x.disabled = !b.online })
   }
   return el
 }

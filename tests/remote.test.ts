@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // @ts-expect-error file .mjs không có kiểu
 import { createApp, listen } from '../server/app.mjs'
 import { RemoteClient, type RemoteSession } from '../src/main/remote'
-import { parseCommand, type RemoteCommand, type RemoteStatus } from '../src/shared/remote'
+import { parseCommand, type RemoteCommand, type RemoteReply, type RemoteStatus } from '../src/shared/remote'
+import { editEvent, editSettings, editTemplate } from '../src/shared/remote-edit'
+import type { BoothEvent, Settings, Template } from '../src/shared/types'
 
 const PW = 'admin12345'
 const M = 'AAAA-BBBB-CCCC'
@@ -17,6 +19,7 @@ let t = 0
 let base = ''
 let srv: { close(): void; closeAllConnections(): void; address(): AddressInfo }
 let session: RemoteSession
+let dataDir = ''
 let enabled = true
 let clients: RemoteClient[] = []
 
@@ -29,6 +32,9 @@ const command = (type: string, args: object = {}): ReturnType<typeof call> => ca
 const poll = (body: object): ReturnType<typeof call> => call('POST', '/api/remote/poll', { email: EMAIL, token: session.token, machineCode: M, ...body })
 
 const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({
+  level: 2,
+  photos: false,
+  albumUrl: '',
   name: 'BOOTH-1',
   version: '0.1.8',
   platform: 'win32',
@@ -46,7 +52,7 @@ const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({
   ...over
 })
 
-const client = (run: (c: RemoteCommand) => Promise<string>, s: () => RemoteSession | null = () => session): RemoteClient => {
+const client = (run: (c: RemoteCommand, file: (id: string) => Promise<Buffer>) => Promise<RemoteReply>, s: () => RemoteSession | null = () => session): RemoteClient => {
   const c = new RemoteClient({ session: s, enabled: () => enabled, status: async () => status(), run, wait: () => 10 })
   clients.push(c)
   return c
@@ -64,8 +70,9 @@ beforeEach(async () => {
   enabled = true
   clients = []
   let code = ''
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-'))
   const app = createApp({
-    dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'remote-')),
+    dataDir,
     privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
     adminPassword: PW,
     sendMail: async (_to: string, _s: string, text: string) => void (code = /(\d{6})/.exec(text)![1]),
@@ -196,5 +203,90 @@ describe('hỗ trợ từ xa', () => {
       paper: '2x6',
       adjust: { scale: 110, x: -8, y: 1, gap: 2 }
     })
+  })
+})
+
+describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
+  const result = async (id: string): Promise<any> => {
+    let r: any
+    await until(async () => !['queued', 'sent'].includes((r = (await call('GET', `/api/admin/booth-result?id=${id}`)).j).state))
+    return r
+  }
+  const db = (): string => fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')
+
+  it('dữ liệu booth trả về tới được trang quản lý, tiếng Việt không vỡ', async () => {
+    const big = 'Tiệc cưới Lan & Minh '.repeat(20000)
+    await client(async () => ({ message: 'Đã xem.', data: { big } })).poke()
+    const { j } = await command('album.list', { event: 'ev-1', page: 0 })
+    const r = await result(j.id)
+    expect(r).toMatchObject({ state: 'done', message: 'Đã xem.' })
+    expect(r.data.big === big).toBe(true)
+  })
+
+  it('nội dung lệnh và ảnh không ghi xuống ổ đĩa của máy chủ', async () => {
+    const got: RemoteCommand[] = []
+    await client(async (c) => (got.push(c), { message: 'ok', data: { image: 'ANH-CUA-KHACH' } })).poke()
+    await result((await command('settings.save', { value: { adminPin: '736251', share: { wifiPassword: 'wifi-bi-mat' } } })).j.id)
+    await result((await command('album.image', { event: 'ev-1', session: 's-1', n: 0 })).j.id)
+    expect(got[0]).toMatchObject({ type: 'settings.save', value: { adminPin: '736251' } })
+    expect(db()).toContain('settings.save')
+    expect(db()).not.toMatch(/736251|wifi-bi-mat|ANH-CUA-KHACH/)
+    // Xem từng ảnh không ghi nhật ký cho đỡ rối, mở album thì có.
+    expect((await booths())[0].log.map((c: any) => c.type)).toEqual(['settings.save'])
+  })
+
+  it('file tải lên chỉ booth đó lấy được, và chỉ trong vài phút', async () => {
+    const png = Buffer.from([0x89, 0x50, 0, 255, 10, 13])
+    let file: Buffer | null = null
+    const c = client(async (cmd, get) => {
+      if (cmd.type === 'template.overlay') file = await get(cmd.file)
+      return 'ok'
+    })
+    await c.poke()
+    const up = await fetch(`${base}/api/admin/booth-file?email=${encodeURIComponent(EMAIL)}&machine=${M}`, { method: 'POST', headers: { authorization: `Bearer ${PW}` }, body: png })
+    const { id } = (await up.json()) as { id: string }
+    expect((await result((await command('template.overlay', { template: '', name: 'Khung', file: id })).j.id)).state).toBe('done')
+    expect(file).toEqual(png)
+
+    const as = (s: object): Promise<Response> => fetch(`${base}/api/remote/file?id=${id}`, { headers: { 'x-booth': Buffer.from(JSON.stringify(s)).toString('base64url') } })
+    expect((await as({ email: EMAIL, token: 'sai', machineCode: M })).status).toBe(401)
+    t += 6 * 60000
+    await poll({ enabled: true, status: status() })
+    expect((await as({ email: EMAIL, token: session.token, machineCode: M })).status).toBe(404)
+  })
+
+  it('tải file lên, xem kết quả đều cần mật khẩu quản lý', async () => {
+    await poll({ enabled: true, status: status() })
+    const no = { authorization: 'Bearer sai' }
+    expect((await call('GET', '/api/admin/booth-result?id=x', undefined, no)).status).toBe(401)
+    expect((await call('POST', `/api/admin/booth-file?email=${EMAIL}&machine=${M}`, {}, no)).status).toBe(401)
+  })
+
+  const ev = { id: 'ev-1', name: 'Cưới', welcomeText: '', date: '2026-12-24', templateIds: ['t'], countdownSec: 3, copies: 1, printLimit: 0, printCount: 7, accentColor: '#ff7a1a', phoneUpload: false, createdAt: 1, cheeseImagePath: '/a.png' } as unknown as BoothEvent
+  const tpl: Template = { id: 't', name: 'Khung', paper: '4x6', orientation: 'portrait', background: '#ffffff', slots: [{ x: 0, y: 0, w: 1, h: 1 }], showCaption: true, overlayPath: '/k.png' }
+
+  it('sửa sự kiện: chỉ đổi trường cho phép, không đụng đường dẫn file hay số tờ đã in', () => {
+    const r = editEvent(ev, { name: 'Tiệc', copies: 2, printCount: 0, id: 'x', cheeseImagePath: 'C:/secret.png', templateIds: [] })
+    expect(r).toMatchObject({ id: 'ev-1', name: 'Tiệc', copies: 2, printCount: 7, cheeseImagePath: '/a.png', templateIds: ['t'] })
+    expect(editEvent(ev, { drop: ['cheese'] }).cheeseImagePath).toBeUndefined()
+    expect(() => editEvent(ev, { copies: 500 })).toThrow('copies')
+    expect(() => editEvent(ev, { name: '  ' })).toThrow('tên')
+    expect(() => editEvent(ev, { albumUrl: 'javascript:alert(1)' })).toThrow('Link')
+  })
+
+  it('sửa khung: ô ảnh phải nằm trong khung, không nhận đường dẫn ảnh từ xa', () => {
+    const slots = [{ x: 0.1, y: 0.1, w: 0.5, h: 0.3 }]
+    expect(editTemplate(tpl, { slots, overlayPath: '/etc/passwd' })).toMatchObject({ slots, overlayPath: '/k.png' })
+    expect(() => editTemplate(tpl, { slots: [] })).toThrow()
+    expect(() => editTemplate(tpl, { slots: [{ x: 0.9, y: 0, w: 0.5, h: 0.5 }] })).toThrow()
+    expect(editTemplate(tpl, { paper: '2x6', orientation: 'landscape' }).orientation).toBe('portrait')
+    expect(editTemplate(tpl, { dropOverlay: true }).overlayPath).toBeUndefined()
+  })
+
+  it('sửa cài đặt: không tự bật được hỗ trợ từ xa hay cho xem ảnh', () => {
+    const s = { camera: { driver: 'canon' }, share: { enabled: false, port: 8088, wifiPassword: 'cu' }, album: { originals: false, folders: ['/a'] } } as unknown as Settings
+    const r = editSettings(s, { remote: { enabled: true, photos: true }, album: { originals: true, folders: ['/x'] }, share: { enabled: true }, camera: { driver: 'sony', rotate: 90 } })
+    expect(r).toEqual({ camera: { driver: 'canon', rotate: 90 }, share: { enabled: true, port: 8088, wifiPassword: 'cu' }, album: { originals: true, folders: ['/a'] } })
+    expect(() => editSettings(s, { adminPin: '12' })).toThrow('PIN')
   })
 })

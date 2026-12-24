@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { RemoteInfo } from '@shared/remote'
+import type { RemoteDrawJob, RemoteInfo } from '@shared/remote'
+import { composePrint } from '../lib/compose'
+import { analyzeOverlay } from '../lib/overlay'
+import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
 import PinPad from './PinPad'
 
 /** Phần "Hỗ trợ từ xa" trong Admin: bật bằng PIN, xem lần kết nối và thao tác gần nhất. */
 export function RemoteSection(): React.JSX.Element {
   const [info, setInfo] = useState<RemoteInfo | null>(null)
-  const [askPin, setAskPin] = useState(false)
+  const [askPin, setAskPin] = useState<'enabled' | 'photos' | null>(null)
   const load = (): void => void window.ronbooth.remote.info().then(setInfo)
   useEffect(() => {
     load()
@@ -19,8 +22,8 @@ export function RemoteSection(): React.JSX.Element {
     <div className="update-box">
       <h3>Hỗ trợ từ xa</h3>
       <p className="hint">
-        Cho phép RonBooth xem tình trạng máy này và chỉnh máy in, máy ảnh, cập nhật app qua internet. Không gửi ảnh của khách, mã PIN hay mật
-        khẩu Wi-Fi.
+        Cho phép RonBooth xem tình trạng máy này và chỉnh cài đặt, khung, sự kiện, máy in, máy ảnh, cập nhật app qua internet. Không gửi mã PIN hay mật khẩu
+        Wi-Fi. Ảnh của khách chỉ xem được khi bật thêm mục bên dưới.
       </p>
       {info.enabled && (
         <>
@@ -38,16 +41,29 @@ export function RemoteSection(): React.JSX.Element {
           )}
         </>
       )}
-      <button className={info.enabled ? 'ghost' : ''} onClick={() => setAskPin(true)}>
+      <button className={info.enabled ? 'ghost' : ''} onClick={() => setAskPin('enabled')}>
         {info.enabled ? 'Tắt hỗ trợ từ xa' : 'Bật hỗ trợ từ xa'}
       </button>
+      {info.enabled && (
+        <>
+          <p className="hint">
+            {info.photos
+              ? 'Đang cho xem ảnh đã chụp từ xa. Người có mật khẩu trang quản lý RonBooth xem được ảnh của khách trên máy này.'
+              : 'Ảnh đã chụp: không cho xem từ xa.'}
+          </p>
+          <button className="ghost" onClick={() => setAskPin('photos')}>
+            {info.photos ? 'Tắt xem ảnh từ xa' : 'Cho xem ảnh từ xa'}
+          </button>
+        </>
+      )}
       {askPin && (
         <PinPad
-          onCancel={() => setAskPin(false)}
+          onCancel={() => setAskPin(null)}
           onSubmit={async (pin) => {
-            const err = await window.ronbooth.remote.setEnabled(!info.enabled, pin)
+            const r = window.ronbooth.remote
+            const err = await (askPin === 'enabled' ? r.setEnabled(!info.enabled, pin) : r.setPhotos(!info.photos, pin))
             if (err) return err
-            setAskPin(false)
+            setAskPin(null)
             load()
             return null
           }}
@@ -57,11 +73,24 @@ export function RemoteSection(): React.JSX.Element {
   )
 }
 
-/** Luôn chạy: vẽ tờ in thử và đưa màn hình về màn chào khi có lệnh từ xa. */
+function draw(job: RemoteDrawJob): Promise<unknown> {
+  if (job.kind === 'test') return Promise.resolve(testPage(job.inches, job.strip))
+  if (job.kind === 'analyze') return analyzeOverlay(job.overlayPath)
+  if (job.kind === 'webcams') return listVideoInputs().then((l) => l.map((d) => ({ id: d.deviceId, label: d.label || d.deviceId.slice(0, 8) })))
+  return composePrint(job.template, job.template.slots.map(() => null), job.event, { scale: 0.18, quality: 0.75 })
+}
+
+/** Luôn chạy: vẽ tờ in thử, hình khung và đưa màn hình về màn chào khi có lệnh từ xa. */
 export function RemoteBridge(): null {
   useEffect(() => {
     const offs = [
-      window.ronbooth.remote.onTestPage(({ id, inches, strip }) => void window.ronbooth.remote.testPageReady(id, testPage(inches, strip))),
+      window.ronbooth.remote.onDraw(async (id, job) => {
+        const r = await draw(job).then(
+          (value) => ({ ok: true, value }),
+          (e: Error) => ({ ok: false, value: e.message })
+        )
+        await window.ronbooth.remote.drawDone(id, r)
+      }),
       window.ronbooth.remote.onHome(() => {
         window.location.hash = '#/'
       })

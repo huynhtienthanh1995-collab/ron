@@ -179,6 +179,7 @@ function EventsTab(): React.JSX.Element {
   }
   useEffect(() => {
     void load()
+    return window.ronbooth.settings.onChanged(() => void load())
   }, [])
 
   const blank = (): BoothEvent => ({
@@ -512,6 +513,7 @@ function TemplatesTab(): React.JSX.Element {
   useEffect(() => {
     void load()
     void window.ronbooth.events.current().then(setEv)
+    return window.ronbooth.settings.onChanged(() => void load())
   }, [])
 
   if (edit)

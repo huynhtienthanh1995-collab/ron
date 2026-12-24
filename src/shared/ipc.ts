@@ -1,4 +1,4 @@
-import type { RemoteInfo } from './remote'
+import type { RemoteDrawJob, RemoteInfo } from './remote'
 import type { CameraProp, CameraPropKey } from './camera-props'
 import type { UsbPrinter } from './printer-drivers'
 import type {
@@ -136,8 +136,10 @@ export interface RonBoothApi {
     info(): Promise<RemoteInfo>
     /** Bật/tắt, cần đúng PIN. Trả về câu báo lỗi hoặc null. */
     setEnabled(on: boolean, pin: string): Promise<string | null>
-    onTestPage(cb: (req: { id: number; inches: [number, number]; strip: boolean }) => void): () => void
-    testPageReady(id: number, image: string): Promise<void>
+    /** Bật/tắt riêng phần xem ảnh đã chụp từ xa. */
+    setPhotos(on: boolean, pin: string): Promise<string | null>
+    onDraw(cb: (id: number, job: RemoteDrawJob) => void): () => void
+    drawDone(id: number, result: { ok: boolean; value: unknown }): Promise<void>
     onHome(cb: () => void): () => void
   }
   app: {
@@ -216,8 +218,9 @@ export const IPC = {
   settingsChanged: 'settings:changed',
   remoteInfo: 'remote:info',
   remoteSetEnabled: 'remote:set-enabled',
-  remoteTestPage: 'remote:test-page',
-  remoteTestPageReady: 'remote:test-page-ready',
+  remoteSetPhotos: 'remote:set-photos',
+  remoteDraw: 'remote:draw',
+  remoteDrawDone: 'remote:draw-done',
   remoteHome: 'remote:home',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
