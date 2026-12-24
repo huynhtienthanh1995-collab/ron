@@ -7,6 +7,7 @@ import { IPC } from '@shared/ipc'
 import { guessPaper } from '@shared/detect'
 import { paperInches, paperLabel, validateSlots } from '@shared/layout'
 import { cleanAdjust } from '@shared/print-adjust'
+import { setByMain, WHAT_NAME, type RemoteState } from '@shared/remote-allow'
 import type { EventCounter } from './event-counter'
 import { editEvent, editSettings, editTemplate, GREEN_DEFAULT } from '@shared/remote-edit'
 import { ALBUM_PAGE, PAPERS, REMOTE_LEVEL, type RemoteCommand, type RemoteDrawJob, type RemoteReply, type RemoteStatus } from '@shared/remote'
@@ -20,6 +21,9 @@ import type { Updater } from './updater'
 interface Ctx {
   store: Store
   counter: EventCounter
+  /** Các công tắc hỗ trợ từ xa đang có hiệu lực, và tài khoản đang đăng nhập. */
+  allow(): RemoteState
+  account(): string | undefined
   camera: CameraManager
   updater: () => Updater
   window: () => BrowserWindow | null
@@ -122,8 +126,7 @@ export class RemoteRunner {
     const printers = await this.listPrinters().catch(() => [])
     return {
       level: REMOTE_LEVEL,
-      photos: s.remote?.photos === true,
-      live: s.remote?.live === true,
+      ...(({ photos, live, byMain, refused }) => ({ photos, live, byMain, refused }))(this.c.allow()),
       albumUrl: ev?.albumUrl ?? '',
       name: os.hostname(),
       version: app.getVersion(),
@@ -293,7 +296,7 @@ export class RemoteRunner {
   }
 
   private needPhotos(): void {
-    if (this.c.store.getSettings().remote?.photos !== true) throw new Error('Booth chưa cho xem ảnh từ xa.')
+    if (!this.c.allow().photos) throw new Error('Booth chưa cho xem ảnh từ xa.')
   }
 
   private async albumList(ev: BoothEvent, page: number): Promise<RemoteReply> {
@@ -311,6 +314,13 @@ export class RemoteRunner {
     const { store, camera } = this.c
     const p = store.getSettings().printer
     switch (cmd.type) {
+      case 'remote.allow': {
+        const email = this.c.account()
+        if (!email) throw new Error('Booth chưa đăng nhập bằng email.')
+        store.setSettings({ remote: setByMain(this.c.allow(), cmd.what, cmd.on, email) })
+        this.changed()
+        return `Máy chính đã ${cmd.on ? 'bật' : 'tắt'} ${WHAT_NAME[cmd.what]}.`
+      }
       case 'printer.enable':
         this.savePrinter({ ...p, enabled: cmd.enabled })
         return cmd.enabled ? 'Đã bật in ảnh.' : 'Đã tắt in ảnh.'

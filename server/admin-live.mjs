@@ -24,6 +24,7 @@ function livePlayer(getBooth) {
     const b = getBooth()
     if (!b.online) return 'Booth đang mất kết nối.'
     if (!(b.status.level >= 3)) return 'Booth cần bản RonBooth 0.1.12 trở lên để xem hình trực tiếp.'
+    if (!b.status.live && b.canAllow && b.status.level >= 4 && !b.status.refused.includes('live')) return 'Booth chưa cho xem hình trực tiếp. Bật ở mục Booth từ xa, phần Quyền xem từ xa.'
     if (!b.status.live) return 'Booth chưa cho xem hình trực tiếp. Trên booth: Admin, mục Hệ thống, bấm "Cho xem hình trực tiếp" và nhập PIN.'
     return ''
   }

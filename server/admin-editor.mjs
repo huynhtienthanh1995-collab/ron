@@ -357,7 +357,7 @@ function albumPanel(getBooth) {
   }
   p.open = () => {
     if (!getBooth().status.photos) {
-      p.body.innerHTML = '<p>Booth này chưa cho xem ảnh từ xa. Trên booth: Admin, mục Hệ thống, bấm "Cho xem ảnh từ xa" và nhập PIN.</p>'
+      p.body.innerHTML = '<p>Booth này chưa cho xem ảnh từ xa. ' + (getBooth().canAllow && !getBooth().status.refused.includes('photos') && getBooth().status.level >= 4 ? 'Bật ở mục Tổng quan, phần Quyền xem từ xa.' : 'Trên booth: Admin, mục Hệ thống, bấm "Cho xem ảnh từ xa" và nhập PIN.') + '</p>'
       return
     }
     p.run('Đang lấy ảnh từ booth…', async () => {

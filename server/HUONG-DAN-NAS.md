@@ -67,6 +67,17 @@ Booth cần bản 0.1.13 trở lên. Trên booth: Admin → Hệ thống → **C
 - Máy chủ chỉ giữ khung hình mới nhất trong bộ nhớ, không ghi lại. Mỗi lần xem có ghi vào nhật ký thao tác.
 - Góc trên bên phải màn hình booth hiện biểu tượng máy ảnh nhỏ khi có người xem. Trang tự dừng sau 30 phút.
 
+## Bật hỗ trợ từ xa cho máy phụ ngay từ máy chính
+Booth cần bản 0.1.16 trở lên và đã đăng nhập bằng email. Không phải nhập PIN tại booth.
+
+1. Mở `/admin` bằng trình duyệt → **Khách**, tìm tài khoản của công ty, bấm **Máy của công ty**. Làm một lần cho mỗi tài khoản (booth cùng tài khoản với máy chính thì không cần).
+2. Trên máy chính: RonBooth → Admin → **Quản lý** → **Booth từ xa**. Booth chưa bật hiện ở đầu trang sau khoảng 1 phút, bấm **Bật hỗ trợ từ xa**.
+3. Mở booth đó, phần **Quyền xem từ xa**, bật thêm **xem ảnh** hoặc **xem hình trực tiếp**.
+
+- Chỉ bật được từ app trên máy chính. Vào trang bằng mật khẩu thì không bật thay booth được.
+- Mục nào người ở booth đã tắt thì chỉ bật lại được tại booth, bằng PIN.
+- Tài khoản mới đăng ký luôn chưa có dấu này. Đừng đánh dấu tài khoản ngoài công ty. Bán hoặc cho lại máy thì bỏ dấu, hoặc đăng xuất tài khoản trên máy đó: các mục máy chính đã bật sẽ tự tắt.
+
 ## Tổng quan sự kiện
 Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ảnh, tờ in, GIF của từng sự kiện, cộng tất cả booth và riêng từng booth. Chỉ cần booth bật **Hỗ trợ từ xa** và dùng bản mới; mục này không có ảnh của khách.
 

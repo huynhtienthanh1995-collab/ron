@@ -17,6 +17,9 @@ const LIVE_IDLE_MS = 8000
 const LIVE_WAIT_MS = 3000
 const SAVE_EVERY = 5 * 60000
 
+/** Ba công tắc hỗ trợ từ xa mà máy chính bật thay được. */
+const WHAT = ['enabled', 'photos', 'live']
+
 const str = (v, n = 200) => String(v ?? '').slice(0, n)
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
 const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : [])
@@ -30,6 +33,8 @@ export function cleanStatus(s = {}) {
     level: num(s.level),
     photos: s.photos === true,
     live: s.live === true,
+    byMain: WHAT.filter((w) => list(s.byMain, 3).includes(w)),
+    refused: WHAT.filter((w) => list(s.refused, 3).includes(w)),
     albumUrl: /^https?:\/\/\S+$/.test(str(s.albumUrl, 500)) ? str(s.albumUrl, 500) : '',
     name: str(s.name, 100),
     version: str(s.version, 30),
@@ -139,6 +144,9 @@ export function createRemote({ db, now }) {
     return [...quiet.reverse(), ...b.log]
   }
 
+  /** Có người đang mở trang quản lý thì booth hỏi dày hơn. */
+  const pace = () => (now() - askedAt < 90000 ? 1000 : now() - watchedAt < 60000 ? 3000 : 15000)
+
   /** Lệnh quá hạn: chưa giao thì huỷ, đã giao mà không thấy trả lời thì ghi rõ là không biết kết quả. */
   function expire(b) {
     for (const c of commands(b)) {
@@ -147,7 +155,65 @@ export function createRemote({ db, now }) {
     }
   }
 
+  const ownMain = (email) => Object.values(db.data.customers[email]?.machines ?? {}).some((m) => m.manager === true)
+  /** Có máy chính được phép bật thay cho tài khoản này: máy chính cùng tài khoản, hoặc tài khoản có dấu "Máy của công ty". */
+  const hasMain = (email) => ownMain(email) || (db.data.customers[email]?.company === true && Object.keys(db.data.customers).some(ownMain))
+  const canAllow = (by, email) => Boolean(by) && (by.email === email || db.data.customers[email]?.company === true)
+
+  /** Ghi kết quả booth trả lời; trả về có gì cần lưu không. */
+  function take(b, results) {
+    let dirty = false
+    for (const r of list(results, 20)) {
+      const c = commands(b).find((x) => x.id === r?.id && (x.state === 'sent' || x.state === 'unknown'))
+      if (!c) continue
+      Object.assign(c, { state: r.ok === true ? 'done' : 'failed', message: str(r.message, 400), doneAt: now() })
+      if (b.log.includes(c)) dirty = true
+    }
+    return dirty
+  }
+
   return {
+    /** Booth đang tắt hỗ trợ từ xa hỏi xem máy chính có bật giúp không. Chỉ giao đúng lệnh bật, không nhận tình trạng. */
+    hello(email, machine, body) {
+      const key = keyOf(email, machine)
+      if (booths[key]?.enabled) {
+        booths[key].enabled = false
+        db.save()
+      }
+      if (!hasMain(email)) return { main: false, commands: [] }
+      const b = (booths[key] ??= { email, machine, log: [], savedAt: 0, enabled: false })
+      b.idle = { seen: now(), name: str(body.name, 100), version: str(body.version, 30), refused: WHAT.filter((w) => list(body.refused, 3).includes(w)) }
+      let dirty = take(b, body.results)
+      expire(b)
+      const ready = b.log.filter((c) => c.state === 'queued')
+      for (const c of ready) {
+        dirty = true
+        Object.assign(c, c.type === 'remote.allow' ? { state: 'sent', sentAt: now() } : { state: 'expired', message: 'Booth đã tắt hỗ trợ từ xa.' })
+      }
+      if (dirty) db.save()
+      return { main: true, commands: ready.filter((c) => c.state === 'sent').map(({ id, type, args }) => ({ id, type, args })), next: pace() }
+    },
+
+    /** Máy chính (đã kiểm tra quyền) bật / tắt một công tắc trên booth. */
+    allow(by, email, machine, what, on) {
+      if (!canAllow(by, email) || !hasMain(email)) return [403, { error: 'Chỉ bật thay được từ app trên máy chính, cho tài khoản có dấu "Máy của công ty". Booth khác phải tự bật tại chỗ bằng PIN.' }]
+      const b = booths[keyOf(email, machine)]
+      if (!b || !db.data.customers[email].machines[machine] || !WHAT.includes(what) || typeof on !== 'boolean') return [400, { error: 'Lệnh không hợp lệ.' }]
+      const seen = b.enabled ? b.seen : b.idle?.seen
+      if (!(now() - seen < ONLINE_MS)) return [409, { error: 'Booth đang mất kết nối, chưa gửi được lệnh.' }]
+      if (b.enabled && !(b.status?.level >= 4)) return [409, { error: 'Booth cần bản RonBooth mới hơn.' }]
+      if (!b.enabled && !(what === 'enabled' && on)) return [409, { error: 'Booth đang tắt hỗ trợ từ xa.' }]
+      if (on && (b.enabled ? b.status.refused : b.idle.refused).includes(what)) return [409, { error: 'Mục này đã được tắt tại booth, phải bật lại tại booth bằng PIN.' }]
+      expire(b)
+      if (b.log.some((c) => c.type === 'remote.allow' && c.args.what === what && (c.state === 'queued' || c.state === 'sent'))) return [409, { error: 'Lệnh này đang chạy, đợi booth trả lời.' }]
+      const cmd = { id: crypto.randomUUID(), type: 'remote.allow', args: { what, on }, by: by.machine, at: now(), state: 'queued' }
+      b.log.unshift(cmd)
+      b.log.length = Math.min(b.log.length, LOG_MAX)
+      askedAt = now()
+      db.save()
+      return [200, { id: cmd.id }]
+    },
+
     /** Booth gọi về (đã kiểm tra phiên đăng nhập). */
     poll(email, machine, body) {
       const key = keyOf(email, machine)
@@ -165,12 +231,8 @@ export function createRemote({ db, now }) {
       b.enabled = true
       b.seen = now()
       b.status = cleanStatus(body.status)
-      for (const r of list(body.results, 20)) {
-        const c = commands(b).find((x) => x.id === r?.id && (x.state === 'sent' || x.state === 'unknown'))
-        if (!c) continue
-        Object.assign(c, { state: r.ok === true ? 'done' : 'failed', message: str(r.message, 400), doneAt: now() })
-        if (b.log.includes(c)) dirty = true
-      }
+      delete b.idle
+      if (take(b, body.results)) dirty = true
       expire(b)
       const ready = commands(b).filter((c) => c.state === 'queued').sort((x, y) => x.at - y.at)
       for (const c of ready) Object.assign(c, { state: 'sent', sentAt: now() })
@@ -179,12 +241,14 @@ export function createRemote({ db, now }) {
         db.save()
       }
       // Có người đang mở trang quản lý thì hỏi dày hơn để lệnh chạy gần như ngay.
-      return { commands: ready.map(({ id, type, args }) => ({ id, type, args: jobs.get(id)?.args ?? args })), next: now() - askedAt < 90000 ? 1000 : now() - watchedAt < 60000 ? 3000 : 15000 }
+      return { commands: ready.map(({ id, type, args }) => ({ id, type, args: jobs.get(id)?.args ?? args })), main: hasMain(email), revoke: db.data.customers[email]?.company === false && !ownMain(email), next: pace() }
     },
 
-    list() {
+    /** `by`: máy chính đang mở trang trong app, null nếu vào bằng mật khẩu. */
+    list(by = null) {
       watchedAt = now()
       const out = []
+      const idle = []
       for (const [key, b] of Object.entries(booths)) {
         const c = db.data.customers[b.email]
         // Khách bị xoá máy thì bỏ luôn booth.
@@ -192,12 +256,18 @@ export function createRemote({ db, now }) {
           delete booths[key]
           continue
         }
-        if (!b.enabled) continue
+        if (!b.enabled) {
+          if (!canAllow(by, b.email) || !b.idle || now() - b.idle.seen >= ONLINE_MS) continue
+          expire(b)
+          const last = b.log.find((c) => c.type === 'remote.allow' && now() - c.at < KEEP_MS)
+          idle.push({ email: b.email, owner: c.name ?? '', machine: b.machine, name: b.idle.name, version: b.idle.version, refused: b.idle.refused.includes('enabled'), last: last ? { state: last.state, message: last.message ?? '' } : null })
+          continue
+        }
         expire(b)
-        out.push({ email: b.email, machine: b.machine, owner: c.name ?? '', seen: b.seen, online: now() - b.seen < ONLINE_MS, status: b.status, log: b.log.slice(0, 20) })
+        out.push({ email: b.email, machine: b.machine, owner: c.name ?? '', seen: b.seen, online: now() - b.seen < ONLINE_MS, canAllow: canAllow(by, b.email), status: b.status, log: b.log.slice(0, 20) })
       }
       out.sort((x, y) => Number(y.online) - Number(x.online) || y.seen - x.seen)
-      return { booths: out, now: now() }
+      return { booths: out, idle, now: now() }
     },
 
     command(email, machine, type, args) {

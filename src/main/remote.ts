@@ -1,3 +1,4 @@
+import { remoteState, type RemoteState } from '@shared/remote-allow'
 import { parseCommand, type RemoteCommand, type RemoteInfo, type RemoteReply, type RemoteResult, type RemoteStatus } from '@shared/remote'
 
 export interface RemoteSession {
@@ -12,8 +13,12 @@ interface Deps {
   session(): RemoteSession | null
   enabled(): boolean
   status(): Promise<RemoteStatus>
-  photos?(): boolean
-  live?(): boolean
+  /** Ba công tắc đang có hiệu lực. */
+  allow?(): RemoteState
+  /** Máy chủ báo tài khoản không còn là máy của công ty: tắt các mục máy chính đã bật. */
+  revoke?(): void
+  /** Tên máy và phiên bản, chỉ gửi khi có máy chính được phép bật thay. */
+  about?(): { name: string; version: string }
   /** Làm một lệnh, trả về câu báo kết quả (kèm nội dung nếu có); lỗi thì ném ra. */
   run(cmd: RemoteCommand, file: (id: string) => Promise<Buffer>): Promise<RemoteReply>
   /** Đổi thời gian chờ khi kiểm thử. */
@@ -23,6 +28,8 @@ interface Deps {
 const RETRY = 15000
 /** Máy chủ từ chối (chưa cập nhật, sai phiên): thử lại thưa hơn. */
 const RETRY_REFUSED = 5 * 60 * 1000
+/** Đang tắt và chưa có máy chính nào được phép bật thay: hỏi thưa. */
+const RETRY_ALONE = 60000
 
 /**
  * Hỗ trợ từ xa. Booth luôn là bên gọi ra máy chủ, nên chạy được ở mọi mạng có internet mà không phải mở cổng.
@@ -36,12 +43,19 @@ export class RemoteClient {
   private polling = false
   private again = false
   private stopped = false
+  /** Máy chủ báo máy chính được phép bật thay cho máy này. */
+  private main = false
   private info_: Pick<RemoteInfo, 'lastContact' | 'error' | 'lastAction'> = {}
 
   constructor(private readonly deps: Deps) {}
 
   info(): RemoteInfo {
-    return { enabled: this.deps.enabled(), photos: this.deps.photos?.() === true, live: this.deps.live?.() === true, signedIn: !!this.deps.session(), ...this.info_ }
+    const { photos, live, byMain, refused } = this.allow()
+    return { enabled: this.deps.enabled(), photos, live, byMain, refused, main: this.main, signedIn: !!this.deps.session(), ...this.info_ }
+  }
+
+  private allow(): RemoteState {
+    return this.deps.allow?.() ?? remoteState(undefined, undefined)
   }
 
   /** Bắt đầu, hoặc gọi ngay sau khi bật/tắt. */
@@ -60,7 +74,7 @@ export class RemoteClient {
       this.polling = false
       const wait = this.again ? 0 : next
       this.again = false
-      if (this.deps.enabled() && !this.stopped) {
+      if (!this.stopped) {
         this.timer = setTimeout(() => void this.poke(), this.deps.wait?.(wait) ?? wait)
         this.timer.unref?.()
       }
@@ -83,13 +97,14 @@ export class RemoteClient {
     this.clearTimer()
     this.results = []
     this.info_ = {}
-    await this.send({ enabled: false }).catch(() => undefined)
+    await this.send('poll', { enabled: false }).catch(() => undefined)
+    void this.poke()
   }
 
-  private async send(body: object): Promise<{ status: number; json: Record<string, unknown> }> {
+  private async send(path: 'poll' | 'hello', body: object): Promise<{ status: number; json: Record<string, unknown> }> {
     const s = this.deps.session()
     if (!s) return { status: 401, json: {} }
-    const r = await fetch(`${s.server}/api/remote/poll`, {
+    const r = await fetch(`${s.server}/api/remote/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ email: s.email, token: s.token, machineCode: s.machineCode, ...body }),
@@ -122,14 +137,15 @@ export class RemoteClient {
   }
 
   private async poll(): Promise<number> {
-    if (!this.deps.enabled() || !this.deps.session()) return RETRY
+    if (!this.deps.session()) return RETRY
+    if (!this.deps.enabled()) return this.hello()
     const sending = [...this.results]
     let res: Awaited<ReturnType<RemoteClient['send']>>
     try {
       const status = await this.deps.status()
       // Vừa tắt trong lúc gom tình trạng thì thôi, không gửi nữa.
       if (!this.deps.enabled()) return RETRY
-      res = await this.send({ enabled: true, status, results: sending })
+      res = await this.send('poll', { enabled: true, status, results: sending })
     } catch {
       this.info_.error = 'Không kết nối được máy chủ RonBooth.'
       return RETRY
@@ -141,7 +157,29 @@ export class RemoteClient {
     this.results = this.results.filter((r) => !sending.includes(r))
     this.info_.error = undefined
     this.info_.lastContact = Date.now()
+    this.main = res.json.main === true
+    if (res.json.revoke === true && this.allow().byMain.length) this.deps.revoke?.()
     if (!this.deps.enabled()) return RETRY
+    for (const c of Array.isArray(res.json.commands) ? res.json.commands : []) this.accept(c as { id?: unknown })
+    return Math.min(60000, Math.max(1000, Number(res.json.next) || RETRY))
+  }
+
+  /**
+   * Đang tắt hỗ trợ từ xa: chỉ hỏi xem máy chính có bật giúp không, không gửi tình trạng booth.
+   * Tài khoản ngoài công ty thì máy chủ không ghi gì và không bao giờ bật được.
+   */
+  private async hello(): Promise<number> {
+    const sending = [...this.results]
+    let res: Awaited<ReturnType<RemoteClient['send']>>
+    try {
+      res = await this.send('hello', { refused: this.allow().refused, results: sending, ...(this.main ? this.deps.about?.() : {}) })
+    } catch {
+      return RETRY
+    }
+    this.main = res.status === 200 && res.json.main === true
+    if (res.status !== 200) return res.status >= 500 ? RETRY : RETRY_REFUSED
+    this.results = this.results.filter((r) => !sending.includes(r))
+    if (!this.main) return RETRY_ALONE
     for (const c of Array.isArray(res.json.commands) ? res.json.commands : []) this.accept(c as { id?: unknown })
     return Math.min(60000, Math.max(1000, Number(res.json.next) || RETRY))
   }
@@ -154,8 +192,8 @@ export class RemoteClient {
     this.work = this.work.then(async () => {
       let result: RemoteResult
       try {
-        if (!this.deps.enabled()) throw new Error('Hỗ trợ từ xa đã tắt trên booth.')
         const cmd = parseCommand(raw)
+        if (!this.deps.enabled() && cmd?.type !== 'remote.allow') throw new Error('Hỗ trợ từ xa đã tắt trên booth.')
         if (!cmd) throw new Error('Booth không hiểu lệnh này, cần cập nhật app.')
         const reply = await this.deps.run(cmd, (f) => this.file(f))
         if (typeof reply !== 'string') await this.sendData(id, reply.data)
@@ -165,7 +203,7 @@ export class RemoteClient {
       }
       this.results.push(result)
       if (result.message) this.info_.lastAction = { at: Date.now(), text: result.message, ok: result.ok }
-      if (this.deps.enabled()) void this.poke()
+      void this.poke()
     })
   }
 }

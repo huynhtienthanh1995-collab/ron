@@ -1,7 +1,8 @@
 import type { CameraPropKey } from './camera-props'
 import type { EventStats } from './event-stats'
+import { REMOTE_WHAT } from './remote-allow'
 import { cleanAdjust, type PrintAdjust } from './print-adjust'
-import type { BoothEvent, CameraDriverKind, PaperKind, Template } from './types'
+import type { BoothEvent, CameraDriverKind, PaperKind, RemoteWhat, Template } from './types'
 
 // Hỗ trợ từ xa: booth tự gọi về máy chủ RonBooth để gửi tình trạng và lấy lệnh.
 // Chỉ những lệnh liệt kê ở đây mới chạy được; mọi tham số đều kiểm tra lại trên booth.
@@ -45,6 +46,8 @@ export type RemoteCommand =
   | { type: 'template.overlay'; template: string; name: string; file: string }
   /** Bắt đầu gửi hình trực tiếp; tự dừng khi không còn ai xem. */
   | { type: 'live.start' }
+  /** Máy chính bật / tắt công tắc hỗ trợ từ xa. Máy chủ kiểm tra người gửi, booth kiểm tra mục đã tự tắt. */
+  | { type: 'remote.allow'; what: RemoteWhat; on: boolean }
   | { type: 'album.list'; event: string; page: number }
   /** n = 0: ảnh in; từ 1: ảnh gốc thứ n; sau ảnh gốc cuối cùng là GIF ghép từ khung (nếu có). */
   | { type: 'album.image'; event: string; session: string; n: number }
@@ -62,8 +65,8 @@ export type RemoteDrawJob =
   | { kind: 'live' }
   | { kind: 'live-stop' }
 
-/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album; 3 = có hình trực tiếp. */
-export const REMOTE_LEVEL = 3
+/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album; 3 = có hình trực tiếp; 4 = máy chính bật được công tắc. */
+export const REMOTE_LEVEL = 4
 export const ALBUM_PAGE = 24
 
 export interface RemotePrinter {
@@ -83,6 +86,8 @@ export interface RemoteStatus {
   photos: boolean
   /** Booth cho xem hình máy ảnh trực tiếp. */
   live: boolean
+  byMain: RemoteWhat[]
+  refused: RemoteWhat[]
   /** Link album Google Drive... của sự kiện đang chạy. */
   albumUrl: string
   name: string
@@ -115,6 +120,10 @@ export interface RemoteInfo {
   enabled: boolean
   photos: boolean
   live: boolean
+  /** Máy chính bật thay được (cùng tài khoản, hoặc tài khoản là máy của công ty). */
+  main: boolean
+  byMain: RemoteWhat[]
+  refused: RemoteWhat[]
   /** Đã đăng nhập bằng email (cần để máy chủ nhận ra booth). */
   signedIn: boolean
   lastContact?: number
@@ -183,6 +192,10 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
       return { type, value: a.value }
     case 'app.restart':
       return { type, force: a.force === true }
+    case 'remote.allow': {
+      const what = REMOTE_WHAT.find((w) => w === a.what)
+      return what && typeof a.on === 'boolean' ? { type, what, on: a.on } : null
+    }
     case 'event.templates':
       return isId(a.event) && Array.isArray(a.templates) && a.templates.length > 0 && a.templates.length <= 200 && a.templates.every(isId)
         ? { type, event: a.event, templates: a.templates }

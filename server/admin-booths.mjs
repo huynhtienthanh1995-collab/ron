@@ -26,6 +26,7 @@ const CMD = {
   'app.update': () => 'Cập nhật app',
   'app.restart': () => 'Mở lại app',
   'live.start': () => 'Xem hình trực tiếp',
+  'remote.allow': a => (a.on ? 'Bật ' : 'Tắt ') + ALLOW[a.what],
   'camera.set': () => 'Chỉnh máy ảnh',
   'printer.size': () => 'Đổi khổ giấy',
   'settings.save': () => 'Cài đặt',
@@ -33,6 +34,7 @@ const CMD = {
   'template.save': () => 'Sửa khung', 'template.overlay': () => 'Ảnh khung', 'template.remove': () => 'Xoá khung',
   'album.list': () => 'Xem album'
 }
+const ALLOW = { enabled: 'hỗ trợ từ xa', photos: 'xem ảnh từ xa', live: 'xem hình trực tiếp' }
 const ADJ = [['scale', 'Phóng (%)', 85, 110, 0.5], ['x', 'Phải (mm)', -8, 8, 0.25], ['y', 'Xuống (mm)', -8, 8, 0.25], ['gap', 'Tách dải (mm)', -4, 8, 0.25]]
 const STATE = { queued: 'Đang chờ booth nhận…', sent: 'Booth đang làm…' }
 const clock = t => new Date(t).toLocaleTimeString('vi-VN')
@@ -80,6 +82,31 @@ function logHtml(b) {
   return b.log.map(c => '<div><span class="small">' + clock(c.at) + '</span> ' + esc(CMD[c.type] ? CMD[c.type](c.args) : c.type) + ': <span class="' + (c.state === 'done' ? 'good' : STATE[c.state] ? '' : 'bad') + '">' + esc(STATE[c.state] || c.message) + '</span></div>').join('')
 }
 
+async function allow(b, what, on) {
+  try { await call('POST', '/api/admin/booth-allow', { email: b.email, machine: b.machine, what, on }) } catch { return }
+  refreshBooths()
+}
+
+/** Công tắc của booth: chỉ hiện khi mở trang trong app trên máy chính. */
+function allowHtml(b) {
+  const s = b.status
+  if (!(s.level >= 4)) return ''
+  if (!b.canAllow) return viaApp ? '<div class="small">Muốn bật thay booth này từ máy chính: mở trang quản lý bằng trình duyệt, mục Khách, đánh dấu tài khoản này là "Máy của công ty".</div>' : ''
+  return '<h3>Quyền xem từ xa</h3><div class="row">' + ['photos', 'live', 'enabled'].map(w => {
+    const on = w === 'enabled' || s[w]
+    return !on && s.refused.includes(w) ? '<span class="small">' + ALLOW[w][0].toUpperCase() + ALLOW[w].slice(1) + ': đã tắt tại booth, chỉ bật lại được tại booth</span>'
+      : '<button data-allow="' + w + '" data-on="' + (on ? '' : 1) + '">' + (on ? 'Tắt ' : 'Bật ') + ALLOW[w] + '</button>'
+  }).join('') + '</div>'
+}
+
+/** Booth của công ty chưa bật hỗ trợ từ xa. */
+function idleHtml(b, i) {
+  const l = b.last, busy = l && STATE[l.state]
+  return '<div class="booth" style="padding:14px 16px"><div class="row"><span class="tag off">Chưa bật</span><b>' + esc(b.name || b.machine) + '</b><span class="small" style="flex:1">' + (b.version ? 'v' + esc(b.version) + ' · ' : '')
+    + (b.refused ? 'Đã tắt tại booth, chỉ bật lại được tại booth bằng PIN.' : busy ? esc(busy) : l && l.state !== 'done' ? '<span class="bad">' + esc(l.message) + '</span>' : esc(b.owner || b.email)) + '</span>'
+    + (b.refused ? '' : '<button class="pri" data-idle="' + i + '"' + (busy ? ' disabled' : '') + '>Bật hỗ trợ từ xa</button>') + '</div></div>'
+}
+
 function printerRow(b, p) {
   const s = b.status, names = s.printerNames.includes(p.name) || !p.name ? s.printerNames : [p.name, ...s.printerNames]
   const empty = p.paper === '4x6' ? 'Mặc định của máy' + (s.defaultPrinter ? ' (' + s.defaultPrinter + ')' : '') : 'Không dùng (in ra máy in chính)'
@@ -121,7 +148,7 @@ function printerRow(b, p) {
 
 function boothCard(key) {
   const el = $('<details class="booth"><summary></summary><div class="in"><div class="sub"></div><div data-tab="main" style="display:flex;flex-direction:column;gap:18px"><section data-info></section>'
-    + '<div class="row"><button data-update>Cập nhật app</button></div>'
+    + '<div class="row"><button data-update>Cập nhật app</button></div><section data-allows></section>'
     + '<section><h3>Máy ảnh</h3><div class="row"><span data-cam></span><select data-driver aria-label="Nguồn ảnh"></select><button data-re>Kết nối lại máy ảnh</button></div><div data-live></div><div data-props></div></section>'
     + '<section><h3>Máy in</h3><div class="row"><span data-pstate></span><button data-penable></button></div><div data-printers></div></section>'
     + '<section><h3>Nhật ký thao tác</h3><div class="log" data-log></div></section></div></div></details>').firstChild
@@ -129,6 +156,13 @@ function boothCard(key) {
   const q = s => el.querySelector(s)
   let b
   q('[data-update]').onclick = () => confirm('Tải và cài bản mới? App sẽ tự tắt rồi mở lại khi không có khách chụp.') && send(b, 'app.update')
+  q('[data-allows]').onclick = e => {
+    const x = e.target.closest('[data-allow]')
+    if (!x) return
+    const what = x.dataset.allow, on = Boolean(x.dataset.on)
+    if (what === 'enabled' && !confirm('Tắt hỗ trợ từ xa trên booth này? Bạn vẫn bật lại được từ máy chính.')) return
+    allow(b, what, on)
+  }
   q('[data-re]').onclick = () => cameraOk(b) && send(b, 'camera.reconnect', { force: b.status.busy })
   q('[data-driver]').onchange = e => {
     if (cameraOk(b)) send(b, 'camera.driver', { driver: e.target.value, force: b.status.busy })
@@ -159,6 +193,8 @@ function boothCard(key) {
     b = nb
     q('summary').innerHTML = summaryHtml(b)
     q('[data-info]').innerHTML = infoHtml(b)
+    q('[data-allows]').innerHTML = allowHtml(b)
+    q('[data-allows]').hidden = !q('[data-allows]').innerHTML
     q('[data-cam]').innerHTML = cameraHtml(b)
     q('[data-log]').innerHTML = logHtml(b)
     q('[data-pstate]').textContent = b.status.printEnabled ? 'Đang bật in ảnh' : 'Đang tắt in ảnh'
@@ -194,7 +230,11 @@ async function refreshBooths() {
   } catch { document.getElementById('bnet').textContent = 'Không kết nối được máy chủ, đang thử lại…'; return }
   if (!main.isConnected) return
   document.getElementById('bnet').textContent = ''
+  const idle = document.getElementById('bidle')
+  idle.innerHTML = j.idle.map(idleHtml).join('')
+  idle.onclick = e => { const x = e.target.closest('[data-idle]'); if (x) allow(j.idle[Number(x.dataset.idle)], 'enabled', true) }
   const cards = new Map([...main.children].filter(c => c.dataset.key).map(c => [c.dataset.key, c]))
+  if (!j.booths.length && j.idle.length) return main.replaceChildren()
   if (!j.booths.length) {
     main.innerHTML = '<div class="booth" style="padding:18px"><b>Chưa có booth nào bật hỗ trợ từ xa.</b><div class="small" style="margin-top:6px">Trên booth: vào Admin, mục Hệ thống, bấm "Bật hỗ trợ từ xa" và nhập mã PIN. Booth cần có internet và đã đăng nhập bằng email ở mục Bản quyền.</div></div>'
     return
@@ -214,7 +254,7 @@ function loadBooths() {
   const app = document.getElementById('app')
   app.innerHTML = ''
   app.append(...head('booths').childNodes)
-  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
+  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div id="bidle"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
   document.getElementById('booths').className = ''
   stopBooths()
   boothTimer = setInterval(refreshBooths, 3000)

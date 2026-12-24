@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RemoteDrawJob, RemoteInfo } from '@shared/remote'
+import type { RemoteWhat } from '@shared/types'
 import { composePrint } from '../lib/compose'
 import { analyzeOverlay } from '../lib/overlay'
 import { grabLive, stopLiveSource } from '../lib/live-source'
@@ -10,7 +11,7 @@ import PinPad from './PinPad'
 /** Phần "Hỗ trợ từ xa" trong Admin: bật bằng PIN, xem lần kết nối và thao tác gần nhất. */
 export function RemoteSection(): React.JSX.Element {
   const [info, setInfo] = useState<RemoteInfo | null>(null)
-  const [askPin, setAskPin] = useState<'enabled' | 'photos' | 'live' | null>(null)
+  const [askPin, setAskPin] = useState<RemoteWhat | 'block' | null>(null)
   const load = (): void => void window.ronbooth.remote.info().then(setInfo)
   useEffect(() => {
     load()
@@ -18,6 +19,7 @@ export function RemoteSection(): React.JSX.Element {
     return () => clearInterval(t)
   }, [])
   if (!info) return <div />
+  const by = (w: RemoteWhat): string => (info.byMain.includes(w) ? ' (máy chính đã bật)' : '')
   const time = (t: number): string => new Date(t).toLocaleTimeString('vi-VN')
   return (
     <div className="update-box">
@@ -33,7 +35,7 @@ export function RemoteSection(): React.JSX.Element {
           ) : info.error ? (
             <p className="license-err">{info.error}</p>
           ) : (
-            <p className="ok">{info.lastContact ? `Đang bật, kết nối lúc ${time(info.lastContact)}` : 'Đang kết nối…'}</p>
+            <p className="ok">{info.lastContact ? `Đang bật${by('enabled')}, kết nối lúc ${time(info.lastContact)}` : 'Đang kết nối…'}</p>
           )}
           {info.lastAction && (
             <p className="hint">
@@ -42,6 +44,16 @@ export function RemoteSection(): React.JSX.Element {
           )}
         </>
       )}
+      {info.main && (
+        <p className="hint">
+          Máy chính của công ty có thể bật các mục này từ xa. Mục nào bạn tắt tại đây thì máy chính không bật lại được, phải bật lại tại đây bằng PIN.
+        </p>
+      )}
+      {!info.enabled && info.main && !info.refused.includes('enabled') && (
+        <button className="ghost" onClick={() => setAskPin('block')}>
+          Không cho máy chính bật
+        </button>
+      )}
       <button className={info.enabled ? 'ghost' : ''} onClick={() => setAskPin('enabled')}>
         {info.enabled ? 'Tắt hỗ trợ từ xa' : 'Bật hỗ trợ từ xa'}
       </button>
@@ -49,7 +61,7 @@ export function RemoteSection(): React.JSX.Element {
         <>
           <p className="hint">
             {info.photos
-              ? 'Đang cho xem ảnh đã chụp từ xa. Người có mật khẩu trang quản lý RonBooth xem được ảnh của khách trên máy này.'
+              ? `Đang cho xem ảnh đã chụp từ xa${by('photos')}. Người có mật khẩu trang quản lý RonBooth xem được ảnh của khách trên máy này.`
               : 'Ảnh đã chụp: không cho xem từ xa.'}
           </p>
           <button className="ghost" onClick={() => setAskPin('photos')}>
@@ -57,7 +69,7 @@ export function RemoteSection(): React.JSX.Element {
           </button>
           <p className="hint">
             {info.live
-              ? 'Đang cho xem hình máy ảnh trực tiếp từ xa, kể cả lúc khách đang chụp. Khi có người xem, góc trên bên phải màn hình booth hiện biểu tượng máy ảnh nhỏ. Không ghi hình lại.'
+              ? `Đang cho xem hình máy ảnh trực tiếp từ xa${by('live')}, kể cả lúc khách đang chụp. Khi có người xem, góc trên bên phải màn hình booth hiện biểu tượng máy ảnh nhỏ. Không ghi hình lại.`
               : 'Hình máy ảnh trực tiếp: không cho xem từ xa.'}
           </p>
           <button className="ghost" onClick={() => setAskPin('live')}>
@@ -70,7 +82,7 @@ export function RemoteSection(): React.JSX.Element {
           onCancel={() => setAskPin(null)}
           onSubmit={async (pin) => {
             const r = window.ronbooth.remote
-            const err = await (askPin === 'enabled' ? r.setEnabled(!info.enabled, pin) : r.setAllow(askPin, !info[askPin], pin))
+            const err = await (askPin === 'block' ? r.setEnabled(false, pin) : askPin === 'enabled' ? r.setEnabled(!info.enabled, pin) : r.setAllow(askPin, !info[askPin], pin))
             if (err) return err
             setAskPin(null)
             load()

@@ -117,6 +117,22 @@ export interface PrinterChoice {
   devmode?: string
 }
 
+export type RemoteWhat = 'enabled' | 'photos' | 'live'
+
+/** Các công tắc hỗ trợ từ xa, xem remote-allow.ts. */
+export interface RemoteSettings {
+  enabled: boolean
+  /** Cho xem ảnh đã chụp từ xa (công tắc riêng, mặc định tắt). */
+  photos?: boolean
+  /** Cho xem hình máy ảnh trực tiếp từ xa (công tắc riêng, mặc định tắt). */
+  live?: boolean
+  /** Mục do máy chính bật, và tài khoản lúc bật. */
+  byMain?: RemoteWhat[]
+  account?: string
+  /** Mục mà người ở booth đã tắt: máy chính không bật lại được. */
+  refused?: RemoteWhat[]
+}
+
 export interface Settings {
   adminPin: string
   currentEventId: string | null
@@ -169,13 +185,7 @@ export interface Settings {
     originals: boolean
   }
   /** Hỗ trợ từ xa qua trang quản lý trên máy chủ. Mặc định tắt, bật bằng PIN trong Admin > Hệ thống. */
-  remote?: {
-    enabled: boolean
-    /** Cho xem ảnh đã chụp từ xa (công tắc riêng, mặc định tắt). */
-    photos?: boolean
-    /** Cho xem hình máy ảnh trực tiếp từ xa (công tắc riêng, mặc định tắt). */
-    live?: boolean
-  }
+  remote?: RemoteSettings
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number
   kiosk: boolean

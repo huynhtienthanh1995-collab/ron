@@ -165,8 +165,18 @@ export function createApp(opts) {
       if (who.error) return who.error
       return [200, remote.poll(who.email, who.machine, b)]
     },
-    async 'GET /api/admin/booths'() {
-      return [200, remote.list()]
+    /** Booth đang tắt hỗ trợ từ xa: hỏi xem máy chính có bật giúp không. */
+    async 'POST /api/remote/hello'(b) {
+      const who = boothOf(b)
+      if (who.error) return who.error
+      return [200, remote.hello(who.email, who.machine, b)]
+    },
+    async 'GET /api/admin/booths'(_b, viaApp) {
+      return [200, remote.list(viaApp || null)]
+    },
+    /** Chỉ nhận từ app trên máy chính (viaApp): vào bằng mật khẩu quản lý thì không bật thay booth được. */
+    async 'POST /api/admin/booth-allow'(b, viaApp) {
+      return remote.allow(viaApp || null, norm(b.email), String(b.machine ?? ''), b.what, b.on)
     },
     async 'POST /api/admin/booth-command'(b) {
       return remote.command(norm(b.email), String(b.machine ?? ''), b.type, b.args)
@@ -174,7 +184,7 @@ export function createApp(opts) {
 
     /** Lần đầu chưa có mật khẩu quản lý: cho đặt (không cần đăng nhập). */
     async 'GET /api/setup'(_b, viaApp) {
-      return [200, { needsPassword: !cfg.adminHash && !opts.adminPassword, viaApp }]
+      return [200, { needsPassword: !cfg.adminHash && !opts.adminPassword, viaApp: Boolean(viaApp) }]
     },
     async 'POST /api/setup'(b) {
       if (cfg.adminHash || opts.adminPassword) return [403, { error: 'Đã có mật khẩu quản lý.' }]
@@ -229,6 +239,8 @@ export function createApp(opts) {
       if (typeof b.disabled === 'boolean') c.disabled = b.disabled
       if (b.maxMachines) c.maxMachines = Math.max(1, Number(b.maxMachines))
       if (b.removeMachine) delete c.machines[b.removeMachine]
+      // Máy của công ty: máy chính bật thay được các mục hỗ trợ từ xa. Tài khoản mới luôn chưa có dấu này.
+      if (typeof b.company === 'boolean') c.company = b.company
       if (typeof b.manager === 'boolean') {
         const m = Object.hasOwn(c.machines, String(b.machine)) ? c.machines[b.machine] : null
         if (!m) return [404, { error: 'Không có máy này.' }]
@@ -309,13 +321,13 @@ export function createApp(opts) {
   }
 
   /** Yêu cầu từ trang quản lý mở trong app của máy chính: xem lại quyền mỗi lần, nên bỏ quyền là chặn ngay. */
-  const isManager = (req) => {
-    if (!req.headers['x-booth']) return false
+  const managerOf = (req) => {
+    if (!req.headers['x-booth']) return null
     const who = boothHeader(req)
-    return !who.error && db.data.customers[who.email].machines[who.machine].manager === true
+    return !who.error && db.data.customers[who.email].machines[who.machine].manager === true ? who : null
   }
   /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
-  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings'].includes(path) || (path === '/api/admin/update' && 'manager' in body)
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
 
   let lastGood = ''
   const checkAdmin = (req) => {
@@ -403,7 +415,7 @@ export function createApp(opts) {
     }
     const fn = api[`${req.method} ${url.pathname}`] ?? raw[`${req.method} ${url.pathname}`]
     if (!fn) return send(404, { error: 'Không tìm thấy.' })
-    const viaApp = (url.pathname.startsWith('/api/admin/') || url.pathname === '/api/setup') && isManager(req)
+    const viaApp = (url.pathname.startsWith('/api/admin/') || url.pathname === '/api/setup') ? managerOf(req) : null
     if (url.pathname.startsWith('/api/admin/') && !viaApp) {
       if (lockout.locked(req)) return send(429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' })
       if (!checkAdmin(req)) {

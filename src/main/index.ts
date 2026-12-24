@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
@@ -12,6 +13,7 @@ import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
 import { ManagerView } from './manager-view'
 import { LiveStream } from './live-stream'
+import { dropMain, remoteState, setAtBooth } from '@shared/remote-allow'
 import { EventCounter } from './event-counter'
 import { RemoteClient } from './remote'
 import { noteError, printerTarget, RemoteRunner } from './remote-run'
@@ -192,10 +194,11 @@ function saveEvent(ev: BoothEvent): BoothEvent {
   return saved
 }
 
-const runner: RemoteRunner = new RemoteRunner({ store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start() })
+const allow = (): ReturnType<typeof remoteState> => remoteState(store.getSettings().remote, license.session()?.email)
+const runner: RemoteRunner = new RemoteRunner({ allow, account: () => license.session()?.email, store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start() })
 const live: LiveStream = new LiveStream({
   session: () => license.session(),
-  allowed: () => store.getSettings().remote?.enabled === true && store.getSettings().remote?.live === true,
+  allowed: () => allow().live,
   busy: () => runner.busy(),
   native: () => camera.status().driver !== 'webcam',
   rotate: () => store.getSettings().camera.rotate ?? 0,
@@ -212,10 +215,14 @@ const live: LiveStream = new LiveStream({
 })
 const remote = new RemoteClient({
   session: () => license.session(),
-  enabled: () => store.getSettings().remote?.enabled === true,
+  enabled: () => allow().enabled,
   status: () => runner.status(),
-  photos: () => store.getSettings().remote?.photos === true,
-  live: () => store.getSettings().remote?.live === true,
+  allow,
+  revoke: () => {
+    store.setSettings({ remote: dropMain(allow()) })
+    mainWindow?.webContents.send(IPC.settingsChanged)
+  },
+  about: () => ({ name: os.hostname(), version: app.getVersion() }),
   run: (cmd, file) => runner.run(cmd, file)
 })
 
@@ -614,17 +621,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.remoteInfo, () => remote.info())
   ipcMain.handle(IPC.remoteSetEnabled, async (_e, on: boolean, pin: string) => {
     if (String(pin) !== store.getSettings().adminPin) return 'Sai mã PIN'
-    store.setSettings({ remote: { enabled: on === true } })
+    store.setSettings({ remote: setAtBooth(allow(), 'enabled', on === true) })
     if (on === true) void remote.poke()
     else void remote.signOff()
     return null
   })
 
   ipcMain.handle(IPC.remoteSetAllow, (_e, what: 'photos' | 'live', on: boolean, pin: string) => {
-    const s = store.getSettings()
-    if (String(pin) !== s.adminPin) return 'Sai mã PIN'
+    if (String(pin) !== store.getSettings().adminPin) return 'Sai mã PIN'
     if (what !== 'photos' && what !== 'live') return 'Không có mục này'
-    store.setSettings({ remote: { enabled: s.remote?.enabled === true, photos: s.remote?.photos === true, live: s.remote?.live === true, [what]: on === true } })
+    if (!allow().enabled) return 'Bật hỗ trợ từ xa trước'
+    store.setSettings({ remote: setAtBooth(allow(), what, on === true) })
     void remote.poke()
     return null
   })

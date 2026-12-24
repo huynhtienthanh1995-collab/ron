@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp, listen } from '../server/app.mjs'
 import { RemoteClient, type RemoteSession } from '../src/main/remote'
 import { parseCommand, type RemoteCommand, type RemoteReply, type RemoteStatus } from '../src/shared/remote'
+import { dropMain, remoteState, setAtBooth, setByMain, type RemoteState } from '../src/shared/remote-allow'
 import { editEvent, editSettings, editTemplate } from '../src/shared/remote-edit'
 import type { BoothEvent, Settings, Template } from '../src/shared/types'
 
@@ -22,6 +23,7 @@ let session: RemoteSession
 let dataDir = ''
 let enabled = true
 let clients: RemoteClient[] = []
+let code = ''
 
 const call = async (method: string, p: string, body?: object, headers: Record<string, string> = {}): Promise<{ status: number; j: any }> => {
   const r = await fetch(base + p, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${PW}`, ...headers }, body: body && JSON.stringify(body) })
@@ -35,6 +37,8 @@ const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({
   level: 2,
   photos: false,
   live: false,
+  byMain: [],
+  refused: [],
   albumUrl: '',
   name: 'BOOTH-1',
   version: '0.1.8',
@@ -59,6 +63,11 @@ const client = (run: (c: RemoteCommand, file: (id: string) => Promise<Buffer>) =
   clients.push(c)
   return c
 }
+const signIn = async (email: string, machineCode: string): Promise<RemoteSession> => {
+  await call('POST', '/api/auth/request', { email })
+  const v = await call('POST', '/api/auth/verify', { email, code, machineCode })
+  return { server: base, email, token: v.j.token, machineCode }
+}
 const until = async (f: () => boolean | Promise<boolean>): Promise<void> => {
   for (let i = 0; i < 200; i++) {
     if (await f()) return
@@ -71,7 +80,6 @@ beforeEach(async () => {
   t = Date.UTC(2026, 11, 24)
   enabled = true
   clients = []
-  let code = ''
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-'))
   const app = createApp({
     dataDir,
@@ -82,9 +90,7 @@ beforeEach(async () => {
   })
   srv = await listen(app, 0)
   base = `http://127.0.0.1:${srv.address().port}`
-  await call('POST', '/api/auth/request', { email: EMAIL })
-  const v = await call('POST', '/api/auth/verify', { email: EMAIL, code, machineCode: M })
-  session = { server: base, email: EMAIL, token: v.j.token, machineCode: M }
+  session = await signIn(EMAIL, M)
 })
 afterEach(() => {
   enabled = false
@@ -358,5 +364,141 @@ describe('máy chính mở trang quản lý trong app', () => {
     expect(b.status.stats[1]).toMatchObject({ prints: 0, sessions: 0 })
     await poll({ enabled: true, status: { ...status(), stats: undefined } })
     expect((await booths())[0].status.stats).toBeNull()
+  })
+
+  describe('máy chính bật thay booth', () => {
+    const MAIN = 'MMMM-MMMM-MMMM'
+    const OWNER = 'chu@gmail.com'
+    let mainHeaders: Record<string, string>
+    let remote: Settings['remote']
+    const allowed = (): RemoteState => remoteState(remote, session?.email)
+    const update = (body: object, headers = {}): ReturnType<typeof call> => call('POST', '/api/admin/update', body, headers)
+    const allow = (what: string, on: boolean, headers = mainHeaders): ReturnType<typeof call> =>
+      call('POST', '/api/admin/booth-allow', { email: EMAIL, machine: M, what, on }, headers)
+    const viaMain = async (): Promise<any> => (await call('GET', '/api/admin/booths', undefined, mainHeaders)).j
+    const booth = (): RemoteClient => {
+      const c = new RemoteClient({
+        session: () => session,
+        enabled: () => allowed().enabled,
+        allow: allowed,
+        about: () => ({ name: 'BOOTH-1', version: '0.1.16' }),
+        revoke: () => void (remote = dropMain(allowed())),
+        status: async () => status({ level: 4, ...allowed() }),
+        run: async (cmd) => {
+          if (cmd.type !== 'remote.allow') throw new Error('lệnh lạ')
+          remote = setByMain(allowed(), cmd.what, cmd.on, session.email)
+          return 'xong'
+        },
+        wait: () => 10
+      })
+      clients.push(c)
+      return c
+    }
+    const company = (on: boolean): ReturnType<typeof call> => update({ email: EMAIL, company: on })
+
+    beforeEach(async () => {
+      remote = undefined
+      const s = await signIn(OWNER, MAIN)
+      await update({ email: OWNER, machine: MAIN, manager: true })
+      mainHeaders = { authorization: '', 'x-booth': Buffer.from(JSON.stringify(s)).toString('base64url') }
+    })
+
+    it('tài khoản chưa đánh dấu: máy chủ không ghi gì, không ai bật thay được', async () => {
+      const c = booth()
+      await c.poke()
+      expect(c.info()).toMatchObject({ enabled: false, main: false })
+      expect((await viaMain()).idle).toEqual([])
+      expect((await allow('enabled', true)).status).toBe(403)
+      expect((await allow('enabled', true, {})).status).toBe(403)
+      expect(remote).toBeUndefined()
+      // Booth ngoài công ty tự bật thì máy chính vẫn không mở thêm được.
+      remote = setAtBooth(allowed(), 'enabled', true)
+      await c.poke()
+      await until(async () => (await viaMain()).booths.length === 1)
+      expect((await viaMain()).booths[0].canAllow).toBe(false)
+      expect((await allow('photos', true)).status).toBe(403)
+    })
+
+    it('dấu máy của công ty chỉ đặt được bằng mật khẩu', async () => {
+      expect((await update({ email: EMAIL, company: true }, mainHeaders)).status).toBe(403)
+      expect((await call('GET', '/api/admin/customers')).j.customers.some((x: any) => x.company)).toBe(false)
+    })
+
+    it('đã đánh dấu: bật từ máy chính, mật khẩu quản lý không bật thay được, có ghi nhật ký', async () => {
+      await company(true)
+      const c = booth()
+      await c.poke()
+      await until(async () => (await viaMain()).idle[0]?.name === 'BOOTH-1')
+      expect((await booths()).length).toBe(0)
+      expect((await call('GET', '/api/admin/booths')).j.idle).toEqual([])
+      expect((await allow('enabled', true, {})).status).toBe(403)
+      expect((await command('remote.allow', { what: 'enabled', on: true })).status).not.toBe(200)
+      expect((await allow('live', true)).status).toBe(409)
+
+      expect((await allow('enabled', true)).status).toBe(200)
+      await until(async () => (await viaMain()).booths[0]?.online)
+      expect((await command('remote.allow', { what: 'live', on: true })).status).toBe(400)
+      expect((await allow('live', true)).status).toBe(200)
+      await until(async () => (await booths())[0].status.live)
+      expect(allowed()).toMatchObject({ enabled: true, live: true, photos: false, byMain: ['enabled', 'live'] })
+      await until(async () => (await booths())[0].log.every((l: any) => l.state === 'done'))
+      expect((await booths())[0].log.map((l: any) => l.args)).toEqual([{ what: 'live', on: true }, { what: 'enabled', on: true }])
+      expect(c.info()).toMatchObject({ main: true, byMain: ['enabled', 'live'] })
+    })
+
+    it('mục đã tắt tại booth thì máy chính không bật lại được', async () => {
+      await company(true)
+      const c = booth()
+      await c.poke()
+      await until(async () => (await viaMain()).idle.length === 1)
+      await allow('enabled', true)
+      await until(async () => (await viaMain()).booths[0]?.online)
+      await allow('photos', true)
+      await until(() => allowed().photos)
+      remote = setAtBooth(allowed(), 'photos', false)
+      await until(async () => (await booths())[0].status.refused.includes('photos'))
+      expect((await allow('photos', true)).status).toBe(409)
+      expect(() => setByMain(allowed(), 'photos', true, EMAIL)).toThrow('phải bật lại tại booth')
+      remote = setAtBooth(allowed(), 'enabled', false)
+      await c.signOff()
+      await until(async () => (await viaMain()).idle[0]?.refused === true)
+      expect((await allow('enabled', true)).status).toBe(409)
+    })
+
+    it('máy chính tắt rồi bật lại được', async () => {
+      await company(true)
+      await booth().poke()
+      await until(async () => (await viaMain()).idle.length === 1)
+      await allow('enabled', true)
+      await until(async () => (await viaMain()).booths[0]?.log[0].state === 'done')
+      expect((await allow('enabled', false)).status).toBe(200)
+      await until(async () => (await viaMain()).idle[0]?.last?.state === 'done')
+      expect(allowed().enabled).toBe(false)
+      expect((await allow('enabled', true)).status).toBe(200)
+      await until(() => allowed().enabled)
+    })
+
+    it('bỏ dấu máy của công ty thì mục máy chính bật tự tắt', async () => {
+      await company(true)
+      await booth().poke()
+      await until(async () => (await viaMain()).idle.length === 1)
+      await allow('enabled', true)
+      await until(async () => (await viaMain()).booths[0]?.online)
+      await company(false)
+      await until(() => !allowed().enabled)
+      await until(async () => (await booths()).length === 0)
+      expect((await allow('enabled', true)).status).toBe(403)
+    })
+  })
+
+  it('công tắc: đổi tài khoản thì mục máy chính bật tự tắt, mục tự bật tại booth vẫn giữ', () => {
+    let r = setByMain(remoteState(undefined, 'a@x.vn'), 'enabled', true, 'a@x.vn')
+    expect(remoteState(r, 'a@x.vn').enabled).toBe(true)
+    expect(remoteState(r, 'b@x.vn')).toMatchObject({ enabled: false, byMain: [] })
+    r = setByMain(setAtBooth(remoteState(undefined, 'a@x.vn'), 'enabled', true), 'live', true, 'a@x.vn')
+    expect(remoteState(r, 'b@x.vn')).toMatchObject({ enabled: true, live: false })
+    // Bản cũ đã bấm tắt: coi như đã từ chối.
+    expect(remoteState({ enabled: false }, 'a@x.vn').refused).toEqual(['enabled'])
+    expect(remoteState({ enabled: true }, 'a@x.vn').refused).toEqual([])
   })
 })
