@@ -33,6 +33,7 @@ export class RemoteClient {
   private work: Promise<unknown> = Promise.resolve()
   private polling = false
   private again = false
+  private stopped = false
   private info_: Pick<RemoteInfo, 'lastContact' | 'error' | 'lastAction'> = {}
 
   constructor(private readonly deps: Deps) {}
@@ -43,12 +44,12 @@ export class RemoteClient {
 
   /** Bắt đầu, hoặc gọi ngay sau khi bật/tắt. */
   async poke(): Promise<void> {
+    if (this.stopped) return
     if (this.polling) {
       this.again = true
       return
     }
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
+    this.clearTimer()
     this.polling = true
     let next = RETRY
     try {
@@ -57,21 +58,27 @@ export class RemoteClient {
       this.polling = false
       const wait = this.again ? 0 : next
       this.again = false
-      if (this.deps.enabled()) {
+      if (this.deps.enabled() && !this.stopped) {
         this.timer = setTimeout(() => void this.poke(), this.deps.wait?.(wait) ?? wait)
         this.timer.unref?.()
       }
     }
   }
 
+  /** Dừng hẳn, kể cả khi đang gọi dở máy chủ. */
   stop(): void {
+    this.stopped = true
+    this.clearTimer()
+  }
+
+  private clearTimer(): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }
 
   /** Tắt hỗ trợ từ xa: báo máy chủ bỏ các lệnh đang chờ. Mất mạng cũng không sao vì booth đã thôi hỏi lệnh. */
   async signOff(): Promise<void> {
-    this.stop()
+    this.clearTimer()
     this.results = []
     this.info_ = {}
     await this.send({ enabled: false }).catch(() => undefined)

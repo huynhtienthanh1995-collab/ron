@@ -141,6 +141,25 @@ describe('hỗ trợ từ xa', () => {
     expect((await command('printer.test', { paper: '4x6' })).status).toBe(404)
   })
 
+  it('dừng giữa lúc đang gọi máy chủ thì không gọi tiếp nữa', async () => {
+    let n = 0
+    let release = (): void => {}
+    const c = new RemoteClient({
+      session: () => session,
+      enabled: () => enabled,
+      status: () => (n++, new Promise((r) => (release = () => r(status())))),
+      run: async () => 'ok',
+      wait: () => 5
+    })
+    clients.push(c)
+    const going = c.poke()
+    c.stop()
+    release()
+    await going
+    await new Promise((r) => setTimeout(r, 50))
+    expect(n).toBe(1)
+  })
+
   it('chưa bật hoặc chưa đăng nhập thì không gửi gì', async () => {
     enabled = false
     await client(async () => 'ok').poke()
