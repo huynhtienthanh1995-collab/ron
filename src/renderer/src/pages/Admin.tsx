@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
-import { paperLabel } from '@shared/layout'
+import { paperInches, paperLabel, paperOf } from '@shared/layout'
 import type { PrintAdjust } from '@shared/print-adjust'
 import { ReportTab } from '../components/Report'
 import { CameraControls } from '../components/CameraControls'
@@ -771,18 +771,18 @@ function PrinterTab(): React.JSX.Element {
           onChange={(v) => void save({ printer: { ...s.printer, strip: v.name || v.cupsPageSize ? v : undefined } })}
           emptyLabel="Không dùng (in ra máy in chính)"
         />
-        {(['5x7', '6x8'] as const).map((k) => (
+        {(['5x7', '6x8', 'A4'] as const).map((k) => (
           <PrinterBox
             key={k}
             title={`Máy in khổ ${k}`}
-            sub={`Khung ${k} (${k === '5x7' ? '13x18' : '15x20'} cm)`}
+            sub={k === 'A4' ? 'Khung A4 để in báo (21x29,7 cm)' : `Khung ${k} (${k === '5x7' ? '13x18' : '15x20'} cm)`}
             printers={printers}
             value={s.printer.sizes?.[k] ?? {}}
             onChange={(v) =>
               void save({ printer: { ...s.printer, sizes: { ...s.printer.sizes, [k]: v.name || v.cupsPageSize ? v : undefined } } })
             }
             emptyLabel="Không dùng (in ra máy in chính)"
-            inches={k === '5x7' ? [5, 7] : [6, 8]}
+            inches={paperInches(k)}
             {...adjust(k)}
           />
         ))}
@@ -791,7 +791,8 @@ function PrinterTab(): React.JSX.Element {
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
         trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows app tự bật cắt đôi cho khung dải và tắt cho khung khác.
         Nếu máy vẫn không cắt, bấm Cài đặt driver ở máy in thứ 2, bật &quot;2inch cut&quot;; ở máy in chính cũng bấm Cài đặt driver và để &quot;2inch cut&quot; tắt. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
-        thì vẫn theo máy in riêng đó.
+        thì vẫn theo máy in riêng đó. Khung A4 cần máy in có khổ A4; máy in thường chừa lề trắng khoảng 3 mm nên viền khung sát mép sẽ mất:
+        thu nhỏ khung trong Căn chỉnh khi in (thử 96%), hoặc bấm Cài đặt driver ở ô Máy in khổ A4 rồi bật &quot;Borderless&quot; để in tràn viền.
       </p>
       <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
     </div>
@@ -899,7 +900,7 @@ function PrinterBox({
         In thử
       </button>
       {msg && <p>{msg}</p>}
-      <PrintAdjustBox paper={strip ? '2x6' : inches ? (inches[0] === 5 ? '5x7' : '6x8') : '4x6'} value={adjust} onChange={onAdjust} onTest={test} />
+      <PrintAdjustBox paper={paperOf(inches ?? [4, 6], strip)} value={adjust} onChange={onAdjust} onTest={test} />
     </div>
   )
 }

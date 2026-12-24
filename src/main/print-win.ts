@@ -25,6 +25,8 @@ export interface WinPrintJob {
   paper?: string
   inches: [number, number]
   copies: number
+  /** Máy in không có khổ đúng cỡ thì báo lỗi, không in ra khổ đang đặt (vd. báo A4 gửi nhầm sang máy in ảnh 4x6). */
+  mustFit?: boolean
   /** Khung dải 2x6: true = bật cắt đôi, false = tắt. Bỏ trống thì giữ theo driver. */
   strip?: boolean
   /** Cài đặt driver đã lưu (DEVMODE, base64) từ bảng cài đặt của hãng; có thì dùng nguyên, không tự chỉnh cắt. */
@@ -36,6 +38,8 @@ export interface WinPrintJob {
  * 'error' = driver có nhưng không đặt được; 'driver' = in theo cài đặt driver đã lưu.
  */
 export type CutState = 'on' | 'off' | 'none' | 'error' | 'driver'
+
+export const NO_A4 = 'Máy in này không có khổ A4. Vào Admin > Máy in, chọn máy in A4 ở ô Máy in khổ A4.'
 
 const SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -196,6 +200,7 @@ try {
   if (-not $pick -and $a.strip -and -not $a.devmode) { $pick = $all | Where-Object { $_.PaperName -match '^PR\s*\(4x6\)$' } | Select-Object -First 1 }
   if (-not $pick -and (Off $cur) -le 30) { $pick = $cur }
   if (-not $pick) { $pick = $all | Where-Object { (Off $_) -le 30 } | Sort-Object { Off $_ } | Select-Object -First 1 }
+  if (-not $pick -and $a.mustFit -and -not $a.devmode) { throw 'NO_SIZE' }
   if ($pick) { $page.PaperSize = $pick }
 
   $img = [System.Drawing.Image]::FromFile($a.file)
@@ -392,6 +397,7 @@ function runScript(args: Record<string, unknown>, timeoutMs: number, script = SC
       const r = parseReply(Buffer.concat(chunks).toString('utf8'))
       if (timedOut) reject(new Error('Máy in không phản hồi. Kiểm tra máy in đã bật và cắm cáp.'))
       else if (!r) reject(new Error(err.trim().slice(0, 300) || 'Không gọi được lệnh in của Windows'))
+      else if (r.error === 'NO_SIZE') reject(new Error(NO_A4))
       else if (!r.ok) reject(new Error(r.error === 'NO_PRINTER' ? 'Không thấy máy in. Kiểm tra máy in đã cài driver và chọn lại trong Admin.' : r.error || 'In thất bại'))
       else resolve(r)
     })

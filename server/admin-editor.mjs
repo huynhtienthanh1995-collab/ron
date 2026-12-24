@@ -23,8 +23,8 @@ export const editorCss = `
 
 export const editorJs = String.raw`
 const PROP = { mode: 'Chế độ chụp', iso: 'ISO', av: 'Khẩu độ', tv: 'Tốc độ màn trập', ev: 'Bù sáng', wb: 'Cân bằng trắng', kelvin: 'Nhiệt độ màu (K)', tint: 'Tint (xanh lá ↔ hồng)' }
-const PAPERS = [['4x6', '4x6 (10x15 cm)'], ['2x6', 'Dải 2x6 (cắt đôi)'], ['5x7', '5x7 (13x18 cm)'], ['6x8', '6x8 (15x20 cm)']]
-const RATIO = { '4x6': 4 / 6, '2x6': 2 / 6, '5x7': 5 / 7, '6x8': 6 / 8 }
+const PAPERS = [['4x6', '4x6 (10x15 cm)'], ['2x6', 'Dải 2x6 (cắt đôi)'], ['5x7', '5x7 (13x18 cm)'], ['6x8', '6x8 (15x20 cm)'], ['A4', 'A4 (21x29,7 cm, in báo)']]
+const RATIO = { '4x6': 4 / 6, '2x6': 2 / 6, '5x7': 5 / 7, '6x8': 6 / 8, A4: 210 / 297 }
 
 async function api(method, url, body) {
   const file = body instanceof Blob
@@ -153,8 +153,10 @@ function framesPanel(getBooth) {
     t = { ...t, slots: t.slots.map(s => ({ ...s })) }
     let on = 0, dropOverlay = false
     const b = getBooth(), printers = b.status.printerNames
+    // Booth bản cũ chưa có khổ A4.
+    const papers = PAPERS.filter(x => x[0] !== 'A4' || b.status.printers.some(y => y.paper === 'A4'))
     const names = t.printerName && !printers.includes(t.printerName) ? [t.printerName, ...printers] : printers
-    const f = form([['name', 'Tên khung', 'text'], ['paper', 'Khổ in', 'select', PAPERS], ['orientation', 'Hướng', 'select', [['portrait', 'Dọc'], ['landscape', 'Ngang']]], ['background', 'Màu nền', 'color'],
+    const f = form([['name', 'Tên khung', 'text'], ['paper', 'Khổ in', 'select', papers], ['orientation', 'Hướng', 'select', [['portrait', 'Dọc'], ['landscape', 'Ngang']]], ['background', 'Màu nền', 'color'],
       ['printerName', 'Máy in riêng cho khung này', 'select', [['', 'Dùng máy in chung'], ...names.map(n => [n, n])]],
       ['cupsPageSize', 'Khổ giấy của driver', 'select', [['', 'Mặc định của driver'], ...(sizes || []).map(z => [z.value, z.label])]],
       ['showCaption', 'Ghi tên sự kiện và ngày ở chân khung (khi không có ảnh khung)', 'check']], { ...t, printerName: t.printerName || '', cupsPageSize: t.cupsPageSize || '' })

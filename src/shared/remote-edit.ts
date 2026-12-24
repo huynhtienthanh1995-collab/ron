@@ -81,7 +81,7 @@ export function editEvent(ev: BoothEvent, raw: unknown): BoothEvent {
 
 const TEMPLATE = {
   name: text(80),
-  paper: oneOf('4x6', '2x6', '5x7', '6x8'),
+  paper: oneOf('4x6', '2x6', '5x7', '6x8', 'A4'),
   orientation: oneOf('portrait', 'landscape'),
   background: color,
   showCaption: bool,

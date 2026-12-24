@@ -38,6 +38,15 @@ export function printerFor(p: Settings['printer'], paper: PaperKind): PrinterCho
   return (paper === '2x6' ? p.strip : p.sizes?.[paper]) ?? {}
 }
 
+/** Nơi in thật của một khổ khung: ô máy in riêng nếu đã chọn, không thì máy in chính. */
+export function printerTarget(p: Settings['printer'], paper: PaperKind): PrinterChoice {
+  const own = printerFor(p, paper)
+  if (paper !== '4x6' && (own.name || own.cupsPageSize)) return { ...own, name: own.name || p.name }
+  // Khổ giấy và cài đặt driver của máy in chính là cho 4x6, không dùng cho A4.
+  if (paper === 'A4') return { name: p.name }
+  return { name: p.name, cupsPageSize: p.cupsPageSize, devmode: paper === '2x6' ? undefined : p.devmode }
+}
+
 /** Phần cài đặt cần lưu khi đổi máy in của một khổ khung. */
 export function withPrinter(p: Settings['printer'], paper: PaperKind, v: PrinterChoice): Settings['printer'] {
   if (paper === '4x6') return { ...p, ...{ name: v.name, cupsPageSize: v.cupsPageSize, devmode: v.devmode } }
@@ -45,7 +54,7 @@ export function withPrinter(p: Settings['printer'], paper: PaperKind, v: Printer
   return paper === '2x6' ? { ...p, strip: own } : { ...p, sizes: { ...p.sizes, [paper]: own } }
 }
 
-const LABEL: Record<PaperKind, string> = { '4x6': 'máy in chính', '2x6': 'máy in thứ 2 (2x6)', '5x7': 'máy in khổ 5x7', '6x8': 'máy in khổ 6x8' }
+const LABEL: Record<PaperKind, string> = { '4x6': 'máy in chính', '2x6': 'máy in thứ 2 (2x6)', '5x7': 'máy in khổ 5x7', '6x8': 'máy in khổ 6x8', A4: 'máy in khổ A4' }
 
 /** Các lỗi gần nhất, để người hỗ trợ từ xa biết booth vừa gặp chuyện gì. */
 const errors: { at: number; text: string }[] = []
@@ -223,7 +232,7 @@ export class RemoteRunner {
     try {
       const r = await this.draw<{ slots: Slot[]; width: number; height: number } | null>({ kind: 'analyze', overlayPath })
       const paper = r && guessPaper(r.width, r.height)
-      if (!r || !paper) throw new Error('Ảnh khung không đúng tỉ lệ khổ in nào (4x6, 2x6, 5x7, 6x8).')
+      if (!r || !paper) throw new Error('Ảnh khung không đúng tỉ lệ khổ in nào (4x6, 2x6, 5x7, 6x8, A4).')
       if (!r.slots.length || validateSlots(r.slots)) throw new Error('Ảnh khung không có chỗ trong suốt để đặt ảnh.')
       const samePaper = old?.paper === paper.paper
       const t: Template = old

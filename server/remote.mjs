@@ -1,7 +1,7 @@
 // Hỗ trợ từ xa: giữ tình trạng các booth và hàng lệnh chờ booth tới lấy.
 import crypto from 'node:crypto'
 
-const PAPERS = ['4x6', '2x6', '5x7', '6x8']
+const PAPERS = ['4x6', '2x6', '5x7', '6x8', 'A4']
 const DRIVERS = ['webcam', 'canon', 'sony', 'gphoto2']
 /** Lệnh chờ quá lâu thì bỏ, để booth có mạng lại không tự in thử hay cập nhật giữa sự kiện. */
 export const COMMAND_TTL = 2 * 60000
@@ -40,7 +40,7 @@ export function cleanStatus(s = {}) {
     busy: s.busy === true,
     camera: { driver: DRIVERS.includes(cam.driver) ? cam.driver : 'webcam', connected: cam.connected === true, model: str(cam.model, 100), message: str(cam.message, 300) },
     printEnabled: s.printEnabled === true,
-    printers: list(s.printers, 4)
+    printers: list(s.printers, PAPERS.length)
       .filter((p) => PAPERS.includes(p?.paper))
       .map((p) => ({
         paper: p.paper,

@@ -41,7 +41,7 @@ describe('layout', () => {
   })
 })
 
-import { designSize as ds2, paperLabel } from '../src/shared/layout'
+import { designSize as ds2, paperInches, paperLabel, paperOf } from '../src/shared/layout'
 import { guessPaper } from '../src/shared/detect'
 describe('khổ 5x7 và 6x8', () => {
   it('kích thước thiết kế', () => {
@@ -53,5 +53,24 @@ describe('khổ 5x7 và 6x8', () => {
     expect(guessPaper(1500, 2100)).toEqual({ paper: '5x7', orientation: 'portrait' })
     expect(guessPaper(2400, 1800)).toEqual({ paper: '6x8', orientation: 'landscape' })
     expect(guessPaper(1200, 1800)).toEqual({ paper: '4x6', orientation: 'portrait' })
+  })
+})
+
+describe('khổ A4 (in báo)', () => {
+  it('kích thước 300dpi là số nguyên, đúng cỡ file thiết kế A4', () => {
+    expect(ds2('A4', 'portrait')).toEqual({ width: 2480, height: 3508 })
+    expect(printSize('A4', 'landscape')).toEqual({ width: 3508, height: 2480 })
+    expect(paperLabel('A4', 'landscape')).toBe('A4 ngang')
+  })
+  it('đoán A4 mà không lẫn với 5x7 và 4x6', () => {
+    expect(guessPaper(2480, 3508)).toEqual({ paper: 'A4', orientation: 'portrait' })
+    expect(guessPaper(1754, 1240)).toEqual({ paper: 'A4', orientation: 'landscape' })
+    expect(guessPaper(2100, 1500)).toEqual({ paper: '5x7', orientation: 'landscape' })
+    // Ảnh 4x6 hơi lệch tỉ lệ vẫn là 4x6 như trước.
+    expect(guessPaper(1236, 1800)).toEqual({ paper: '4x6', orientation: 'portrait' })
+  })
+  it('suy khổ khung từ cỡ giấy', () => {
+    for (const p of ['4x6', '5x7', '6x8', 'A4'] as const) expect(paperOf(paperInches(p))).toBe(p)
+    expect(paperOf([4, 6], true)).toBe('2x6')
   })
 })
