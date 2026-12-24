@@ -7,6 +7,7 @@ import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
 import { messagePage } from './album-page.mjs'
 import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './albums.mjs'
+import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createLockout, createRemote } from './remote.mjs'
@@ -63,8 +64,8 @@ export function createApp(opts) {
   const cfg = db.data.config
   const remote = createRemote({ db, now })
   const lockout = createLockout({ now })
-  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, freeBytes: opts.freeBytes })
-  const inboxes = createInboxes({ now, hold: opts.inboxHold })
+  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, hashPw: (p) => hashPw(p), pwOk: (p, h) => pwOk(p, h), freeBytes: opts.freeBytes, partMax: opts.partMax })
+  const inboxes = createInboxes({ now, files: createGuestFiles({ dir: path.join(opts.dataDir, 'khach-gui'), now, room: albums.room }), hold: opts.inboxHold })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
     const [salt, h] = String(stored).split(':')
@@ -167,6 +168,11 @@ export function createApp(opts) {
     async 'POST /api/web/status'(b) {
       return webBooth(boothOf(b)).error ?? withBase([200, {}])
     },
+    /** Booth đặt mật khẩu tải tất cả ảnh của một sự kiện; chuỗi trống là tắt. */
+    async 'POST /api/web/event/password'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? albums.password(who, String(b.id ?? ''), String(b.password ?? ''))
+    },
     async 'POST /api/web/remove'(b) {
       const who = boothOf(b)
       return who.error ?? albums.remove(who, String(b.id ?? ''), !webBooth(who).error)
@@ -248,6 +254,17 @@ export function createApp(opts) {
     /** Chỉ nhận từ app trên máy chính (viaApp): vào bằng mật khẩu quản lý thì không bật thay booth được. */
     async 'POST /api/admin/booth-allow'(b, viaApp) {
       return remote.allow(viaApp || null, norm(b.email), String(b.machine ?? ''), b.what, b.on)
+    },
+    async 'GET /api/admin/disk'() {
+      return [200, albums.disk()]
+    },
+    /** Album các sự kiện trên web, cho mục "Ảnh trên web". */
+    async 'GET /api/admin/web-events'() {
+      const name = (e) => db.data.booths?.[`${e.email}|${e.machine}`]?.status?.name || e.email
+      return [200, { ...albums.disk(), guestUrl: cfg.guestUrl ?? '', events: albums.events().map((e) => ({ id: e.id, title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
+    },
+    async 'POST /api/admin/web-password'(b) {
+      return albums.password(null, String(b.id ?? ''), String(b.password ?? ''))
     },
     /** Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh. */
     async 'POST /api/admin/web-all'() {
@@ -482,13 +499,25 @@ export function createApp(opts) {
     const host = hostOf(req.headers.host)
     if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
     const toUpload = ['GET', 'POST'].includes(req.method) && url.pathname.startsWith('/u/')
+    const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/key$/.exec(url.pathname) : null
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
-    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload) return albums.nothing(res)
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !unlock) return albums.nothing(res)
     if (toUpload) return guestUpload(req, res, url, send)
+    if (unlock) {
+      const text = await readBody(req, 2000)
+      let password = ''
+      try {
+        password = String(JSON.parse(text.toString('utf8')).password ?? '')
+      } catch {
+        /* nội dung sai: coi như chưa nhập mật khẩu */
+      }
+      return send(...(await albums.unlock(unlock[1], password)))
+    }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(adminPage())
     }
+    if (req.method === 'GET' && /^\/e\/[^/]+\/zip$/.test(url.pathname)) return albums.zip(url.pathname.split('/')[2], url, res)
     if (req.method === 'GET' && url.pathname.startsWith('/e/')) return albums.serveEvent(url, res)
     if (req.method === 'GET' && url.pathname.startsWith('/a/')) return albums.serve(url, res)
     if (req.method === 'GET' && url.pathname === '/api/health') return send(200, { ok: true })
@@ -581,10 +610,10 @@ export function createApp(opts) {
       send(500, { error: 'Lỗi máy chủ: ' + (e?.message ?? e) })
     }
   }
-  /** Xoá ảnh khách đã hết hạn. */
+  /** Xoá ảnh của booth có đặt số ngày giữ ảnh, khi hết hạn. */
   handle.sweep = () => {
-    albums.sweep()
     inboxes.sweep()
+    return albums.sweep()
   }
   return handle
 }

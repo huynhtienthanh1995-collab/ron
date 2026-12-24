@@ -180,8 +180,8 @@ export interface Settings {
     qrSource?: 'local' | 'drive' | 'web'
     /** Đã áp dụng mặc định trang web, hoặc đã có người tự chọn: từ đó app không tự đổi qrSource nữa. */
     webDefault?: boolean
-    /** Số ngày giữ ảnh trên trang web, tính từ lúc chụp. Mặc định 30. */
-    webDays?: number
+    /** Số ngày giữ ảnh trên trang web, tính từ lúc đưa lên. 0 hoặc trống: không tự xoá. */
+    webKeepDays?: number
   }
   /**
    * Album: sau mỗi lượt chụp, chép ảnh vào các thư mục này (thư mục Google Drive trên Mac,
@@ -254,6 +254,8 @@ export interface SessionRecord {
 export interface WebLink {
   url: string | null
   note: string | null
+  /** Album sự kiện: đã đặt mật khẩu để tải tất cả ảnh. */
+  download?: boolean
 }
 
 export interface WebAlbumStatus {

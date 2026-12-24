@@ -82,6 +82,7 @@ const api: RonBoothApi = {
     webLink: (id) => inv(IPC.shareWebLink, id),
     webStatus: () => inv(IPC.shareWebStatus),
     albumLink: (id) => inv(IPC.shareAlbumLink, id),
+    albumPassword: (id, password) => inv(IPC.shareAlbumPassword, id, password),
     albumRenew: (id) => inv(IPC.shareAlbumRenew, id),
     airdrop: (input) => inv(IPC.shareAirdrop, input)
   },

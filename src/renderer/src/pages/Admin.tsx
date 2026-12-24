@@ -11,7 +11,7 @@ import { LicenseTab } from '../components/License'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template, WebAlbumStatus } from '@shared/types'
+import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template, WebAlbumStatus, WebLink } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
@@ -912,7 +912,8 @@ function PrinterBox({
 
 /** Link album cả sự kiện trên trang web: chép gửi chủ tiệc, hoặc đổi link khi lỡ gửi nhầm. */
 function EventWebAlbum({ eventId }: { eventId: string }): React.JSX.Element | null {
-  const [link, setLink] = useState<{ url: string | null; note: string | null } | null>(null)
+  const [link, setLink] = useState<WebLink | null>(null)
+  const [pw, setPw] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   useEffect(() => {
     void window.ronbooth.settings.get().then(async (s) => {
@@ -922,6 +923,13 @@ function EventWebAlbum({ eventId }: { eventId: string }): React.JSX.Element | nu
     })
   }, [eventId])
   if (!link) return null
+  const savePassword = async (password: string): Promise<void> => {
+    const err = await window.ronbooth.share.albumPassword(eventId, password)
+    setMsg(err ?? (password ? 'Đã lưu mật khẩu. Trang album có nút Tải tất cả ảnh.' : 'Đã tắt nút tải tất cả ảnh.'))
+    if (err) return
+    setPw('')
+    setLink({ ...link, download: !!password })
+  }
   return (
     <div>
       <p className="hint">Album cả sự kiện trên trang web, gồm các lượt chụp đã đưa lên web:</p>
@@ -939,13 +947,31 @@ function EventWebAlbum({ eventId }: { eventId: string }): React.JSX.Element | nu
             onClick={async () => {
               if (!window.confirm('Đổi link album? Link và mã QR album cũ sẽ không mở được nữa.')) return
               const r = await window.ronbooth.share.albumRenew(eventId)
-              setLink({ url: r.url, note: null })
+              setLink({ ...link, url: r.url, note: null })
               setMsg(r.note ?? 'Đã đổi link album.')
             }}
           >
             Đổi link
           </button>
         </div>
+      )}
+      {link.url && !link.note && (
+        <>
+          <label>
+            Mật khẩu để tải tất cả ảnh của album một lần ({link.download ? 'đang bật, nhập để đổi' : 'chưa đặt nên nút tải tất cả đang ẩn'})
+            <input type="text" value={pw} maxLength={100} placeholder="Ít nhất 6 ký tự" onChange={(e) => setPw(e.target.value)} />
+          </label>
+          <div className="row">
+            <button className="ghost" disabled={pw.trim().length < 6} onClick={() => void savePassword(pw.trim())}>
+              Lưu mật khẩu
+            </button>
+            {link.download && (
+              <button className="ghost" onClick={() => void savePassword('')}>
+                Tắt tải tất cả
+              </button>
+            )}
+          </div>
+        </>
       )}
       {link.note && <p className="err">{link.note}</p>}
       {msg && <p className="hint">{msg}</p>}
@@ -1024,15 +1050,16 @@ function ShareTab(): React.JSX.Element {
             <p className="hint">
               Mỗi lượt chụp có một link riêng, chỉ người có mã QR mới mở được. Booth cần có internet và đã đăng nhập ở tab Bản quyền. Mất mạng thì mã QR
               vẫn hiện, ảnh tự lên khi có mạng lại. Ảnh lẻ được thu nhỏ còn cạnh dài 2400 px. Xoá ảnh trong Admin thì ảnh trên web cũng bị xoá.
+              Đổi thời gian giữ ảnh chỉ áp dụng cho lượt chụp mới.
             </p>
             <label>
               Giữ ảnh trên web
-              <select value={draft.webDays ?? 30} onChange={(e) => setDraft({ ...draft, webDays: Number(e.target.value) })}>
-                {[...new Set([7, 14, 30, 60, 90, draft.webDays ?? 30])]
+              <select value={draft.webKeepDays ?? 0} onChange={(e) => setDraft({ ...draft, webKeepDays: Number(e.target.value) })}>
+                {[...new Set([0, 30, 90, 180, 365, draft.webKeepDays ?? 0])]
                   .sort((a, b) => a - b)
                   .map((d) => (
                     <option key={d} value={d}>
-                      {d} ngày
+                      {d ? `${d} ngày rồi tự xoá` : 'Không tự xoá'}
                     </option>
                   ))}
               </select>

@@ -125,7 +125,7 @@ export class WebAlbum {
     } catch (e) {
       if (e instanceof Refused && e.status < 500) {
         this.error = e.message
-        return { url: null, note: e.status === 410 ? 'Ảnh này đã hết hạn trên web.' : 'Chưa dùng được trang web tải ảnh.' }
+        return { url: null, note: e.status === 410 ? 'Ảnh này không còn trên web.' : 'Chưa dùng được trang web tải ảnh.' }
       }
       if (e instanceof Refused && e.status === 507) {
         this.error = e.message
@@ -159,21 +159,24 @@ export class WebAlbum {
     return s && Object.hasOwn(all, eventId) ? `${this.base(s.server)}/e/${all[eventId]}` : null
   }
 
-  private async postEvent(eventId: string, id: string, timeout: number, old?: string): Promise<void> {
+  private async postEvent(eventId: string, id: string, timeout: number, old?: string): Promise<boolean> {
     const ev = this.deps.store.getEvent(eventId)
-    this.noteBase(await this.post('/api/web/event', { id, old, title: ev?.name ?? '', accent: ev?.accentColor }, timeout))
+    const r = await this.post('/api/web/event', { id, old, title: ev?.name ?? '', accent: ev?.accentColor }, timeout)
+    this.noteBase(r)
+    return r.download === true
   }
 
   /** Link album cả sự kiện trên web. */
   async eventLink(eventId: string): Promise<WebLink> {
     if (!this.deps.session()) return { url: null, note: 'Booth chưa đăng nhập nên chưa dùng được trang web.' }
+    let download = false
     try {
       try {
-        await this.postEvent(eventId, this.eventId(eventId), QR_WAIT)
+        download = await this.postEvent(eventId, this.eventId(eventId), QR_WAIT)
       } catch (e) {
         if (!(e instanceof Refused && e.status === 409)) throw e
         // Booth đã đổi tài khoản: mã cũ thuộc tài khoản trước, tạo album mới.
-        await this.postEvent(eventId, this.setEvent(eventId), QR_WAIT)
+        download = await this.postEvent(eventId, this.setEvent(eventId), QR_WAIT)
       }
     } catch (e) {
       if (e instanceof Refused && e.status < 500) {
@@ -182,7 +185,17 @@ export class WebAlbum {
       }
       return { url: this.eventUrl(eventId), note: 'Mạng tại quầy đang chậm hoặc mất, album có thể chưa đủ ảnh.' }
     }
-    return { url: this.eventUrl(eventId), note: null }
+    return { url: this.eventUrl(eventId), note: null, download }
+  }
+
+  /** Đặt mật khẩu tải tất cả ảnh của sự kiện (trống là tắt). Trả về lỗi, hoặc null nếu xong. Mật khẩu chỉ lưu trên máy chủ, đã băm. */
+  async eventPassword(eventId: string, password: string): Promise<string | null> {
+    try {
+      await this.post('/api/web/event/password', { id: this.events.read()[eventId], password }, 15000)
+      return null
+    } catch (e) {
+      return e instanceof Refused ? e.message : 'Không kết nối được máy chủ, hãy thử lại khi có mạng.'
+    }
   }
 
   /** Đổi link album: ảnh chuyển sang link mới, link cũ thôi mở được. Cần có mạng. */
@@ -312,7 +325,7 @@ export class WebAlbum {
         id: rec.webId,
         title: ev?.name ?? '',
         accent: ev?.accentColor,
-        days: this.deps.store.getSettings().share.webDays ?? 30,
+        keepDays: this.deps.store.getSettings().share.webKeepDays ?? 0,
         shotAt: rec.createdAt,
         event: { id: this.eventId(rec.eventId), title: ev?.name ?? '', accent: ev?.accentColor },
         files: this.names(rec)

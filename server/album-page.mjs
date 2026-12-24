@@ -29,6 +29,7 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .grid a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#1a1a1a;margin-bottom:6px}
 .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
+.all{max-width:420px;margin:16px auto 0}.all form{margin-top:14px;text-align:left}.all input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}.all .main{margin:12px 0 0;text-align:center}.all #say{margin-top:12px}
 .pick{position:absolute;width:1px;height:1px;opacity:0}.pick:focus-visible+.btn{outline:3px solid #fff;outline-offset:2px}
 .sent{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}.sent img{width:96px;height:96px;object-fit:cover;border-radius:8px}
 .tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
@@ -52,7 +53,7 @@ function label(name) {
 }
 
 /** Album cả sự kiện: lưới ảnh nhỏ, bấm vào là mở trang tải ảnh của lượt đó. */
-export function eventPage(e) {
+export function eventPage(e, nonce) {
   const time = (t) => {
     const d = new Date(t + 7 * 3600000).toISOString()
     return `${d.slice(11, 16)} ngày ${d.slice(8, 10)}/${d.slice(5, 7)}`
@@ -62,12 +63,52 @@ export function eventPage(e) {
   const grid = e.items.map((x) => `<li><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${time(x.at)}</a></li>`).join('')
   const pager = e.pages > 1 ? `<nav class="pager" aria-label="Chuyển trang">${e.page > 1 ? link(e.page - 1, 'Mới hơn') : ''}<span>Trang ${e.page}/${e.pages}</span>${e.page < e.pages ? link(e.page + 1, 'Cũ hơn') : ''}</nav>` : ''
   const body = `<h1>${esc(title)}</h1>${
-    e.total ? `<p>${e.total} lượt chụp. Bấm vào ảnh để xem và lưu về máy.</p><ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
+    e.total ? `<p>${e.total} lượt chụp. Bấm vào ảnh để xem và lưu về máy.</p>${e.download ? ALL : ''}<ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
   }`
-  return shell(title, e.accent, body, '', true)
+  return shell(title, e.accent, body, e.download ? `<script nonce="${nonce}">(${allClient})(${JSON.stringify(e.id)})</script>` : '', true)
 }
 
-/** a: { id, title, accent, ready, total, fresh, expiresAt }. Chưa có ảnh nào thì trang tự chờ. */
+/** Nút tải tất cả ảnh, cần mật khẩu của người tổ chức. */
+const ALL = `<div class="all"><button class="btn plain" id="ask" aria-expanded="false" aria-controls="box">Tải tất cả ảnh</button>
+<form id="box" hidden><label for="pw">Mật khẩu do người tổ chức cung cấp</label><input id="pw" type="password" autocomplete="off" maxlength="100" required>
+<button class="btn main" id="ok">Tiếp tục</button></form><p id="say" role="status"></p><div id="parts"></div></div>`
+
+/** Chạy trên máy của người tải. */
+function allClient(id) {
+  const $ = (s) => document.getElementById(s)
+  const size = (b) => (b >= 1e9 ? (b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB')
+  $('ask').onclick = () => {
+    $('box').hidden = !$('box').hidden
+    $('ask').setAttribute('aria-expanded', String(!$('box').hidden))
+    if (!$('box').hidden) $('pw').focus()
+  }
+  $('box').onsubmit = async (ev) => {
+    ev.preventDefault()
+    $('ok').disabled = true
+    $('say').textContent = 'Đang kiểm tra…'
+    try {
+      const r = await fetch('/e/' + id + '/key', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error)
+      $('box').hidden = true
+      $('ask').hidden = true
+      const many = j.parts.length > 1
+      $('say').textContent = (many ? 'Ảnh được chia thành ' + j.parts.length + ' phần, bấm tải từng phần. Phần nào lỗi thì chỉ cần tải lại phần đó. ' : '') + 'Nên tải bằng máy tính, vì file lớn và cần giải nén.'
+      j.parts.forEach((p, i) => {
+        const a = document.createElement('a')
+        a.className = 'btn main'
+        a.href = '/e/' + id + '/zip?p=' + (i + 1) + '&k=' + encodeURIComponent(j.key)
+        a.textContent = (many ? 'Tải phần ' + (i + 1) : 'Tải về') + ' (' + p.shots + ' lượt chụp, ' + size(p.size) + ')'
+        $('parts').append(a)
+      })
+    } catch (e) {
+      $('say').textContent = e instanceof TypeError || e instanceof SyntaxError ? 'Mạng yếu, hãy thử lại.' : e.message
+    }
+    $('ok').disabled = false
+  }
+}
+
+/** a: { id, title, accent, ready, total, fresh, endsAt }. Chưa có ảnh nào thì trang tự chờ. */
 export function albumPage(a, nonce) {
   const src = (f) => `/a/${a.id}/${f}`
   const title = a.title || 'Ảnh của bạn'
@@ -75,7 +116,7 @@ export function albumPage(a, nonce) {
   const figures = a.ready
     .map((f) => `<figure><img src="${src(f)}" alt="${esc(label(f).replace('Tải ', ''))}"><a class="btn plain" data-one="${f}" href="${src(f)}?dl=1" download="${f}">${label(f)}</a></figure>`)
     .join('')
-  const until = a.expiresAt ? new Date(a.expiresAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : ''
+  const until = a.endsAt ? new Date(a.endsAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : ''
   const body = `<h1>${esc(title)}</h1><div id="m" data-files="${a.ready.join(' ')}" data-wait="${missing ? 1 : ''}">${
     a.ready.length
       ? `<p>${a.ready.length} ảnh</p>

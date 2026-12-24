@@ -8,7 +8,8 @@ export function uploadPage(a, nonce) {
 <p id="how" data-left="${a.left}">${a.left > 0 ? `Chọn ${a.left} ảnh trong điện thoại để in tại quầy chụp.` : 'Đã đủ ảnh. Mời bạn xem trên màn hình quầy chụp.'}</p>
 <input class="pick" id="f" type="file" accept="image/*"${a.left > 1 ? ' multiple' : ''}${a.left > 0 ? '' : ' disabled'}>
 <label class="btn main" id="go" for="f"${a.left > 0 ? '' : ' hidden'}>Chọn ảnh</label>
-<p id="st" role="status"></p><div class="sent" id="th"></div>`
+<p id="st" role="status"></p><div class="sent" id="th"></div>
+<p class="foot">Ảnh bạn gửi được lưu lại trong kho ảnh của sự kiện.</p>`
   return shell(a.title || 'Gửi ảnh để in', a.accent, body, `<script nonce="${nonce}">(${client})(${JSON.stringify(a.id)})</script>`)
 }
 

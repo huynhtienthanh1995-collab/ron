@@ -104,13 +104,15 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 
 Đổi riêng từng booth, hoặc đổi số ngày giữ ảnh: Admin → Chia sẻ QR trên booth, hoặc `/admin` → Booth từ xa → Cài đặt.
 
-- Ảnh nằm trong `data/albums` trên NAS, mỗi lượt chụp một thư mục. Hết hạn thì máy chủ tự xoá.
+- Ảnh nằm trong `docker/ronbooth-license/data/albums` trên NAS, mỗi lượt chụp một thư mục tên ngẫu nhiên. Ảnh không tự xoá, kể cả ảnh đã đưa lên trước bản 0.1.21. Muốn tự xoá sau một số ngày thì đặt ở mục Chia sẻ QR của booth (từ 0.1.21), chỉ áp dụng cho lượt chụp mới.
+- Đừng xoá hay đổi tên thư mục trong `data/albums` bằng File Station; muốn xoá một lượt thì xoá trong Admin của booth.
+- **Tải tất cả ảnh của sự kiện:** mở `/admin` → **Ảnh trên web**, bấm **Đặt mật khẩu tải tất cả** (hoặc trên booth 0.1.21: Admin → Sự kiện → Sửa). Trang album khi đó có nút **Tải tất cả ảnh**, ai có mật khẩu thì tải được. File zip chia thành từng phần khoảng 500 MB, gồm `anh-in`, `anh-dong` (GIF) và `anh-le` (từng tấm). Xem album và lưu từng ảnh vẫn không cần mật khẩu.
 - Mỗi lượt có một link ngẫu nhiên, không có trang nào liệt kê. Ai có link thì xem được, nên khách gửi link cho ai là người đó xem được.
 - Booth mất mạng vẫn hiện mã QR, ảnh tự lên khi có mạng lại, kể cả sau khi mở lại app.
 - Xoá ảnh trong Admin của booth thì ảnh trên web cũng bị xoá.
 - Khi chọn **Trang web tải ảnh**, mã QR **Album cả sự kiện** (màn xem ảnh đã chụp) cũng mở trang web, thay cho Google Drive. Ai có link album đều xem được ảnh của mọi khách. Trong Admin → Sự kiện có thể ẩn mã này, chép link gửi chủ tiệc, hoặc đổi link (cần booth và máy chủ 0.1.18 trở lên).
 - Album chỉ có các lượt chụp đã đưa lên web. Mỗi booth có album riêng cho sự kiện của nó.
-- Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi chỉ nằm trong bộ nhớ của máy chủ, không ghi ra ổ đĩa, và bị xoá khi booth nhận xong. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
+- Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi được giữ trong `docker/ronbooth-license/data/khach-gui/<tên sự kiện>/`, đặt tên theo ngày giờ, kể cả khi khách huỷ giữa chừng. Thư mục này không mở được từ web. Xoá lượt chụp trong Admin không xoá ảnh ở đây, cần xoá thì dùng File Station. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
 - Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
 
 ### Dùng tên miền riêng cho trang ảnh
@@ -119,7 +121,7 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 
 Tên miền này chỉ mở trang ảnh, không mở trang quản lý. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
 
-- Ổ đĩa NAS còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
+- Ổ đĩa NAS còn dưới 100 GB thì trang quản lý hiện lời nhắc. Còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
 
 ## Sao lưu
-Thư mục `data` chứa `db.json` (danh sách khách) và `private.pem`. Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.
+Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh trên web (`albums`, `album-events`) và ảnh khách gửi (`khach-gui`). Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.

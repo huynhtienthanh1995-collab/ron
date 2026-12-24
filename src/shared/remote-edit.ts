@@ -112,7 +112,7 @@ export function editTemplate(t: Template, raw: unknown): Template {
 }
 
 const CAMERA = { mirrorLiveView: bool, rotate: oneOf(0, 90, 180, 270), autoDetect: bool, webcamDeviceId: optional(300) }
-const SHARE = { enabled: bool, port: num(1024, 65535), wifiName: text(64), wifiPassword: text(64), qrSource: oneOf('local', 'drive', 'web'), webDays: num(1, 365) }
+const SHARE = { enabled: bool, port: num(1024, 65535), wifiName: text(64), wifiPassword: text(64), qrSource: oneOf('local', 'drive', 'web'), webKeepDays: num(0, 3650) }
 const GENERAL = { idleResetSec: num(15, 3600), kiosk: bool }
 
 /** Phần cài đặt chung được sửa từ xa. Hỗ trợ từ xa, thư mục album và bản quyền không sửa được ở đây. */

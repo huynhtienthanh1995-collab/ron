@@ -379,9 +379,9 @@ function settingsPanel(getBooth) {
     const f = form([
       [0, 'Hình máy ảnh', 'head'], ['autoDetect', 'Tự dò máy ảnh USB', 'check'], ['mirror', 'Lật hình xem trước như gương', 'check'], ['rotate', 'Xoay hình máy ảnh', 'select', [[0, 'Không xoay'], [90, 'Phải 90°'], [180, '180°'], [270, 'Trái 90°']]],
       ...(s.camera.driver === 'webcam' ? [['webcam', 'Webcam / thẻ HDMI', 'select', [['', 'Mặc định'], ...s.webcams.filter(w => w.id).map(w => [w.id, w.label]), ...(s.camera.webcamDeviceId && !s.webcams.some(w => w.id === s.camera.webcamDeviceId) ? [[s.camera.webcamDeviceId, 'Đang chọn']] : [])]]] : []),
-      [0, 'Chia sẻ QR', 'head'], ['share', 'Bật chia sẻ ảnh qua QR', 'check'], ['qr', 'Mã QR mở', 'select', [['local', 'Trang trên booth (cùng Wi-Fi)'], ['web', 'Trang web (khách dùng 4G)'], ['drive', 'Ảnh trên Google Drive']]], ['webDays', 'Giữ ảnh trên web (ngày)', 'number', [1, 365]], ['port', 'Cổng', 'number', [1024, 65535]], ['wifi', 'Tên Wi-Fi hiện cho khách', 'text'], ['wifiPw', 'Mật khẩu Wi-Fi mới', 'text', s.hasWifiPassword ? 'Đang có, để trống để giữ' : 'Chưa có'],
+      [0, 'Chia sẻ QR', 'head'], ['share', 'Bật chia sẻ ảnh qua QR', 'check'], ['qr', 'Mã QR mở', 'select', [['local', 'Trang trên booth (cùng Wi-Fi)'], ['web', 'Trang web (khách dùng 4G)'], ['drive', 'Ảnh trên Google Drive']]], ...('webKeepDays' in s.share ? [['webDays', 'Giữ ảnh trên web (ngày, 0 là không tự xoá)', 'number', [0, 3650]]] : []), ['port', 'Cổng', 'number', [1024, 65535]], ['wifi', 'Tên Wi-Fi hiện cho khách', 'text'], ['wifiPw', 'Mật khẩu Wi-Fi mới', 'text', s.hasWifiPassword ? 'Đang có, để trống để giữ' : 'Chưa có'],
       [0, 'Hệ thống', 'head'], ['idle', 'Quay về màn chào sau (giây)', 'number', [15, 3600]], ['kiosk', 'Chế độ kiosk (toàn màn hình)', 'check'], ['originals', 'Chép cả ảnh gốc vào album', 'check'], ['pin', 'Mã PIN mới (4-8 số)', 'text', 'Để trống để giữ']
-    ], { autoDetect: s.camera.autoDetect !== false, mirror: s.camera.mirrorLiveView, rotate: s.camera.rotate || 0, webcam: s.camera.webcamDeviceId || '', share: s.share.enabled, qr: s.share.qrSource || 'local', webDays: s.share.webDays || 30, port: s.share.port, wifi: s.share.wifiName, wifiPw: '', idle: s.idleResetSec, kiosk: s.kiosk, originals: s.album.originals, pin: '' })
+    ], { autoDetect: s.camera.autoDetect !== false, mirror: s.camera.mirrorLiveView, rotate: s.camera.rotate || 0, webcam: s.camera.webcamDeviceId || '', share: s.share.enabled, qr: s.share.qrSource || 'local', webDays: s.share.webKeepDays || 0, port: s.share.port, wifi: s.share.wifiName, wifiPw: '', idle: s.idleResetSec, kiosk: s.kiosk, originals: s.album.originals, pin: '' })
     const w = el1('<div style="display:flex;flex-direction:column;gap:14px"></div>')
     const bar = el1('<div class="row"><button class="pri" data-ok>Lưu cài đặt</button><button data-restart>Mở lại app trên booth</button></div>')
     bar.querySelector('[data-ok]').onclick = () => {
@@ -394,9 +394,9 @@ function settingsPanel(getBooth) {
         camera: { autoDetect: v.autoDetect, mirrorLiveView: v.mirror, rotate: Number(v.rotate), ...('webcam' in v ? { webcamDeviceId: v.webcam } : {}) },
         ...(v.kiosk !== s.kiosk ? { kiosk: v.kiosk } : {}), ...(v.pin ? { adminPin: v.pin } : {})
       }
-      const share = { enabled: v.share, port: v.port, wifiName: v.wifi, qrSource: v.qr, ...(v.qr === 'web' ? { webDays: v.webDays } : {}), ...(v.wifiPw ? { wifiPassword: v.wifiPw } : {}) }
+      const share = { enabled: v.share, port: v.port, wifiName: v.wifi, qrSource: v.qr, ...(v.qr === 'web' && 'webDays' in v ? { webKeepDays: v.webDays } : {}), ...(v.wifiPw ? { wifiPassword: v.wifiPw } : {}) }
       // Đụng vào chia sẻ QR là mở lại trang tải ảnh, nên chỉ gửi khi có đổi.
-      if (v.wifiPw || v.share !== s.share.enabled || v.port !== s.share.port || v.wifi !== s.share.wifiName || v.qr !== (s.share.qrSource || 'local') || (v.qr === 'web' && v.webDays !== (s.share.webDays || 30))) value.share = share
+      if (v.wifiPw || v.share !== s.share.enabled || v.port !== s.share.port || v.wifi !== s.share.wifiName || v.qr !== (s.share.qrSource || 'local') || (v.qr === 'web' && 'webDays' in v && v.webDays !== (s.share.webKeepDays || 0))) value.share = share
       p.run('Đang lưu…', async () => { const r = await ask(getBooth(), 'settings.save', { value }); await load(); return r.message })
     }
     bar.querySelector('[data-restart]').onclick = () => {

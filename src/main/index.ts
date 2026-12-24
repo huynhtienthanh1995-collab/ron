@@ -609,6 +609,7 @@ function registerIpc(): void {
     }
     return { url: ev.albumUrl ?? null, note: null, web: false }
   })
+  ipcMain.handle(IPC.shareAlbumPassword, (_e, id: string, password: string) => web.eventPassword(id, password))
   ipcMain.handle(IPC.shareAlbumRenew, (_e, id: string) => web.renewEvent(id))
 
   // Khách gửi ảnh từ điện thoại

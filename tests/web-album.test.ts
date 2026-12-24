@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -21,10 +22,11 @@ const gif = `data:image/gif;base64,${Buffer.from('GIF89a-data').toString('base64
 let t = 0
 let free = 1e12
 let guestReply = ''
+let partMax = 500e6
 let dir = ''
 let base = ''
 let code = ''
-let app: { sweep(): void }
+let app: { sweep(): Promise<void> }
 let srv: { close(): void; closeAllConnections(): void; address(): AddressInfo }
 let session: RemoteSession | null
 let store: Store
@@ -42,7 +44,7 @@ const login = async (email: string, machineCode: string): Promise<RemoteSession>
 }
 const start = async (port = 0): Promise<void> => {
   const h = createApp({
-    dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free, checkGuest: async () => guestReply, guestHosts: ['san.ron.vn'],
+    dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free, checkGuest: async () => guestReply, guestHosts: ['san.ron.vn'], partMax,
     sendMail: async (_to: string, _s: string, text: string) => void (code = /\b\d{6}\b/.exec(text)![0])
   })
   app = h
@@ -150,20 +152,149 @@ describe('Trang web tải ảnh', () => {
     expect(web.status().error).toBeUndefined()
   })
 
-  it('hết hạn thì xoá hẳn ảnh trên máy chủ', async () => {
-    store.setSettings({ share: { ...store.getSettings().share, webDays: 7 } })
+  it('mặc định không tự xoá; ảnh đưa lên bằng bản cũ (có hạn 30 ngày) cũng được giữ', async () => {
+    const { url } = await web.link(shoot().id)
+    await idle()
+    const id = url!.split('/').at(-1)!
+    const file = path.join(dir, 'server/albums', id, 'meta.json')
+    // Bản ghi của máy chủ trước 0.1.21.
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), expiresAt: t + 30 * DAY }))
+    const who = { email: session!.email, token: session!.token, machineCode: session!.machineCode }
+    // App cũ vẫn gửi số ngày mặc định.
+    const old = 'o'.repeat(22)
+    await post('/api/web/album', { ...who, id: old, days: 30, files: ['ronbooth.jpg'] })
+    t += 2000 * DAY
+    await app.sweep()
+    const p = await page(url!)
+    expect(p.status).toBe(200)
+    expect(p.html).not.toContain('được giữ đến')
+    expect((await fetch(`${url}/ronbooth.jpg`)).status).toBe(200)
+    expect((await post('/api/web/album', { ...who, id: old, files: ['ronbooth.jpg'] })).status).toBe(200)
+    // Đổi sang có hạn chỉ áp dụng cho lượt mới.
+    store.setSettings({ share: { ...store.getSettings().share, webKeepDays: 7 } })
+    const a = store.listSessions(store.listEvents()[0].id)[0]
+    await web.link(a.id)
+    await idle()
+    t += 8 * DAY
+    expect((await page(url!)).status).toBe(200)
+  })
+
+  it('ổ đĩa sắp đầy: ngừng nhận gọn gàng, trang quản lý báo, có chỗ lại thì tự gửi tiếp', async () => {
+    const disk = async (): Promise<any> => (await fetch(`${base}/api/admin/disk`, { headers: { authorization: 'Bearer admin12345' } })).json()
+    expect(await disk()).toMatchObject({ low: false, full: false })
+    const a = shoot()
+    const { url } = await web.link(a.id)
+    await idle()
+    free = 4e9
+    expect(await disk()).toMatchObject({ low: true, full: true })
+    expect((await web.link(shoot().id)).url).toBeNull()
+    store.addGif(a.eventId, a.id, gif)
+    web.changed(store.getSession(a.eventId, a.id)!)
+    await new Promise((r) => setTimeout(r, 80))
+    expect(web.status()).toMatchObject({ waiting: 1, error: expect.stringContaining('sắp đầy') })
+    expect((await page(url!)).status).toBe(200)
+    free = 50e9
+    expect(await disk()).toMatchObject({ low: true, full: false })
+    await idle()
+  })
+
+  it('tải tất cả ảnh của sự kiện: cần mật khẩu, zip đúng, chia phần, đổi mật khẩu thì khoá cũ hết dùng', async () => {
+    const auth = { authorization: 'Bearer admin12345' }
+    const ev = store.listEvents()[0]
+    const first = shoot()
+    await web.link(first.id)
+    await idle()
+    t += 5000
+    const { url } = await web.eventLink(ev.id)
+    const id = url!.split('/').at(-1)!
+    const unlock = (password: string): ReturnType<typeof post> => post(`/e/${id}/key`, { password })
+    expect((await page(url!)).html).not.toContain('Tải tất cả ảnh')
+    expect((await unlock('')).status).toBe(404)
+    expect(await web.eventPassword(ev.id, 'abc')).toContain('6 ký tự')
+    expect(await web.eventPassword(ev.id, 'tiec-cuoi')).toBeNull()
+    expect((await web.eventLink(ev.id)).download).toBe(true)
+    expect((await page(url!)).html).toContain('Tải tất cả ảnh')
+    expect(fs.readFileSync(path.join(dir, 'server/album-events', `${id}.json`), 'utf8')).not.toContain('tiec-cuoi')
+    expect((await unlock('sai-roi')).status).toBe(403)
+    const one = (await unlock('tiec-cuoi')).j
+    expect(one.parts).toMatchObject([{ shots: 1, files: 3 }])
+    const get = (p: number, k: string): Promise<Response> => fetch(`${url}/zip?p=${p}&k=${encodeURIComponent(k)}`)
+    const r = await get(1, one.key)
+    expect(r.headers.get('content-type')).toBe('application/zip')
+    const zip = Buffer.from(await r.arrayBuffer())
+    expect(zip.length).toBe(one.parts[0].size)
+    expect(Number(r.headers.get('content-length'))).toBe(zip.length)
+    const file = path.join(dir, 'a.zip')
+    fs.writeFileSync(file, zip)
+    const list = execFileSync('python3', ['-I', '-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip());print(chr(10).join(z.namelist()))', file]).toString().trim().split('\n')
+    expect(list[0]).toBe('None')
+    expect(list.slice(1).map((n) => n.replace(/\d{4}-\d\d-\d\d_\d\d\.\d\d\.\d\d_[0-9a-f]{6}/, 'X'))).toEqual(['anh-in/X.jpg', 'anh-le/X_1.jpg', 'anh-le/X_2.jpg'])
+    expect((await get(2, one.key)).status).toBe(404)
+    expect((await get(1, one.key.replace(/^\d+/, (n: string) => String(Number(n) + 1)))).status).toBe(403)
+    expect((await get(1, '')).status).toBe(403)
+
+    // Lượt đã xoá không còn trong zip.
+    const second = shoot()
+    await web.link(second.id)
+    await idle()
+    expect((await unlock('tiec-cuoi')).j.parts[0].shots).toBe(2)
+    web.removed(store.getSession(second.eventId, second.id)!)
+    await idle()
+    expect((await unlock('tiec-cuoi')).j.parts[0].shots).toBe(1)
+
+    // Đổi link thì mật khẩu đi theo; đặt lại từ trang quản lý; khoá cũ hết dùng.
+    const events = async (): Promise<any> => (await fetch(`${base}/api/admin/web-events`, { headers: auth })).json()
+    expect((await events()).events).toMatchObject([{ id, count: 1, locked: true }])
+    expect((await post('/api/admin/web-password', { id, password: 'moi-tinh' })).status).toBe(401)
+    expect((await post('/api/admin/web-password', { id, password: 'moi-tinh' }, auth)).status).toBe(200)
+    expect((await get(1, one.key)).status).toBe(403)
+    const next = (await web.renewEvent(ev.id)).url!.split('/').at(-1)!
+    expect((await post(`/e/${next}/key`, { password: 'moi-tinh' })).status).toBe(200)
+    expect((await unlock('moi-tinh')).status).toBe(404)
+    expect((await events()).events.map((e: any) => e.id)).toEqual([next])
+
+    // Dò mật khẩu bị chặn, 15 phút sau mở lại; tắt thì hết nút.
+    let last = 0
+    for (let i = 0; i < 21; i++) last = (await post(`/e/${next}/key`, { password: 'x' })).status
+    expect(last).toBe(429)
+    expect((await post(`/e/${next}/key`, { password: 'moi-tinh' })).status).toBe(429)
+    t += 16 * 60000
+    expect((await post(`/e/${next}/key`, { password: 'moi-tinh' })).status).toBe(200)
+    expect(await web.eventPassword(ev.id, '')).toBeNull()
+    expect((await post(`/e/${next}/key`, { password: 'moi-tinh' })).status).toBe(404)
+  })
+
+  it('album lớn chia thành nhiều phần, mỗi lượt chụp nằm trọn trong một phần', async () => {
+    partMax = 3 * JPEG.length
+    stopServer()
+    await start(Number(new URL(base).port))
+    partMax = 500e6
+    const ev = store.listEvents()[0]
+    for (let i = 0; i < 3; i++) await web.link(shoot().id)
+    await idle()
+    const { url } = await web.eventLink(ev.id)
+    await web.eventPassword(ev.id, 'tiec-cuoi')
+    const { j } = await post(new URL(url!).pathname + '/key', { password: 'tiec-cuoi' })
+    expect(j.parts.map((p: any) => p.shots)).toEqual([1, 1, 1])
+    const r = await fetch(`${url}/zip?p=3&k=${encodeURIComponent(j.key)}`)
+    expect((await r.arrayBuffer()).byteLength).toBe(j.parts[2].size)
+    expect(decodeURIComponent(r.headers.get('content-disposition')!)).toContain('phần 3.zip')
+  })
+
+  it('đặt số ngày giữ ảnh: hết hạn thì xoá hẳn ảnh trên máy chủ', async () => {
+    store.setSettings({ share: { ...store.getSettings().share, webKeepDays: 7 } })
     const { url } = await web.link(shoot().id)
     await idle()
     const id = url!.split('/').at(-1)!
     t += 7 * DAY - 1000
     expect((await page(url!)).status).toBe(200)
     t += 2000
-    app.sweep()
+    await app.sweep()
     expect(fs.readdirSync(path.join(dir, 'server/albums', id))).toEqual(['meta.json'])
     expect((await page(url!)).html).toContain('quá thời gian lưu')
     expect((await fetch(`${url}/ronbooth.jpg`)).status).toBe(404)
     t += 200 * DAY
-    app.sweep()
+    await app.sweep()
     expect(fs.readdirSync(path.join(dir, 'server/albums'))).toEqual([])
   })
 
@@ -256,8 +387,8 @@ describe('Trang web tải ảnh', () => {
     web.removed(store.getSession(ev.id, a.id)!)
     await idle()
     expect((await page(url!)).html).toContain('1 lượt chụp')
-    t += 31 * DAY
-    expect((await page(url!)).html).toContain('Chưa có ảnh')
+    t += 400 * DAY
+    expect((await page(url!)).html).toContain('1 lượt chụp')
   })
 
   it('lượt đã lên web từ bản cũ được đưa vào album, sự kiện khác không lẫn', async () => {
@@ -299,7 +430,7 @@ describe('Trang web tải ảnh', () => {
     const id = url!.split('/').at(-1)!
     const file = path.join(dir, 'server/album-events', `${id}.json`)
     const e = JSON.parse(fs.readFileSync(file, 'utf8'))
-    e.items = Array.from({ length: 61 }, (_, i) => ({ id: String(i).padStart(22, '0'), pic: 'thumb.jpg', at: i, until: t + DAY }))
+    e.items = Array.from({ length: 61 }, (_, i) => ({ id: String(i).padStart(22, '0'), pic: 'thumb.jpg', at: i, until: t - DAY }))
     fs.writeFileSync(file, JSON.stringify(e))
     expect((await page(url!)).html.match(/<li>/g)).toHaveLength(60)
     expect((await page(`${url}?p=2`)).html.match(/<li>/g)).toHaveLength(1)
@@ -354,6 +485,10 @@ describe('Trang web tải ảnh', () => {
       expect((await as(h, '/admin')).status).toBe(404)
       expect((await as(h, '/api/admin/customers')).status).toBe(404)
       expect((await as(h, `/a/${id}`)).status).toBe(200)
+      expect((await as(h, '/api/admin/disk')).status).toBe(404)
+      // Trang tải tất cả ảnh mở được trên tên miền của khách.
+      expect((await as(h, `/e/${'x'.repeat(22)}/key`, 'POST')).body).toContain('không cho tải tất cả')
+      expect((await as(h, `/e/${'x'.repeat(22)}/zip`)).status).toBe(403)
     }
     // Mất mạng và mở lại app vẫn nhớ tên miền.
     const port = Number(new URL(base).port)

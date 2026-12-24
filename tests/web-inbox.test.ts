@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // @ts-expect-error file .mjs không có kiểu
 import { createApp, listen } from '../server/app.mjs'
 // @ts-expect-error file .mjs không có kiểu
+import { folderName } from '../server/guest-files.mjs'
+// @ts-expect-error file .mjs không có kiểu
 import { jpegSize } from '../server/inbox.mjs'
 import type { RemoteSession } from '../src/main/remote'
 import { Store } from '../src/main/store'
@@ -20,6 +22,7 @@ const jpeg = (tag: number, w = 800, h = 600): Buffer => Buffer.from([0xff, 0xd8,
 
 let t = 0
 let dir = ''
+let free = 1e12
 let base = ''
 let code = ''
 let srv: { close(): void; closeAllConnections(): void; address(): AddressInfo }
@@ -44,7 +47,7 @@ const login = async (email: string, machineCode: string): Promise<RemoteSession>
 const start = async (port = 0): Promise<void> => {
   srv = await listen(
     createApp({
-      dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, guestHosts: ['san.ron.vn'], inboxHold: 100,
+      dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, guestHosts: ['san.ron.vn'], inboxHold: 100, freeBytes: () => free,
       sendMail: async (_to: string, _s: string, text: string) => void (code = /\b\d{6}\b/.exec(text)![0])
     }),
     port
@@ -68,6 +71,7 @@ const until = async (ok: () => boolean): Promise<void> => {
 
 beforeEach(async () => {
   t = Date.UTC(2026, 11, 25, 3)
+  free = 1e12
   got = []
   lost = []
   unreadable = []
@@ -86,7 +90,7 @@ afterEach(() => {
 })
 
 describe('Khách gửi ảnh qua trang web', () => {
-  it('khách mở trang, gửi ảnh, booth nhận đủ theo thứ tự; đủ ảnh thì thôi nhận; không ghi ra ổ đĩa', async () => {
+  it('khách mở trang, gửi ảnh, booth nhận đủ theo thứ tự; đủ ảnh thì thôi nhận; giữ một bản trên NAS', async () => {
     const url = (await open(2, 'Tiệc <cưới>'))!
     expect(url).toMatch(/\/u\/[\w-]{22}$/)
     const html = await (await fetch(url)).text()
@@ -100,8 +104,26 @@ describe('Khách gửi ảnh qua trang web', () => {
     expect((await send(url, jpeg(3))).status).toBe(409)
     await until(() => got.length === 2)
     expect(got).toEqual([1, 2])
-    const files = fs.readdirSync(path.join(dir, 'server'), { recursive: true }).map(String)
-    expect(files.filter((f) => /\.(jpg|part)$/.test(f))).toEqual([])
+    const kept = path.join(dir, 'server/khach-gui/Tiệc cưới')
+    expect(fs.readdirSync(kept)).toHaveLength(2)
+    for (const f of fs.readdirSync(kept)) expect(f).toMatch(/^2026-12-25 10\.00\.00 [0-9a-f]{6}\.jpg$/)
+    expect(fs.readdirSync(kept).map((f) => fs.readFileSync(path.join(kept, f)).at(-1)).sort()).toEqual([1, 2])
+    expect((await fetch(`${base}/khach-gui/`)).status).toBe(404)
+  })
+
+  it('ổ đĩa đầy: ảnh vẫn tới booth để in, chỉ không giữ lại được', async () => {
+    free = 1e9
+    const url = (await open(1))!
+    expect((await send(url, jpeg(4))).status).toBe(200)
+    await until(() => got.length === 1)
+    expect(fs.existsSync(path.join(dir, 'server/khach-gui'))).toBe(false)
+  })
+
+  it('tên thư mục an toàn', () => {
+    expect(folderName('../../etc: "A/B" ')).toBe('etc A B')
+    expect(folderName('  ...')).toBe('Sự kiện chưa đặt tên')
+    expect(folderName('@eaDir')).toBe('eaDir')
+    expect(Buffer.byteLength(folderName('Tiệc cưới '.repeat(40)))).toBeLessThanOrEqual(120)
   })
 
   it('rời màn hình hoặc mở lượt mới thì link cũ hết hiệu lực', async () => {
@@ -139,10 +161,12 @@ describe('Khách gửi ảnh qua trang web', () => {
   it('ảnh booth không mở được thì trả lại chỗ cho ảnh khác', async () => {
     unreadable = [7]
     const url = (await open(1))!
-    expect((await send(url, jpeg(7))).j.left).toBe(0)
+    expect((await send(url, jpeg(7))).status).toBe(200)
     for (let i = 0; i < 100 && (await send(url, jpeg(8))).status === 409; i++) await new Promise((r) => setTimeout(r, 20))
     await until(() => got.length === 1)
     expect(got).toEqual([8])
+    const kept = path.join(dir, 'server/khach-gui/Tiệc')
+    await until(() => fs.readdirSync(kept).length === 1)
   })
 
   it('máy chủ mất rồi có lại: báo đổi mã, sau đó mã cũ dùng tiếp được', async () => {

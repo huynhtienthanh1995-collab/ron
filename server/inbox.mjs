@@ -1,5 +1,5 @@
 // Khách gửi ảnh từ điện thoại lên booth qua mạng 4G: điện thoại gửi lên đây, booth đang chờ sẵn thì lấy về ngay.
-// Ảnh chỉ nằm trong bộ nhớ, không ghi ra ổ đĩa, và bị xoá khi booth báo đã nhận. Đây là chỗ duy nhất người lạ gửi file
+// Bộ nhớ chỉ giữ ảnh tới khi booth báo đã nhận; một bản được ghi vào thư mục khach-gui (guest-files.mjs). Đây là chỗ duy nhất người lạ gửi file
 // lên máy chủ được, nên mỗi link chỉ dùng cho một lần mở màn hình của một booth và có giới hạn số ảnh, dung lượng, số lần gửi.
 export const PHOTO_MAX = 10e6
 /** Booth ngừng hỏi quá lâu (đã rời màn hình, mất mạng) thì link hết hiệu lực. */
@@ -36,8 +36,8 @@ export function jpegSize(b) {
 
 const EXPIRED = [410, { error: 'Mã này đã hết hạn. Hãy quét lại mã trên màn hình quầy chụp.' }]
 
-/** opts: now(), hold (đổi khi kiểm thử). */
-export function createInboxes({ now, hold = HOLD }) {
+/** opts: now(), files (nơi giữ lại ảnh), hold (đổi khi kiểm thử). */
+export function createInboxes({ now, files, hold = HOLD }) {
   /** mã → { email, machine, title, accent, need, taken, next, photos, keys, tries, busy, opens, active, seen, wake } */
   const boxes = new Map()
   const mine = (b, who) => b.email === who.email && b.machine === who.machine
@@ -96,9 +96,12 @@ export function createInboxes({ now, hold = HOLD }) {
       const b = live(id)
       if (!b || !mine(b, who)) return null
       b.seen = now()
-      const had = b.photos.length
+      const done = b.photos.filter((p) => p.n <= ack)
       b.photos = b.photos.filter((p) => p.n > ack)
-      if (bad && b.photos.length < had) b.taken--
+      if (bad && done.length) {
+        b.taken--
+        void done.at(-1).saved.then(files.drop)
+      }
       if (!b.photos.length && !b.active) {
         b.wake?.()
         await new Promise((done) => {
@@ -155,8 +158,11 @@ export function createInboxes({ now, hold = HOLD }) {
       if (!size || !size.width || !size.height || Math.max(size.width, size.height) > SIDE_MAX) return [415, { error: 'Ảnh không hợp lệ.' }]
       if (key) b.keys.add(key)
       b.taken++
-      b.photos.push({ n: b.next++, data: body })
+      // Giao cho booth ngay, không chờ ghi ổ đĩa.
+      const saved = files.save(b.title, body)
+      b.photos.push({ n: b.next++, data: body, saved })
       b.wake?.()
+      await saved
       return ok()
     }
   }

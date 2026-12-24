@@ -112,6 +112,8 @@ export interface RonBoothApi {
     webStatus(): Promise<WebAlbumStatus>
     /** Link album cả sự kiện cho khách: trang web khi mã QR mở trang web, không thì link Drive hoặc link tự dán. */
     albumLink(eventId: string): Promise<WebLink & { web: boolean }>
+    /** Mật khẩu để tải tất cả ảnh của sự kiện trên web, trống là tắt. Trả về lỗi, hoặc null nếu xong. */
+    albumPassword(eventId: string, password: string): Promise<string | null>
     /** Đổi link album trên web, link cũ thôi dùng được. */
     albumRenew(eventId: string): Promise<WebLink>
     /** Mac: mở menu chia sẻ (AirDrop) với ảnh của lượt chụp. */
@@ -234,6 +236,7 @@ export const IPC = {
   shareWebLink: 'share:web-link',
   shareWebStatus: 'share:web-status',
   shareAlbumLink: 'share:album-link',
+  shareAlbumPassword: 'share:album-password',
   shareAlbumRenew: 'share:album-renew',
   uploadStart: 'upload:start',
   uploadStop: 'upload:stop',
