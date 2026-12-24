@@ -1,4 +1,5 @@
 import type { CameraPropKey } from './camera-props'
+import type { EventStats } from './event-stats'
 import { cleanAdjust, type PrintAdjust } from './print-adjust'
 import type { BoothEvent, CameraDriverKind, PaperKind, Template } from './types'
 
@@ -99,6 +100,8 @@ export interface RemoteStatus {
   defaultPrinter: string
   update: { state: string; latest: string; progress: number; error: string }
   errors: { at: number; text: string }[]
+  /** Số lượt chụp, ảnh, tờ in theo sự kiện; null là chưa đọc được. */
+  stats: EventStats[] | null
 }
 
 export interface RemoteResult {

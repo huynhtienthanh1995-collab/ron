@@ -50,6 +50,7 @@ const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({
   defaultPrinter: '',
   update: { state: 'none', latest: '', progress: 0, error: '' },
   errors: [],
+  stats: null,
   ...over
 })
 
@@ -343,5 +344,17 @@ describe('máy chính mở trang quản lý trong app', () => {
     for (let i = 0; i < 8; i++) await call('GET', '/api/admin/booths', undefined, { authorization: 'Bearer sai' })
     expect((await call('GET', '/api/admin/booths')).status).toBe(429)
     expect((await call('GET', '/api/admin/booths', undefined, via())).status).toBe(200)
+  })
+
+  it('nhận số liệu sự kiện, giữ lại khi booth mất kết nối, booth bản cũ thì để trống', async () => {
+    const ev = { id: 'x', name: 'Cưới <b>', date: '2026-12-24', current: true, sessions: 5, phone: 1, gifs: 0, photos: 12, prints: 7, printLimit: 100, lastAt: 1 }
+    await poll({ enabled: true, status: status({ stats: [ev, { ...ev, prints: -4, sessions: 'x' as unknown as number }] }) })
+    t += 10 * 60000
+    const [b] = await booths()
+    expect(b.online).toBe(false)
+    expect(b.status.stats[0]).toMatchObject({ name: 'Cưới <b>', sessions: 5, photos: 12, prints: 7 })
+    expect(b.status.stats[1]).toMatchObject({ prints: 0, sessions: 0 })
+    await poll({ enabled: true, status: { ...status(), stats: undefined } })
+    expect((await booths())[0].status.stats).toBeNull()
   })
 })

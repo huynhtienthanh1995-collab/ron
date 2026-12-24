@@ -1,6 +1,6 @@
 // Mục "Booth từ xa" của trang quản lý: chạy trong trình duyệt, dùng chung esc() và call() với admin-page.mjs.
 export const boothsCss = `
-nav.tabs{display:flex;gap:8px;padding:12px 24px 0}nav.tabs button.on{background:var(--acc);border-color:var(--acc);font-weight:600}
+nav.tabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px 24px 0}nav.tabs button.on{background:var(--acc);border-color:var(--acc);font-weight:600}
 .booth{background:var(--panel);border-radius:12px;margin-bottom:12px;max-width:1080px}
 .booth summary{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:14px 16px;cursor:pointer;list-style:none}
 .booth summary::-webkit-details-marker{display:none}.booth summary b{font-size:16px}.booth summary .grow{flex:1;min-width:120px}

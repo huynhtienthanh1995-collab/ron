@@ -23,7 +23,7 @@ export function RemoteSection(): React.JSX.Element {
     <div className="update-box">
       <h3>Hỗ trợ từ xa</h3>
       <p className="hint">
-        Cho phép RonBooth xem tình trạng máy này và chỉnh cài đặt, khung, sự kiện, máy in, máy ảnh, cập nhật app qua internet. Không gửi mã PIN hay mật khẩu
+        Cho phép RonBooth xem tình trạng máy này, số lượt chụp và số tờ in của các sự kiện, và chỉnh cài đặt, khung, sự kiện, máy in, máy ảnh, cập nhật app qua internet. Không gửi mã PIN hay mật khẩu
         Wi-Fi. Ảnh đã chụp và hình máy ảnh trực tiếp chỉ xem được khi bật thêm từng mục bên dưới.
       </p>
       {info.enabled && (

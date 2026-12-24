@@ -7,6 +7,7 @@ import { IPC } from '@shared/ipc'
 import { guessPaper } from '@shared/detect'
 import { paperInches, paperLabel, validateSlots } from '@shared/layout'
 import { cleanAdjust } from '@shared/print-adjust'
+import type { EventCounter } from './event-counter'
 import { editEvent, editSettings, editTemplate, GREEN_DEFAULT } from '@shared/remote-edit'
 import { ALBUM_PAGE, PAPERS, REMOTE_LEVEL, type RemoteCommand, type RemoteDrawJob, type RemoteReply, type RemoteStatus } from '@shared/remote'
 import type { BoothEvent, PaperKind, PrinterChoice, SessionRecord, Settings, Slot, Template } from '@shared/types'
@@ -18,6 +19,7 @@ import type { Updater } from './updater'
 
 interface Ctx {
   store: Store
+  counter: EventCounter
   camera: CameraManager
   updater: () => Updater
   window: () => BrowserWindow | null
@@ -130,7 +132,8 @@ export class RemoteRunner {
       printerNames: printers.map((p) => p.name),
       defaultPrinter: printers.find((p) => p.isDefault)?.name ?? '',
       update: { state: up.state, latest: up.latest ?? '', progress: up.progress ?? 0, error: up.error ?? '' },
-      errors: [...errors]
+      errors: [...errors],
+      stats: await this.c.counter.list().catch(() => null)
     }
   }
 

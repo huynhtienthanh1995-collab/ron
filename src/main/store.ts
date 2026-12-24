@@ -61,6 +61,8 @@ export function newEvent(partial: Partial<BoothEvent> = {}): BoothEvent {
 export class Store {
   readonly dataDir: string
   readonly photosDir: string
+  /** Gọi sau mỗi lần lưu hoặc sửa một lượt chụp. */
+  onSession?: (rec: SessionRecord) => void
   private settingsFile: JsonFile<Settings>
   private eventsFile: JsonFile<BoothEvent[]>
   private templatesFile: JsonFile<Template[]>
@@ -200,6 +202,7 @@ export class Store {
       kind: motion ? input.kind : 'photo'
     }
     fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(rec, null, 2))
+    this.onSession?.(rec)
     return rec
   }
 
@@ -223,6 +226,7 @@ export class Store {
 
   updateSession(rec: SessionRecord): void {
     fs.writeFileSync(path.join(this.sessionDir(rec.eventId, rec.id), 'session.json'), JSON.stringify(rec, null, 2))
+    this.onSession?.(rec)
   }
 
   listSessions(eventId: string): SessionRecord[] {

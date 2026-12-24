@@ -12,6 +12,7 @@ import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
 import { ManagerView } from './manager-view'
 import { LiveStream } from './live-stream'
+import { EventCounter } from './event-counter'
 import { RemoteClient } from './remote'
 import { noteError, RemoteRunner } from './remote-run'
 import { issueKey, License, ownerKeyFile } from './license'
@@ -25,6 +26,7 @@ import { dataUrlToBuffer, Store } from './store'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
+const counter = new EventCounter(store)
 let updater: Updater
 const license = new License(path.join(app.getPath('userData'), 'license.json'))
 const NOT_LICENSED = 'Hết thời gian dùng thử. Vào Admin > Bản quyền để nhập key.'
@@ -189,7 +191,7 @@ function saveEvent(ev: BoothEvent): BoothEvent {
   return saved
 }
 
-const runner: RemoteRunner = new RemoteRunner({ store, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start() })
+const runner: RemoteRunner = new RemoteRunner({ store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start() })
 const live: LiveStream = new LiveStream({
   session: () => license.session(),
   allowed: () => store.getSettings().remote?.enabled === true && store.getSettings().remote?.live === true,
@@ -412,11 +414,15 @@ function registerIpc(): void {
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
   ipcMain.handle(IPC.sessionRemove, async (_e, eventId: string, ids: string[]) => {
     let n = 0
-    for (const id of ids) {
-      if (!store.getSession(eventId, id)) continue
-      // Vào Thùng rác chứ không xoá hẳn, lỡ tay còn lấy lại được.
-      await shell.trashItem(store.sessionDir(eventId, id))
-      n++
+    try {
+      for (const id of ids) {
+        if (!store.getSession(eventId, id)) continue
+        // Vào Thùng rác chứ không xoá hẳn, lỡ tay còn lấy lại được.
+        await shell.trashItem(store.sessionDir(eventId, id))
+        n++
+      }
+    } finally {
+      counter.forget(eventId)
     }
     return n
   })

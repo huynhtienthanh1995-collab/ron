@@ -52,7 +52,16 @@ export function cleanStatus(s = {}) {
     printerNames: list(s.printerNames, 40).map((n) => str(n)),
     defaultPrinter: str(s.defaultPrinter),
     update: { state: str(up.state, 20), latest: str(up.latest, 30), progress: num(up.progress), error: str(up.error, 300) },
-    errors: list(s.errors, 5).map((e) => ({ at: num(e?.at), text: str(e?.text, 300) }))
+    errors: list(s.errors, 5).map((e) => ({ at: num(e?.at), text: str(e?.text, 300) })),
+    // null: booth bản cũ, chưa gửi số liệu.
+    stats: Array.isArray(s.stats)
+      ? list(s.stats, 40).map((e) => ({
+          name: str(e?.name, 150),
+          date: str(e?.date, 20),
+          current: e?.current === true,
+          ...Object.fromEntries(['sessions', 'phone', 'gifs', 'photos', 'prints', 'printLimit', 'lastAt'].map((k) => [k, Math.max(0, num(e?.[k]))]))
+        }))
+      : null
   }
 }
 

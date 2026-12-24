@@ -67,6 +67,13 @@ Booth cần bản 0.1.13 trở lên. Trên booth: Admin → Hệ thống → **C
 - Máy chủ chỉ giữ khung hình mới nhất trong bộ nhớ, không ghi lại. Mỗi lần xem có ghi vào nhật ký thao tác.
 - Góc trên bên phải màn hình booth hiện biểu tượng máy ảnh nhỏ khi có người xem. Trang tự dừng sau 30 phút.
 
+## Tổng quan sự kiện
+Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ảnh, tờ in, GIF của từng sự kiện, cộng tất cả booth và riêng từng booth. Chỉ cần booth bật **Hỗ trợ từ xa** và dùng bản mới; mục này không có ảnh của khách.
+
+- Các booth cùng tài khoản, chạy sự kiện **cùng tên và cùng ngày** thì được cộng chung. Nếu tên hoặc ngày khác nhau thì hiện thành hai sự kiện.
+- Booth mất kết nối vẫn giữ số ở lần kết nối cuối, có ghi rõ giờ.
+- Xoá ảnh trong album của booth thì số của lượt đó cũng mất, giống mục Báo cáo trong Admin.
+
 ## Mở trang quản lý ngay trong app (máy chính)
 1. Trên máy của bạn: RonBooth 0.1.11 trở lên, Admin → Bản quyền, đăng nhập bằng email và xem **Mã máy**.
 2. Mở `/admin` bằng trình duyệt → **Khách**, tìm đúng mã máy đó, bấm **đặt làm máy chính**.
