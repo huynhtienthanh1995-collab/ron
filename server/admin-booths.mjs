@@ -250,12 +250,25 @@ async function refreshBooths() {
   for (const el of cards.values()) el.remove()
 }
 
+async function webAll(btn) {
+  if (!confirm('Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh? Booth nào không muốn dùng thì đổi lại sau trong Cài đặt của booth đó.')) return
+  btn.disabled = true
+  try {
+    const { booths } = await call('POST', '/api/admin/web-all', {})
+    const sent = booths.filter(b => !b.skip), out = document.getElementById('bweb')
+    out.innerHTML = '<div>' + (sent.length ? 'Đã gửi lệnh tới ' + sent.length + ' booth: ' + sent.map(b => esc(b.name)).join(', ') + '. Kết quả nằm trong nhật ký của từng booth.' : 'Chưa có booth nào nhận được lệnh.') + '</div>'
+      + booths.filter(b => b.skip).map(b => '<div>Bỏ qua ' + esc(b.name) + ': ' + esc(b.skip) + '</div>').join('')
+    refreshBooths()
+  } catch {} finally { btn.disabled = false }
+}
+
 function loadBooths() {
   const app = document.getElementById('app')
   app.innerHTML = ''
   app.append(...head('booths').childNodes)
-  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div id="bidle"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
+  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div style="margin-bottom:14px"><button id="bwebgo">Dùng trang web tải ảnh cho mọi booth</button><div id="bweb" class="small" role="status" style="margin-top:6px"></div></div><div id="bidle"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
   document.getElementById('booths').className = ''
+  document.getElementById('bwebgo').onclick = e => webAll(e.currentTarget)
   stopBooths()
   boothTimer = setInterval(refreshBooths, 3000)
   refreshBooths()

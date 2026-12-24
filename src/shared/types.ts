@@ -178,6 +178,8 @@ export interface Settings {
      * 'web' mở trang tải ảnh trên máy chủ RonBooth (khách dùng 4G được, booth cần đăng nhập và có internet).
      */
     qrSource?: 'local' | 'drive' | 'web'
+    /** Đã áp dụng mặc định trang web, hoặc đã có người tự chọn: từ đó app không tự đổi qrSource nữa. */
+    webDefault?: boolean
     /** Số ngày giữ ảnh trên trang web, tính từ lúc chụp. Mặc định 30. */
     webDays?: number
   }

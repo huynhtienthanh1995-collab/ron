@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp, listen } from '../server/app.mjs'
 import type { RemoteSession } from '../src/main/remote'
 import { Store } from '../src/main/store'
-import { hasExifRotation, WebAlbum } from '../src/main/web-album'
+import { hasExifRotation, keepQrChoice, WebAlbum } from '../src/main/web-album'
 import type { SessionRecord } from '../src/shared/types'
 
 const DAY = 86400000
@@ -365,6 +365,61 @@ describe('Trang web tải ảnh', () => {
     await idle()
     expect((await save({ url: '' })).j.guestUrl).toBe('')
     expect((await web.link(a.id)).url).toBe(before)
+  })
+
+  it('máy của công ty tự dùng trang web một lần, đổi lại sau đó thì giữ', async () => {
+    const free = (): boolean => false
+    const share = (): ReturnType<Store['getSettings']>['share'] => store.getSettings().share
+    const choose = (qrSource: 'local' | 'drive' | 'web'): void => void store.setSettings(keepQrChoice(store.getSettings(), { share: { ...share(), qrSource } }))
+    store.setSettings({ share: { ...share(), qrSource: 'drive' } })
+    // Tài khoản chưa được phép, máy chủ tắt, khách đang chụp, đang tắt chia sẻ: để nguyên.
+    await admin({ email: 'booth@ron.vn', company: false })
+    expect(await web.adoptDefault(free)).toBe(false)
+    await admin({ email: 'booth@ron.vn', company: true })
+    expect(await web.adoptDefault(() => true)).toBe(false)
+    store.setSettings({ share: { ...share(), enabled: false } })
+    expect(await web.adoptDefault(free)).toBe(false)
+    store.setSettings({ share: { ...share(), enabled: true } })
+    const port = srv.address().port
+    stopServer()
+    expect(await web.adoptDefault(free)).toBe(false)
+    expect(share()).toMatchObject({ qrSource: 'drive' })
+    expect(share().webDefault).toBeUndefined()
+    await start(port)
+    expect(await web.adoptDefault(free)).toBe(true)
+    expect(share().qrSource).toBe('web')
+    choose('drive')
+    expect(await web.adoptDefault(free)).toBe(false)
+    expect(share().qrSource).toBe('drive')
+  })
+
+  it('đã tự chọn trước khi máy chủ cho phép thì không bị đổi; lưu mục khác không tính là chọn', async () => {
+    const cur = store.getSettings()
+    expect(keepQrChoice(cur, { kiosk: true })).toEqual({ kiosk: true })
+    expect(keepQrChoice(cur, { share: { ...cur.share, wifiName: 'A' } }).share?.webDefault).toBeUndefined()
+    store.setSettings(keepQrChoice(cur, { share: { ...cur.share, qrSource: 'drive' } }))
+    expect(await web.adoptDefault(() => false)).toBe(false)
+    expect(store.getSettings().share.qrSource).toBe('drive')
+  })
+
+  it('trang quản lý chuyển mọi booth đang kết nối sang trang web, báo booth bị bỏ qua', async () => {
+    const auth = { authorization: 'Bearer admin12345' }
+    const poll = async (s: RemoteSession, version: string): ReturnType<typeof post> =>
+      post('/api/remote/poll', { email: s.email, token: s.token, machineCode: s.machineCode, enabled: true, status: { name: s.machineCode[0], version, camera: {}, printers: [] } })
+    const old = await login('booth2@ron.vn', 'BBBB-BBBB-BBBB')
+    await admin({ email: 'booth2@ron.vn', company: true })
+    const other = await login('la@gmail.com', 'CCCC-CCCC-CCCC')
+    await poll(old, '0.1.9')
+    await poll(other, '0.1.18')
+    await poll(session!, '0.1.18')
+    expect((await post('/api/admin/web-all', {})).status).toBe(401)
+    const { j } = await post('/api/admin/web-all', {}, auth)
+    const skip = Object.fromEntries(j.booths.map((b: any) => [b.name, b.skip]))
+    expect(skip).toEqual({ A: '', B: expect.stringContaining('cập nhật'), C: expect.stringContaining('Máy của công ty') })
+    expect((await poll(session!, '0.1.18')).j.commands).toMatchObject([{ type: 'settings.save', args: { value: { share: { qrSource: 'web' } } } }])
+    expect((await poll(old, '0.1.9')).j.commands).toEqual([])
+    t += 60000
+    expect((await post('/api/admin/web-all', {}, auth)).j.booths.find((b: any) => b.name === 'A').skip).toContain('mất kết nối')
   })
 
   it('nhận ra ảnh có thẻ xoay EXIF', () => {

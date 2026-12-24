@@ -105,6 +105,10 @@ export function cleanCommand(type, a = {}) {
   }
 }
 
+/** Bản app đầu tiên có trang web tải ảnh. */
+const WEB_VERSION = '0.1.17'
+const atLeast = (v, min) => String(v).localeCompare(min, 'en', { numeric: true }) >= 0
+
 export function createRemote({ db, now }) {
   const booths = (db.data.booths ??= {})
   const keyOf = (email, machine) => `${email}|${machine}`
@@ -170,6 +174,30 @@ export function createRemote({ db, now }) {
       if (b.log.includes(c)) dirty = true
     }
     return dirty
+  }
+
+  function command(email, machine, type, args) {
+    const b = booths[keyOf(email, machine)]
+    if (!b?.enabled || !db.data.customers[email]?.machines[machine]) return [404, { error: 'Booth này không bật hỗ trợ từ xa.' }]
+    if (now() - b.seen >= ONLINE_MS) return [409, { error: 'Booth đang mất kết nối, chưa gửi được lệnh.' }]
+    const clean = cleanCommand(type, args)
+    if (!clean) return [400, { error: 'Lệnh không hợp lệ.' }]
+    expire(b)
+    const key = keyOf(email, machine)
+    const quiet = isQuiet(type, clean)
+    const same = JSON.stringify(clean)
+    const running = commands(b).find((c) => (c.state === 'queued' || c.state === 'sent') && c.type === type && JSON.stringify(jobs.get(c.id)?.args ?? c.args) === same)
+    if (running) return quiet ? [200, { id: running.id }] : [409, { error: 'Lệnh này đang chạy, đợi booth trả lời.' }]
+    // Nhật ký lưu ra file chỉ ghi tham số của lệnh ngắn, không ghi mật khẩu Wi-Fi, PIN hay nội dung sự kiện.
+    const cmd = { id: crypto.randomUUID(), type, args: FORWARD.has(type) ? {} : clean, at: now(), state: 'queued' }
+    jobs.set(cmd.id, { key, c: cmd, args: clean, quiet, at: now(), data: null })
+    askedAt = now()
+    if (!quiet) {
+      b.log.unshift(cmd)
+      b.log.length = Math.min(b.log.length, LOG_MAX)
+      db.save()
+    }
+    return [200, { id: cmd.id }]
   }
 
   return {
@@ -270,28 +298,26 @@ export function createRemote({ db, now }) {
       return { booths: out, idle, now: now() }
     },
 
-    command(email, machine, type, args) {
-      const b = booths[keyOf(email, machine)]
-      if (!b?.enabled || !db.data.customers[email]?.machines[machine]) return [404, { error: 'Booth này không bật hỗ trợ từ xa.' }]
-      if (now() - b.seen >= ONLINE_MS) return [409, { error: 'Booth đang mất kết nối, chưa gửi được lệnh.' }]
-      const clean = cleanCommand(type, args)
-      if (!clean) return [400, { error: 'Lệnh không hợp lệ.' }]
-      expire(b)
-      const key = keyOf(email, machine)
-      const quiet = isQuiet(type, clean)
-      const same = JSON.stringify(clean)
-      const running = commands(b).find((c) => (c.state === 'queued' || c.state === 'sent') && c.type === type && JSON.stringify(jobs.get(c.id)?.args ?? c.args) === same)
-      if (running) return quiet ? [200, { id: running.id }] : [409, { error: 'Lệnh này đang chạy, đợi booth trả lời.' }]
-      // Nhật ký lưu ra file chỉ ghi tham số của lệnh ngắn, không ghi mật khẩu Wi-Fi, PIN hay nội dung sự kiện.
-      const cmd = { id: crypto.randomUUID(), type, args: FORWARD.has(type) ? {} : clean, at: now(), state: 'queued' }
-      jobs.set(cmd.id, { key, c: cmd, args: clean, quiet, at: now(), data: null })
-      askedAt = now()
-      if (!quiet) {
-        b.log.unshift(cmd)
-        b.log.length = Math.min(b.log.length, LOG_MAX)
-        db.save()
-      }
-      return [200, { id: cmd.id }]
+    command,
+
+    /** Gửi lệnh dùng trang web tải ảnh tới mọi booth; `allowed`: tài khoản được đưa ảnh lên. Trả về kết quả từng booth, `skip` là lý do bỏ qua. */
+    webAll(allowed) {
+      return Object.values(booths)
+        .filter((b) => db.data.customers[b.email]?.machines[b.machine])
+        .map((b) => {
+          const st = b.enabled ? b.status : b.idle
+          const online = now() - ((b.enabled ? b.seen : b.idle?.seen) ?? 0) < ONLINE_MS
+          let skip = ''
+          if (!allowed(b.email)) skip = 'tài khoản chưa đánh dấu "Máy của công ty"'
+          else if (!online) skip = 'đang mất kết nối'
+          else if (!b.enabled) skip = 'chưa bật hỗ trợ từ xa'
+          else if (!atLeast(st.version, WEB_VERSION)) skip = `bản ${st.version}, cần cập nhật app`
+          else {
+            const [status, r] = command(b.email, b.machine, 'settings.save', { value: { share: { qrSource: 'web' } } })
+            if (status !== 200) skip = r.error
+          }
+          return { name: st?.name || b.machine, skip }
+        })
     },
 
     /** Booth gửi nội dung của một lệnh (danh sách, ảnh). Chỉ nhận cho lệnh đã giao đúng booth đó. */

@@ -99,7 +99,10 @@ Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ả
 Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng email. Khách quét mã QR là mở được trang tải ảnh bằng 4G.
 
 1. Mở `/admin` → **Khách**, bấm **Máy của công ty** cho tài khoản của booth (nếu chưa). Tài khoản khác không đưa ảnh lên NAS được.
-2. Trên booth: Admin → Chia sẻ QR → **Trang web tải ảnh**, chọn số ngày giữ ảnh, bấm **Lưu**. Chỉnh từ xa được ở `/admin` → Booth từ xa → Cài đặt.
+2. Booth bản 0.1.19 trở lên tự chuyển sang **Trang web tải ảnh** trong vài phút, một lần duy nhất, kể cả booth đang dùng Google Drive hoặc Wi‑Fi. Đổi sang cách khác sau đó thì booth giữ nguyên lựa chọn mới. Booth đang tắt chia sẻ QR thì không bị đổi.
+3. Booth bản 0.1.17 và 0.1.18: mở `/admin` → **Booth từ xa**, bấm **Dùng trang web tải ảnh cho mọi booth**. Chỉ các booth đang kết nối và đã bật hỗ trợ từ xa nhận được lệnh.
+
+Đổi riêng từng booth, hoặc đổi số ngày giữ ảnh: Admin → Chia sẻ QR trên booth, hoặc `/admin` → Booth từ xa → Cài đặt.
 
 - Ảnh nằm trong `data/albums` trên NAS, mỗi lượt chụp một thư mục. Hết hạn thì máy chủ tự xoá.
 - Mỗi lượt có một link ngẫu nhiên, không có trang nào liệt kê. Ai có link thì xem được, nên khách gửi link cho ai là người đó xem được.

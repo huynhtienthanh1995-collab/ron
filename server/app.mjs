@@ -150,6 +150,10 @@ export function createApp(opts) {
       const who = webBooth(boothOf(b))
       return who.error ?? withBase(albums.event(who, b))
     },
+    /** Booth hỏi có được đưa ảnh lên web không, để tự chọn trang web làm mặc định. */
+    async 'POST /api/web/status'(b) {
+      return webBooth(boothOf(b)).error ?? withBase([200, {}])
+    },
     async 'POST /api/web/remove'(b) {
       const who = boothOf(b)
       return who.error ?? albums.remove(who, String(b.id ?? ''), !webBooth(who).error)
@@ -231,6 +235,10 @@ export function createApp(opts) {
     /** Chỉ nhận từ app trên máy chính (viaApp): vào bằng mật khẩu quản lý thì không bật thay booth được. */
     async 'POST /api/admin/booth-allow'(b, viaApp) {
       return remote.allow(viaApp || null, norm(b.email), String(b.machine ?? ''), b.what, b.on)
+    },
+    /** Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh. */
+    async 'POST /api/admin/web-all'() {
+      return [200, { booths: remote.webAll((email) => !webBooth({ email }).error) }]
     },
     async 'POST /api/admin/booth-command'(b) {
       return remote.command(norm(b.email), String(b.machine ?? ''), b.type, b.args)

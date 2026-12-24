@@ -987,6 +987,9 @@ function ShareTab(): React.JSX.Element {
   useEffect(() => {
     if (s && !draft) setDraft(s.share)
   }, [s, draft])
+  // Booth vừa được chuyển sang trang web trong lúc đang mở mục này: bấm Lưu không được đổi ngược lại.
+  const source = s?.share.qrSource
+  useEffect(() => setDraft((d) => d && { ...d, qrSource: source }), [source])
   useEffect(() => {
     if (!info?.wifiName) return setQr(null)
     // Mã QR Wi‑Fi chuẩn: điện thoại quét là tự kết nối.

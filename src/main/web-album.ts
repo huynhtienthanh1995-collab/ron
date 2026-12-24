@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { GIF_NAME, type SessionRecord, type WebAlbumStatus, type WebLink } from '@shared/types'
+import { GIF_NAME, type SessionRecord, type Settings, type WebAlbumStatus, type WebLink } from '@shared/types'
 import type { RemoteSession } from './remote'
 import { JsonFile, type Store } from './store'
 
@@ -79,6 +79,29 @@ export class WebAlbum {
     const base = typeof r.base === 'string' && /^https:\/\/[^/\s]+$/.test(r.base) ? r.base : ''
     const old = this.baseFile.read()
     if (old.server !== server || (old.base ?? '') !== base) this.baseFile.write({ server, base })
+  }
+
+  /**
+   * Máy của công ty dùng trang web làm mặc định: chuyển đúng một lần, khi máy chủ xác nhận tài khoản được đưa ảnh lên.
+   * Trả về true nếu vừa đổi cài đặt. Chưa được phép hoặc mất mạng thì để nguyên, lần gọi sau thử lại.
+   */
+  async adoptDefault(busy: () => boolean): Promise<boolean> {
+    const { store } = this.deps
+    const ready = (): boolean => {
+      const { enabled, webDefault } = store.getSettings().share
+      return enabled && !webDefault && !!this.deps.session() && !busy()
+    }
+    if (!ready()) return false
+    try {
+      this.noteBase(await this.post('/api/web/status', {}, 8000))
+    } catch {
+      return false
+    }
+    // Trong lúc chờ máy chủ có thể đã có người tự chọn, hoặc khách bắt đầu chụp.
+    if (!ready()) return false
+    const { share } = store.getSettings()
+    store.setSettings({ share: { ...share, qrSource: 'web', webDefault: true } })
+    return share.qrSource !== 'web'
   }
 
   /** Link trang web của lượt chụp, kèm việc đưa ảnh lên ở nền. url null thì `note` nói lý do. */
@@ -333,6 +356,12 @@ export class WebAlbum {
     if (!r.ok) throw new Refused(r.status === 404 ? 'Máy chủ RonBooth chưa cập nhật để có trang web tải ảnh.' : String(j.error ?? `Lỗi máy chủ (${r.status})`), r.status)
     return j
   }
+}
+
+/** Có người đổi mã QR mở tới đâu (tại booth hoặc từ xa): ghi nhớ để mặc định trang web không đè lên. */
+export function keepQrChoice(cur: Settings, patch: Partial<Settings>): Partial<Settings> {
+  if (!patch.share || !('qrSource' in patch.share) || (patch.share.qrSource ?? 'local') === (cur.share.qrSource ?? 'local')) return patch
+  return { ...patch, share: { ...patch.share, webDefault: true } }
 }
 
 const newId = (): string => crypto.randomBytes(16).toString('base64url')

@@ -25,7 +25,7 @@ import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { dataUrlToBuffer, Store } from './store'
-import { hasExifRotation, WebAlbum } from './web-album'
+import { hasExifRotation, keepQrChoice, WebAlbum } from './web-album'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
@@ -182,7 +182,7 @@ async function testPrint(
 
 /** Lưu cài đặt rồi áp dụng ngay những phần đang chạy. */
 async function applySettings(patch: Partial<Settings>): Promise<void> {
-  const next = store.setSettings(patch)
+  const next = store.setSettings(keepQrChoice(store.getSettings(), patch))
   if (patch.camera?.driver) camera.setKind(next.camera.driver)
   if (patch.share) await startShare()
   if (patch.album) for (const ev of store.listEvents()) void linkEventAlbum(ev.id)
@@ -245,6 +245,9 @@ const web: WebAlbum = new WebAlbum({
   }
 })
 
+async function adoptWeb(): Promise<void> {
+  if (await web.adoptDefault(() => runner.busy())) mainWindow?.webContents.send(IPC.settingsChanged)
+}
 const manager = new ManagerView(() => mainWindow, () => license.session())
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
@@ -641,7 +644,9 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.licenseVerifyCode, async (_e, input: { email: string; code: string; name?: string; phone?: string }) => {
     try {
-      return { ok: true, status: await license.verifyCode(input) }
+      const status = await license.verifyCode(input)
+      void adoptWeb()
+      return { ok: true, status }
     } catch (e) {
       return { ok: false, error: (e as Error).message }
     }
@@ -706,6 +711,9 @@ app.whenReady().then(async () => {
   void remote.poke()
   // Gửi tiếp ảnh còn chờ từ lần mở app trước.
   void web.run()
+  // Máy của công ty tự dùng trang web tải ảnh; tài khoản được đánh dấu sau thì vài phút sau tự đổi.
+  void adoptWeb()
+  setInterval(() => void adoptWeb(), 5 * 60 * 1000)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
