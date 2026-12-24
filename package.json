@@ -1,7 +1,7 @@
 {
   "name": "ronbooth",
   "productName": "RonBooth",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "RonBooth - phần mềm photobooth cho thuê sự kiện",
   "main": "./out/main/index.js",
   "license": "UNLICENSED",

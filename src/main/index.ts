@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, PaperKind, Settings, Template } from '@shared/types'
 import { paperInches, validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
@@ -14,6 +14,7 @@ import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
 import { winDriverSetup } from './print-win'
+import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { Store } from './store'
@@ -398,7 +399,7 @@ function registerIpc(): void {
     const ownPrinter = input.printerName || tpl?.printerName
     try {
       const r = await printImage({
-        imageFile: rec.compositeFile,
+        imageFile: adjustedFile(rec.compositeFile, paper === '2x6', paperInches(paper)[0], s.printer.adjust?.[paper]),
         orientation: tpl?.orientation ?? 'portrait',
         copies,
         printerName: ownPrinter || dest.name,
@@ -443,7 +444,10 @@ function registerIpc(): void {
         // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
         if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
         fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
-        const r = await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: inches ?? [4, 6], strip: !!strip, devmode })
+        const size = inches ?? [4, 6]
+        const paper = strip ? '2x6' : (`${size[0]}x${size[1]}` as PaperKind)
+        const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
+        const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
         if (strip) logCut(printerName || s.printer.name, r)
         const note =
           strip && r.cut === 'on'

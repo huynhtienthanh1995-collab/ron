@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
 import { paperLabel } from '@shared/layout'
+import type { PrintAdjust } from '@shared/print-adjust'
 import { ReportTab } from '../components/Report'
 import { CameraControls } from '../components/CameraControls'
+import { PrintAdjustBox } from '../components/PrintAdjust'
 import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, PrinterChoice, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 
@@ -720,6 +722,10 @@ function PrinterTab(): React.JSX.Element {
     void window.ronbooth.printer.list().then(setPrinters)
   }, [])
   if (!s) return <div />
+  const adjust = (paper: PaperKind): { adjust?: PrintAdjust; onAdjust: (v: PrintAdjust | undefined) => Promise<void> } => ({
+    adjust: s.printer.adjust?.[paper],
+    onAdjust: (v) => save({ printer: { ...s.printer, adjust: { ...s.printer.adjust, [paper]: v } } })
+  })
   return (
     <div className="panel">
       <h2>Máy in</h2>
@@ -735,12 +741,14 @@ function PrinterTab(): React.JSX.Element {
           value={{ name: s.printer.name, cupsPageSize: s.printer.cupsPageSize, devmode: s.printer.devmode }}
           onChange={(v) => void save({ printer: { ...s.printer, name: v.name, cupsPageSize: v.cupsPageSize, devmode: v.devmode } })}
           emptyLabel="Máy in mặc định của máy"
+          {...adjust('4x6')}
         />
         <PrinterBox
           title="Máy in thứ 2"
           sub="Khung dải 2x6 (cắt đôi)"
           printers={printers}
           strip
+          {...adjust('2x6')}
           value={s.printer.strip ?? {}}
           onChange={(v) => void save({ printer: { ...s.printer, strip: v.name || v.cupsPageSize ? v : undefined } })}
           emptyLabel="Không dùng (in ra máy in chính)"
@@ -757,6 +765,7 @@ function PrinterTab(): React.JSX.Element {
             }
             emptyLabel="Không dùng (in ra máy in chính)"
             inches={k === '5x7' ? [5, 7] : [6, 8]}
+            {...adjust(k)}
           />
         ))}
       </div>
@@ -806,7 +815,9 @@ function PrinterBox({
   onChange,
   emptyLabel,
   strip,
-  inches
+  inches,
+  adjust,
+  onAdjust
 }: {
   title: string
   sub: string
@@ -816,6 +827,8 @@ function PrinterBox({
   emptyLabel: string
   strip?: boolean
   inches?: [number, number]
+  adjust?: PrintAdjust
+  onAdjust: (v: PrintAdjust | undefined) => Promise<void>
 }): React.JSX.Element {
   const [platform, setPlatform] = useState('')
   const [sizes, setSizes] = useState<{ value: string; label: string; isDefault: boolean }[]>([])
@@ -830,6 +843,11 @@ function PrinterBox({
   }, [platform, value.name])
   // Windows: máy in thứ 2 để trống vẫn in thử được, ra máy in chính có cắt đôi.
   const off = (strip ? platform !== 'win32' : !!inches) && !value.name && !value.cupsPageSize
+  const test = async (image: string): Promise<void> => {
+    setMsg('Đang gửi lệnh in thử…')
+    const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, image, value.devmode)
+    setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
+  }
   return (
     <div className="printer-box">
       <h3>{title}</h3>
@@ -886,17 +904,11 @@ function PrinterBox({
           </p>
         </div>
       )}
-      <button
-        disabled={off}
-        onClick={async () => {
-          setMsg('Đang gửi lệnh in thử…')
-          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, testPage(inches ?? [4, 6], !!strip), value.devmode)
-          setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
-        }}
-      >
+      <button disabled={off} onClick={() => void test(testPage(inches ?? [4, 6], !!strip))}>
         In thử
       </button>
       {msg && <p>{msg}</p>}
+      <PrintAdjustBox paper={strip ? '2x6' : inches ? (inches[0] === 5 ? '5x7' : '6x8') : '4x6'} value={adjust} onChange={onAdjust} onTest={test} />
     </div>
   )
 }

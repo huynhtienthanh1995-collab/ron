@@ -1,3 +1,5 @@
+import type { PrintAdjust } from './print-adjust'
+
 // Kiểu dữ liệu dùng chung giữa main process và giao diện.
 
 /** Ô ảnh trong khung, toạ độ tính theo tỉ lệ 0..1 của một dải/khổ in. */
@@ -140,6 +142,8 @@ export interface Settings {
     strip?: PrinterChoice
     /** Máy in cho khổ 5x7 và 6x8 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
     sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice }
+    /** Căn chỉnh khung khi in, riêng cho từng khổ. */
+    adjust?: Partial<Record<PaperKind, PrintAdjust>>
   }
   share: {
     enabled: boolean

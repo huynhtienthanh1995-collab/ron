@@ -18,6 +18,12 @@ khi in khung dải và tự tắt khi in khung khác, nên một máy DNP dùng 
 
 Khi khổ giấy để mặc định: app giữ khổ đang đặt trong driver nếu đúng cỡ khung, không thì tự chọn khổ gần nhất.
 
+## Viền bị cắt sát: căn chỉnh khi in
+
+Trong **Quản trị → Máy in**, mỗi khổ có mục **Căn chỉnh khi in**: phóng to / thu nhỏ khung, dời ngang, dời dọc, và riêng dải 2x6 là
+tách hai dải ra khỏi đường cắt. Chỉnh trên hình xem trước rồi bấm **In thử khung này**. Viền mỏng đều thì thu nhỏ khung (thử 96%),
+lệch một bên thì dời, chỉ thiếu viền ở giữa thì tách hai dải. Căn chỉnh chỉ áp cho tờ in, ảnh trong album và mã QR giữ nguyên.
+
 ## Trên Mac
 
 Trên Mac, RonBooth in qua hệ thống in CUPS của macOS (lệnh `lp`), nên chọn được khổ giấy riêng của driver cho từng khung:
