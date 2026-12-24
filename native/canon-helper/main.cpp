@@ -9,6 +9,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <objbase.h>
 #endif
 
 #include <cctype>
@@ -65,7 +66,12 @@ EdsError downloadItem(EdsDirectoryItemRef item) {
   fs::create_directories(saveDir);
   fs::path target = saveDir / info.szFileName;
   EdsStreamRef stream = nullptr;
+#ifdef _WIN32
+  // Bản Ex nhận đường dẫn Unicode: tên người dùng Windows có dấu tiếng Việt vẫn lưu được.
+  err = EdsCreateFileStreamEx(target.c_str(), kEdsFileCreateDisposition_CreateAlways, kEdsAccess_ReadWrite, &stream);
+#else
   err = EdsCreateFileStream(target.string().c_str(), kEdsFileCreateDisposition_CreateAlways, kEdsAccess_ReadWrite, &stream);
+#endif
   if (err == EDS_ERR_OK) err = EdsDownload(item, info.size, stream);
   if (err == EDS_ERR_OK) err = EdsDownloadComplete(item);
   else EdsDownloadCancel(item);
@@ -75,7 +81,7 @@ EdsError downloadItem(EdsDirectoryItemRef item) {
     auto ext = target.extension().string();
     for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (ext == ".jpg" || ext == ".jpeg") {
-      lastDownloaded = target.string();
+      lastDownloaded = target.u8string();  // JSON gửi cho app là UTF-8
       downloadPending = false;
     }
   }

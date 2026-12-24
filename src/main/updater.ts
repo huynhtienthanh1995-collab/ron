@@ -22,9 +22,9 @@ export class Updater {
     return this.st
   }
 
-  /** Chỉ bản app đã cài trên Mac mới tự thay được chính nó. */
+  /** Chỉ bản app đã cài (Mac, Windows) mới tự thay được chính nó. */
   private canInstall(): boolean {
-    return app.isPackaged && process.platform === 'darwin'
+    return app.isPackaged && (process.platform === 'darwin' || process.platform === 'win32')
   }
 
   async check(): Promise<UpdateStatus> {
@@ -52,7 +52,7 @@ export class Updater {
     return this.st
   }
 
-  /** Tải bản mới, kiểm tra mã, thay app trong thư mục Ứng dụng rồi mở lại. */
+  /** Tải bản mới, kiểm tra mã, thay app đã cài rồi mở lại. */
   async install(): Promise<UpdateStatus> {
     const m = this.manifest
     if (!m || this.st.state !== 'available' || !this.canInstall()) return this.st
@@ -76,6 +76,10 @@ export class Updater {
 
       this.st = { ...this.st, state: 'installing', progress: 1 }
       const unpack = path.join(work, 'app')
+      if (process.platform === 'win32') {
+        await this.runWindowsSetup(zip, unpack)
+        return this.st
+      }
       await run('ditto', ['-x', '-k', zip, unpack])
       const newApp = path.join(unpack, 'RonBooth.app')
       if (!fs.existsSync(newApp)) throw new Error('Gói cập nhật thiếu RonBooth.app')
@@ -100,6 +104,29 @@ rm -rf "${work}"
       fs.rmSync(work, { recursive: true, force: true })
       this.st = { ...this.st, state: 'available', error: (e as Error).message, progress: undefined }
       return this.st
+    }
+  }
+
+  /** Windows: giải nén bộ cài trong gói cập nhật rồi chạy im lặng; bộ cài tự thay app cũ và mở lại app. */
+  private async runWindowsSetup(zip: string, unpack: string): Promise<void> {
+    fs.mkdirSync(unpack, { recursive: true })
+    await run(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', unpack], { windowsHide: true })
+    const setup = fs.readdirSync(unpack).find((f) => /\.exe$/i.test(f))
+    if (!setup) throw new Error('Gói cập nhật thiếu bộ cài .exe')
+    const child = spawn(path.join(unpack, setup), ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' })
+    await new Promise<void>((resolve, reject) => {
+      child.once('spawn', () => resolve())
+      child.once('error', reject)
+    })
+    child.unref()
+    setTimeout(() => app.quit(), 300)
+  }
+
+  /** Windows: bộ cài chạy từ thư mục tạm nên không tự xoá được; dọn khi mở app lần sau. */
+  cleanOldDownloads(): void {
+    if (process.platform !== 'win32') return
+    for (const d of fs.readdirSync(os.tmpdir())) {
+      if (d.startsWith('ronbooth-update-')) fs.rm(path.join(os.tmpdir(), d), { recursive: true, force: true }, () => undefined)
     }
   }
 }

@@ -9,7 +9,7 @@ RonBooth điều khiển máy ảnh qua một chương trình phụ cho mỗi h�
 
 Chạy được trên **Windows** và **macOS**. Hai SDK này không được phép phân phối lại, nên **không nằm trong kho** (kể cả file đã build kèm thư viện của SDK). Bạn tự đăng ký tải bản cho hệ điều hành mình dùng rồi build trên chính máy đó.
 
-> **Trạng thái:** mã C++ được viết theo tài liệu SDK, đã kiểm tra cú pháp với bản khai báo rút gọn của SDK, nhưng **chưa build với SDK thật và chưa chạy thử với máy thật**. Lần build đầu có thể cần sửa vài chỗ cho khớp phiên bản SDK. Phần giao thức (`common/protocol.hpp`) và phía app đã được kiểm thử.
+> **Trạng thái:** trên Mac đã chạy với Canon EOS M50. Bản Windows của Canon đã build được với EDSDK 13.21.10 nhưng **chưa thử với máy thật**; bản Windows của Sony đã build được với Camera Remote SDK 2.02.00 nhưng cũng **chưa thử với máy thật**.
 
 ## 1. Tải SDK
 
@@ -26,6 +26,14 @@ cmake --build native\build --config Release
 npm run dist:win
 ```
 
+**Build cho Windows từ Linux/Mac** (cần `mingw-w64`, phần Sony cần thêm `clang`; không cần Visual Studio):
+
+```bash
+cmake -S native -B native/build-win -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_BUILD_TYPE=Release -DCANON_EDSDK_DIR=$HOME/sdk/EDSDK-Windows \
+  -DSONY_CRSDK_DIR=$HOME/sdk/CrSDK-Windows -DSONY_DRIVER_DIR=$HOME/sdk/CrSDK-Windows/Driver -DVC_RUNTIME_DIR=$HOME/sdk/vcruntime
+cmake --build native/build-win
+```
+
 **macOS** (cài Xcode Command Line Tools: `xcode-select --install`, và CMake: `brew install cmake`):
 
 ```bash
@@ -35,12 +43,12 @@ npm run dist:mac
 ```
 
 Chỉ có một SDK thì bỏ tham số của hãng kia. Sau khi build, chương trình và thư viện của SDK được chép vào
-`resources/camera-helper/canon/` và `resources/camera-helper/sony/`, rồi lệnh `dist` đóng gói kèm.
+`resources/camera-helper/` (Mac) hoặc `resources/camera-helper-win/` (Windows), mỗi hãng một thư mục con, rồi lệnh `dist` đóng gói kèm.
 
 Trên Mac, nếu SDK chỉ có bản Intel (x86_64) mà máy là Apple Silicon, thêm `-DCMAKE_OSX_ARCHITECTURES=x86_64` khi chạy cmake
 (chương trình chạy qua Rosetta). Bộ cài `.dmg` chưa ký số: lần đầu mở, bấm chuột phải vào RonBooth → Open.
 
-Khi chạy `npm run dev`, app cũng tìm helper ở `resources/camera-helper/`.
+Khi chạy `npm run dev`, app cũng tìm helper ở các thư mục này.
 
 ## 3. Cài đặt máy ảnh
 
@@ -58,7 +66,10 @@ Khi chạy `npm run dev`, app cũng tìm helper ở `resources/camera-helper/`.
 - Menu → Network/Setup → PC Remote Function: **PC Remote: On**, **PC Remote Cnct Method: USB**.
 - **Still Img. Save Dest.: PC Only** (ảnh chụp tự chuyển về máy tính).
 - Lấy nét AF-S hoặc MF, tắt tự tắt nguồn, dùng pin giả.
-- Có thể cần cài driver Sony (đi kèm SDK hoặc Imaging Edge Desktop).
+- Khi chụp, helper nhấn nửa nút chờ máy lấy nét rồi mới nhấn hết. Máy không lấy nét được thì helper tạm chuyển sang MF để vẫn có ảnh, rồi trả lại như cũ.
+- Diễn biến lần chạy gần nhất nằm ở `%TEMP%\ronbooth-sony\nhat-ky.txt` (Mac: `$TMPDIR/ronbooth-sony/`).
+- Trên Windows cần driver USB của Sony: giải nén `Driver.zip` trong SDK và đặt `SONY_DRIVER_DIR` khi build,
+  app sẽ có nút **Cài driver Sony** trong Quản trị → Máy ảnh. `VC_RUNTIME_DIR` là thư mục chứa ba DLL Visual C++ Runtime mà SDK cần.
 
 ## 4. Chạy thử riêng helper (không cần mở app)
 

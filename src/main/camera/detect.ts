@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import path from 'node:path'
 import type { CameraDriverKind } from '@shared/types'
 
 export interface UsbCamera {
@@ -35,17 +36,49 @@ export function parseIoreg(out: string): UsbCamera[] {
   return cams
 }
 
+/** Lớp thiết bị Windows dùng cho máy ảnh: WPD (MTP/PTP), Image (PTP đời cũ), libusbK (driver Sony Camera Remote SDK). */
+const WIN_CAMERA_CLASSES = ['eec5ad98-8080-425f-922a-dabf3de3f69a', '6bdd1fc6-810f-11d0-bec7-08002be2092f', 'ecfb0cfd-74c4-4f52-bbf7-343461cd72ac']
+
+/**
+ * Đọc danh sách máy ảnh từ `pnputil /enum-devices /connected` (Windows 10 1903 trở lên).
+ * Nhãn của từng dòng đổi theo ngôn ngữ Windows, nên chỉ dựa vào mã thiết bị, mã lớp và thứ tự dòng:
+ * dòng đầu mỗi khối là mã thiết bị, dòng thứ hai là tên.
+ */
+export function parsePnputil(out: string): UsbCamera[] {
+  const cams: UsbCamera[] = []
+  for (const block of out.split(/(?:\r?\n){2,}/)) {
+    const lines = block.split(/\r?\n/).filter((l) => l.trim())
+    const i = lines.findIndex((l) => /USB\\VID_[0-9A-F]{4}/i.test(l))
+    if (i < 0) continue
+    const vendorId = parseInt(/USB\\VID_([0-9A-F]{4})/i.exec(lines[i])![1], 16)
+    const brand = VENDORS[vendorId]
+    if (!brand || !WIN_CAMERA_CLASSES.some((c) => block.toLowerCase().includes(c))) continue
+    const name = (lines[i + 1] ?? '').replace(/^[^:]*:\s*/, '').trim() || brand
+    if (NOT_CAMERA.test(name)) continue
+    cams.push({ brand, name, vendorId })
+  }
+  return cams
+}
+
 /**
  * Driver nên dùng cho máy ảnh tìm thấy: Canon dùng EDSDK nếu app có kèm chương trình Canon,
- * Sony dùng Camera Remote SDK nếu có, còn lại qua gphoto2.
+ * Sony dùng Camera Remote SDK nếu có, còn lại qua gphoto2 (không có trên Windows: trả về null).
  */
-export function pickDriver(cam: UsbCamera, has: { canon: boolean; sony: boolean }): CameraDriverKind {
+export function pickDriver(cam: UsbCamera, has: { canon: boolean; sony: boolean }, platform: NodeJS.Platform = process.platform): CameraDriverKind | null {
   if (cam.brand === 'canon' && has.canon) return 'canon'
   if (cam.brand === 'sony' && has.sony) return 'sony'
-  return 'gphoto2'
+  return platform === 'win32' ? null : 'gphoto2'
 }
 
 export function listUsbCameras(): Promise<UsbCamera[]> {
+  if (process.platform === 'win32') {
+    const pnputil = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'pnputil.exe')
+    return new Promise((resolve) =>
+      execFile(pnputil, ['/enum-devices', '/connected'], { timeout: 5000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, out) =>
+        resolve(err ? [] : parsePnputil(String(out)))
+      )
+    )
+  }
   if (process.platform !== 'darwin') return Promise.resolve([])
   return new Promise((resolve) =>
     execFile('ioreg', ['-p', 'IOUSB', '-l', '-w0'], { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }, (err, out) =>

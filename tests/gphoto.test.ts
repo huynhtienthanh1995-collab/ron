@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MjpegSplitter, friendlyError, liveViewArgs, parseAutoDetect } from '../src/main/camera/gphoto'
 
 const jpg = (n: number): Buffer => Buffer.from([0xff, 0xd8, n, n, n, 0xff, 0xd9])
@@ -46,17 +46,15 @@ describe('GPhotoDriver với gphoto2 giả lập', async () => {
   const fake = path.join(__dirname, 'fake-gphoto2.mjs')
 
   it('kết nối, live view, chụp rồi tự bật lại live view', async () => {
-    const d = new GPhotoDriver(fake, 30, 'linux', 10)
+    const d = new GPhotoDriver(process.execPath, 30, 'linux', 10, [fake])
     expect(await d.connect()).toMatchObject({ connected: true, model: 'Panasonic DC-S1M2' })
     const frames: Buffer[] = []
     await d.startLiveView((f) => frames.push(f))
-    await new Promise((r) => setTimeout(r, 300))
-    expect(frames.length).toBeGreaterThan(2)
+    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(2), 4000)
     const img = await d.capture()
     expect(img[2]).toBe(0x42)
     const before = frames.length
-    await new Promise((r) => setTimeout(r, 300))
-    expect(frames.length).toBeGreaterThan(before) // live view chạy lại sau khi chụp
+    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(before), 4000) // live view chạy lại sau khi chụp
     await d.disconnect()
   })
 
@@ -67,7 +65,7 @@ describe('GPhotoDriver với gphoto2 giả lập', async () => {
     fs.writeFileSync(flag, '1')
     process.env.FAKE_GPHOTO_FAIL_ONCE = flag
     try {
-      const d = new GPhotoDriver(fake, 30, 'linux', 10)
+      const d = new GPhotoDriver(process.execPath, 30, 'linux', 10, [fake])
       const img = await d.capture()
       expect(img[2]).toBe(0x42)
       expect(fs.existsSync(flag)).toBe(false)
@@ -79,7 +77,7 @@ describe('GPhotoDriver với gphoto2 giả lập', async () => {
   it('nhận ảnh dù gphoto2 báo lỗi xoá ảnh trên thẻ', async () => {
     process.env.FAKE_GPHOTO_DELETE_FAILS = '1'
     try {
-      const d = new GPhotoDriver(fake, 30, 'linux', 10)
+      const d = new GPhotoDriver(process.execPath, 30, 'linux', 10, [fake])
       expect((await d.capture())[2]).toBe(0x42)
     } finally {
       delete process.env.FAKE_GPHOTO_DELETE_FAILS

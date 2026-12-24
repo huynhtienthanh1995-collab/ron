@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
 import { paperLabel } from '@shared/layout'
+import type { PrintAdjust } from '@shared/print-adjust'
 import { ReportTab } from '../components/Report'
 import { CameraControls } from '../components/CameraControls'
+import { PrintAdjustBox } from '../components/PrintAdjust'
 import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
+
+const isWin = navigator.userAgent.includes('Windows')
 
 export default function Admin(): React.JSX.Element {
   const nav = useNavigate()
@@ -90,7 +94,7 @@ function AlbumTab(): React.JSX.Element {
       <h2>Album trên Google Drive / NAS</h2>
       <p className="hint">
         Sau mỗi lượt chụp, RonBooth tự chép ảnh in và ảnh lẻ vào các thư mục dưới đây, mỗi sự kiện một thư mục con. Chọn thư mục do app đồng bộ
-        quản lý thì ảnh tự lên mạng: <b>Google Drive cho máy tính</b> (thư mục trong &quot;Google Drive&quot; ở Finder), <b>Synology Drive Client</b>{' '}
+        quản lý thì ảnh tự lên mạng: <b>Google Drive cho máy tính</b> ({isWin ? 'ổ Google Drive trong File Explorer, thường là G:' : 'thư mục trong "Google Drive" ở Finder'}), <b>Synology Drive Client</b>{' '}
         hoặc QNAP Qsync, hoặc ổ NAS đã kết nối trong Finder. Mất mạng ở sự kiện thì ảnh vẫn nằm trên máy, có mạng lại là tự đẩy lên. App cũng tự chép bù
         ảnh còn thiếu khi mở và mỗi 5 phút.
       </p>
@@ -596,7 +600,7 @@ function CameraTab(): React.JSX.Element {
           checked={s.camera.autoDetect !== false}
           onChange={(e) => void save({ camera: { ...s.camera, autoDetect: e.target.checked } })}
         />
-        Tự dò máy ảnh cắm qua USB và kết nối luôn (Canon, Sony, Nikon, Fuji, Lumix)
+        Tự dò máy ảnh cắm qua USB và kết nối luôn ({isWin ? 'Canon, Sony' : 'Canon, Sony, Nikon, Fuji, Lumix'})
       </label>
       {autoMsg && <p className="hint">{autoMsg}</p>}
       <label>
@@ -611,7 +615,7 @@ function CameraTab(): React.JSX.Element {
           <option value="webcam">Webcam / thẻ HDMI capture (Sony, Canon qua HDMI)</option>
           <option value="canon">Canon qua USB (EDSDK)</option>
           <option value="sony">Sony qua USB (Camera Remote SDK)</option>
-          <option value="gphoto2">Canon / Lumix / Nikon / Fuji qua USB (gphoto2, Mac)</option>
+          {!isWin && <option value="gphoto2">Canon / Lumix / Nikon / Fuji qua USB (gphoto2, Mac)</option>}
         </select>
       </label>
       {s.camera.driver === 'webcam' && (
@@ -649,8 +653,30 @@ function CameraTab(): React.JSX.Element {
           không cần cài thêm gì. Tắt Photos, Image Capture, EOS Utility, Evoto, LUMIX Tether trước khi kết nối.
         </p>
       )}
+      {isWin && s.camera.driver === 'sony' && (
+        <p className="hint">
+          Lần đầu dùng máy Sony trên máy tính này: bấm <b>Cài driver Sony</b> và chọn Yes khi Windows hỏi. Trên máy ảnh bật PC Remote, cách
+          kết nối USB, nơi lưu ảnh là PC Only. Tắt Imaging Edge trước khi kết nối.
+        </p>
+      )}
       {s.camera.driver !== 'webcam' && (
         <div className="row">
+          {isWin && s.camera.driver === 'sony' && (
+            <button
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  window.alert(await window.ronbooth.camera.installSonyDriver())
+                } catch (e) {
+                  window.alert((e as Error).message)
+                }
+                setBusy(false)
+              }}
+            >
+              Cài driver Sony
+            </button>
+          )}
           <button
             disabled={busy}
             onClick={async () => {
@@ -696,6 +722,10 @@ function PrinterTab(): React.JSX.Element {
     void window.ronbooth.printer.list().then(setPrinters)
   }, [])
   if (!s) return <div />
+  const adjust = (paper: PaperKind): { adjust?: PrintAdjust; onAdjust: (v: PrintAdjust | undefined) => Promise<void> } => ({
+    adjust: s.printer.adjust?.[paper],
+    onAdjust: (v) => save({ printer: { ...s.printer, adjust: { ...s.printer.adjust, [paper]: v } } })
+  })
   return (
     <div className="panel">
       <h2>Máy in</h2>
@@ -708,15 +738,17 @@ function PrinterTab(): React.JSX.Element {
           title="Máy in chính"
           sub="Khung 4x6 (không cắt)"
           printers={printers}
-          value={{ name: s.printer.name, cupsPageSize: s.printer.cupsPageSize }}
-          onChange={(v) => void save({ printer: { ...s.printer, name: v.name, cupsPageSize: v.cupsPageSize } })}
+          value={{ name: s.printer.name, cupsPageSize: s.printer.cupsPageSize, devmode: s.printer.devmode }}
+          onChange={(v) => void save({ printer: { ...s.printer, name: v.name, cupsPageSize: v.cupsPageSize, devmode: v.devmode } })}
           emptyLabel="Máy in mặc định của máy"
+          {...adjust('4x6')}
         />
         <PrinterBox
           title="Máy in thứ 2"
           sub="Khung dải 2x6 (cắt đôi)"
           printers={printers}
           strip
+          {...adjust('2x6')}
           value={s.printer.strip ?? {}}
           onChange={(v) => void save({ printer: { ...s.printer, strip: v.name || v.cupsPageSize ? v : undefined } })}
           emptyLabel="Không dùng (in ra máy in chính)"
@@ -733,13 +765,14 @@ function PrinterTab(): React.JSX.Element {
             }
             emptyLabel="Không dùng (in ra máy in chính)"
             inches={k === '5x7' ? [5, 7] : [6, 8]}
+            {...adjust(k)}
           />
         ))}
       </div>
       <p className="hint">
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
-        trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows thêm một bản sao máy in DNP,
-        bật &quot;2inch cut&quot; trong Printing Preferences rồi chọn bản sao đó. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
+        trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows app tự bật cắt đôi cho khung dải và tắt cho khung khác.
+        Nếu máy vẫn không cắt, bấm Cài đặt driver ở máy in thứ 2, bật &quot;2inch cut&quot;; ở máy in chính cũng bấm Cài đặt driver và để &quot;2inch cut&quot; tắt. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
         thì vẫn theo máy in riêng đó.
       </p>
       <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
@@ -782,16 +815,20 @@ function PrinterBox({
   onChange,
   emptyLabel,
   strip,
-  inches
+  inches,
+  adjust,
+  onAdjust
 }: {
   title: string
   sub: string
   printers: { name: string; isDefault: boolean }[]
-  value: { name?: string; cupsPageSize?: string }
-  onChange: (v: { name?: string; cupsPageSize?: string }) => void
+  value: PrinterChoice
+  onChange: (v: PrinterChoice) => void
   emptyLabel: string
   strip?: boolean
   inches?: [number, number]
+  adjust?: PrintAdjust
+  onAdjust: (v: PrintAdjust | undefined) => Promise<void>
 }): React.JSX.Element {
   const [platform, setPlatform] = useState('')
   const [sizes, setSizes] = useState<{ value: string; label: string; isDefault: boolean }[]>([])
@@ -801,17 +838,23 @@ function PrinterBox({
   }, [])
   const [model, setModel] = useState<string | null>(null)
   useEffect(() => {
-    if (platform === 'darwin') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
+    if (platform === 'darwin' || platform === 'win32') void window.ronbooth.printer.pageSizes(value.name).then(setSizes)
     if (platform === 'darwin') void window.ronbooth.printer.model(value.name).then(setModel)
   }, [platform, value.name])
-  const off = (strip || !!inches) && !value.name && !value.cupsPageSize
+  // Windows: máy in thứ 2 để trống vẫn in thử được, ra máy in chính có cắt đôi.
+  const off = (strip ? platform !== 'win32' : !!inches) && !value.name && !value.cupsPageSize
+  const test = async (image: string): Promise<void> => {
+    setMsg('Đang gửi lệnh in thử…')
+    const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, image, value.devmode)
+    setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
+  }
   return (
     <div className="printer-box">
       <h3>{title}</h3>
       <p className="hint">{sub}</p>
       <label>
         Máy in
-        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined })}>
+        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined })}>
           <option value="">{emptyLabel}</option>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
@@ -827,7 +870,7 @@ function PrinterBox({
           vào Cài đặt hệ thống, Máy in, xoá máy in này và thêm lại, chọn đúng driver của hãng.
         </p>
       )}
-      {platform === 'darwin' && sizes.length > 0 && (
+      {sizes.length > 0 && (
         <label>
           Khổ giấy của driver
           <select value={value.cupsPageSize ?? ''} onChange={(e) => onChange({ ...value, cupsPageSize: e.target.value || undefined })}>
@@ -841,17 +884,31 @@ function PrinterBox({
           </select>
         </label>
       )}
-      <button
-        disabled={off}
-        onClick={async () => {
-          setMsg('Đang gửi lệnh in thử…')
-          const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, testPage(inches ?? [4, 6], !!strip))
-          setMsg(r.ok ? 'Đã gửi lệnh in thử' : `Lỗi: ${r.error}`)
-        }}
-      >
+      {platform === 'win32' && (
+        <div>
+          <button
+            onClick={async () => {
+              setMsg('Đang mở bảng cài đặt của driver…')
+              const r = await window.ronbooth.printer.driverSetup(value.name, value.devmode)
+              if (r.error) return setMsg(`Lỗi: ${r.error}`)
+              if (!r.devmode) return setMsg(null)
+              onChange({ ...value, name: r.printer || value.name, devmode: r.devmode })
+              setMsg('Đã lưu cài đặt driver cho loại khung này')
+            }}
+          >
+            Cài đặt driver…
+          </button>
+          {value.devmode && <button onClick={() => onChange({ ...value, devmode: undefined })}>Bỏ cài đặt đã lưu</button>}
+          <p className="hint">
+            {value.devmode ? 'Đang dùng cài đặt driver đã lưu riêng cho loại khung này.' : strip ? 'Máy không tự cắt? Bấm nút này, bật "2inch cut" rồi bấm OK.' : 'Cài đặt riêng cho loại khung này, không ảnh hưởng khung khác.'}
+          </p>
+        </div>
+      )}
+      <button disabled={off} onClick={() => void test(testPage(inches ?? [4, 6], !!strip))}>
         In thử
       </button>
       {msg && <p>{msg}</p>}
+      <PrintAdjustBox paper={strip ? '2x6' : inches ? (inches[0] === 5 ? '5x7' : '6x8') : '4x6'} value={adjust} onChange={onAdjust} onTest={test} />
     </div>
   )
 }

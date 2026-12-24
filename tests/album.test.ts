@@ -53,6 +53,9 @@ describe('link album Google Drive', () => {
     const { isGoogleDrivePath } = await import('../src/main/album')
     expect(isGoogleDrivePath('/Users/a/Library/CloudStorage/GoogleDrive-x@gmail.com/My Drive/RonBooth')).toBe(true)
     expect(isGoogleDrivePath('/Volumes/NAS/RonBooth')).toBe(false)
+    expect(isGoogleDrivePath('G:\\My Drive\\RonBooth')).toBe(true)
+    expect(isGoogleDrivePath('G:\\Drive của tôi')).toBe(true)
+    expect(isGoogleDrivePath('D:\\RonBooth')).toBe(false)
   })
 
   it('chờ đến khi Drive cấp mã thật, bỏ qua mã tạm', async () => {

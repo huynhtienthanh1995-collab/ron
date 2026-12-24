@@ -3,15 +3,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, PaperKind, Settings, Template } from '@shared/types'
 import { paperInches, validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
+import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
-import { listCupsPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
+import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
+import { winDriverSetup } from './print-win'
+import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { Store } from './store'
@@ -26,7 +29,7 @@ function requireLicense(): void {
 }
 const helperRoot = app.isPackaged
   ? path.join(process.resourcesPath, 'camera-helper')
-  : path.join(app.getAppPath(), 'resources', 'camera-helper')
+  : path.join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'camera-helper-win' : 'camera-helper')
 const camera = new CameraManager(helperRoot)
 const share = new ShareServer(
   (id) => store.findSession(id),
@@ -105,6 +108,11 @@ async function autoDetectCamera(): Promise<void> {
       canon: fs.existsSync(helperPath(helperRoot, 'canon')),
       sony: fs.existsSync(helperPath(helperRoot, 'sony'))
     })
+    if (!driver) {
+      // Windows không có gphoto2: giữ nguồn ảnh đang chọn, chỉ báo cho biết.
+      notify(`Thấy ${cam.name}, nhưng bản cài này chưa kèm chương trình điều khiển ${cam.brand === 'canon' ? 'Canon' : cam.brand === 'sony' ? 'Sony' : 'hãng này'} qua USB.`)
+      return
+    }
     if (s.camera.driver !== driver) {
       store.setSettings({ camera: { ...s.camera, driver } })
       camera.setKind(driver)
@@ -296,6 +304,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cameraStopLive, () => camera.stopLiveView())
   ipcMain.handle(IPC.cameraProps, () => camera.props())
   ipcMain.handle(IPC.cameraSetProp, (_e, key: CameraPropKey, value: string) => camera.setProp(key, String(value)))
+  ipcMain.handle(IPC.cameraSonyDriver, () => installSonyDriver(helperRoot))
   ipcMain.handle(IPC.cameraCapture, async () => {
     requireLicense()
     return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`
@@ -349,6 +358,23 @@ function registerIpc(): void {
   })
 
   // Máy in
+  /** Ghi lại lần in khung dải gần nhất để tra khi máy không cắt. */
+  const logCut = (printer: string | undefined, r: { cut?: string; cutDetail?: string; paper?: string }): void => {
+    if (process.platform !== 'win32') return
+    const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, printer ?? '(mặc định)', r.paper ?? '', r.cut ?? '', r.cutDetail ?? ''].join('\n')
+    fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
+  }
+  ipcMain.handle(IPC.printerDriverSetup, async (_e, name?: string, devmode?: string) => {
+    if (process.platform !== 'win32') return {}
+    try {
+      // Gắn bảng cài đặt vào cửa sổ app để không bị che khi app toàn màn hình.
+      const h = mainWindow?.getNativeWindowHandle()
+      const owner = h ? (h.length >= 8 ? h.readBigInt64LE() : BigInt(h.readInt32LE())).toString() : undefined
+      return await winDriverSetup({ printer: name || store.getSettings().printer.name, devmode, owner })
+    } catch (e) {
+      return { error: (e as Error).message }
+    }
+  })
   ipcMain.handle(IPC.printerList, () => listPrinters(mainWindow!))
   ipcMain.handle(IPC.printerPrint, async (_e, input: { sessionId: string; eventId: string; copies: number; printerName?: string }) => {
     if (!license.usable()) return { ok: false, error: NOT_LICENSED }
@@ -366,16 +392,24 @@ function registerIpc(): void {
     // Khung dải 2x6 ra máy in thứ 2 (cắt đôi) nếu đã cài; khung riêng của từng khung vẫn được ưu tiên.
     const paper = tpl?.paper ?? '4x6'
     const alt = paper === '2x6' ? s.printer.strip : paper === '5x7' || paper === '6x8' ? s.printer.sizes?.[paper] : undefined
-    const dest = alt?.name || alt?.cupsPageSize ? { name: alt.name || s.printer.name, size: alt.cupsPageSize } : { name: s.printer.name, size: s.printer.cupsPageSize }
+    const dest =
+      alt?.name || alt?.cupsPageSize
+        ? { name: alt.name || s.printer.name, size: alt.cupsPageSize, devmode: alt.devmode }
+        : { name: s.printer.name, size: s.printer.cupsPageSize, devmode: paper === '2x6' ? undefined : s.printer.devmode }
+    const ownPrinter = input.printerName || tpl?.printerName
     try {
-      await printImage({
-        imageFile: rec.compositeFile,
+      const r = await printImage({
+        imageFile: adjustedFile(rec.compositeFile, paper === '2x6', paperInches(paper)[0], s.printer.adjust?.[paper]),
         orientation: tpl?.orientation ?? 'portrait',
         copies,
-        printerName: input.printerName || tpl?.printerName || dest.name,
+        printerName: ownPrinter || dest.name,
         cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size),
-        inches: paperInches(paper)
+        inches: paperInches(paper),
+        strip: paper === '2x6',
+        // Cài đặt driver chỉ đúng cho máy in đã lưu.
+        devmode: ownPrinter && ownPrinter !== dest.name ? undefined : dest.devmode
       })
+      if (paper === '2x6') logCut(ownPrinter || dest.name, r)
       const updated = store.addPrints(ev.id, copies)
       store.updateSession({ ...rec, printed: rec.printed + copies })
       return { ok: true, printCount: updated?.printCount }
@@ -403,15 +437,25 @@ function registerIpc(): void {
   )
   ipcMain.handle(
     IPC.printerTest,
-    async (_e, printerName?: string, cupsPageSize?: string, _strip?: boolean, inches?: [number, number], image?: string) => {
+    async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string) => {
       const s = store.getSettings()
       const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
       try {
         // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
         if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
         fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
-        await printImage({ imageFile: sample, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: inches ?? [4, 6] })
-        return { ok: true }
+        const size = inches ?? [4, 6]
+        const paper = strip ? '2x6' : (`${size[0]}x${size[1]}` as PaperKind)
+        const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
+        const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
+        if (strip) logCut(printerName || s.printer.name, r)
+        const note =
+          strip && r.cut === 'on'
+            ? 'đã yêu cầu driver cắt đôi. Nếu tờ in vẫn chưa cắt, bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
+            : strip && (r.cut === 'none' || r.cut === 'error')
+              ? 'app không tự bật được cắt đôi với driver này. Bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
+              : undefined
+        return { ok: true, note }
       } catch (e) {
         return { ok: false, error: (e as Error).message }
       }
@@ -429,7 +473,7 @@ function registerIpc(): void {
       })
     )
   })
-  ipcMain.handle(IPC.printerPageSizes, (_e, name?: string) => listCupsPageSizes(name || store.getSettings().printer.name))
+  ipcMain.handle(IPC.printerPageSizes, (_e, name?: string) => listPageSizes(name || store.getSettings().printer.name))
 
   // Chia sẻ
   ipcMain.handle(IPC.shareInfo, () => {
@@ -503,6 +547,7 @@ function registerIpc(): void {
 
 app.whenReady().then(async () => {
   updater = new Updater()
+  updater.cleanOldDownloads()
   // Cho phép giao diện dùng camera (webcam / HDMI capture).
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
   camera.setKind(store.getSettings().camera.driver)

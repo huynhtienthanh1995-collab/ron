@@ -6,41 +6,40 @@
 // Yêu cầu trên máy ảnh: bật "PC Remote" (Menu > Network/Setup > PC Remote Function),
 // kết nối USB chế độ "PC Remote", và đặt "Still Img. Save Dest." là "PC Only".
 //
-// Chạy được trên Windows và macOS. Khác biệt chính: CrChar là wchar_t trên Windows, char trên macOS.
+// Mọi lời gọi SDK nằm trong sdk.cpp (xem sdk.h); tệp này chỉ dùng thư viện chuẩn, nên bản Windows build được từ Linux.
 
 #ifdef _WIN32
 #include <windows.h>
+#include <objbase.h>
 #endif
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
-#include <iterator>
 #include <thread>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "CRSDK/CameraRemote_SDK.h"
-#include "CRSDK/IDeviceCallback.h"
+#include "sdk.h"
 #include "../common/protocol.hpp"
 
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 using ronbooth::Responder;
-namespace SDK = SCRSDK;
 
 namespace {
 
 Responder out;
 
-// Chuỗi của SDK (CrChar) -> UTF-8.
-std::string fromCr(const CrChar* c) {
+// Chuỗi của SDK -> UTF-8.
+std::string fromCr(const SonyChar* c) {
   if (!c) return {};
 #ifdef _WIN32
   int n = WideCharToMultiByte(CP_UTF8, 0, c, -1, nullptr, 0, nullptr, nullptr);
@@ -53,7 +52,7 @@ std::string fromCr(const CrChar* c) {
 }
 
 // Đường dẫn -> chuỗi kiểu của SDK.
-std::basic_string<CrChar> toCr(const fs::path& p) {
+std::basic_string<SonyChar> toCr(const fs::path& p) {
 #ifdef _WIN32
   return p.wstring();
 #else
@@ -61,185 +60,152 @@ std::basic_string<CrChar> toCr(const fs::path& p) {
 #endif
 }
 
-std::string hex(CrInt32u v) {
+std::string hex(uint32_t v) {
   char buf[16];
   std::snprintf(buf, sizeof buf, "0x%08X", v);
   return buf;
 }
 
-// Nhận sự kiện từ SDK (chạy trên luồng của SDK).
-// Không dùng từ khoá `override` để tương thích nhiều phiên bản SDK; hàm nào phiên bản SDK
-// không khai báo thì chỉ là hàm thừa, không gây lỗi.
-class Callback : public SDK::IDeviceCallback {
- public:
+fs::path saveDir;
+
+/** Ghi lại diễn biến (trong thư mục tạm ronbooth-sony) để tìm lỗi khi máy ảnh không chụp. */
+void note(const std::string& text) {
+  static std::mutex mu;
+  static const auto start = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> l(mu);
+  std::ofstream f(saveDir / "nhat-ky.txt", std::ios::app);
+  f << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() << " ms  " << text << "\n";
+}
+
+// Trạng thái do sự kiện của SDK cập nhật (chạy trên luồng của SDK).
+struct State {
   std::mutex mu;
   std::condition_variable cv;
   bool connected = false;
   bool disconnected = false;
-  CrInt32u lastError = 0;
-  std::string lastFile;
-  int downloads = 0;
+  uint32_t lastError = 0;
+  bool captured = false;
+  std::string lastFile;  // ảnh JPEG vừa nhận
+  int others = 0;        // số file không phải JPEG (RAW, HEIF) vừa nhận
+} cb;
 
-  void OnConnected(SDK::DeviceConnectionVersioin) {
-    std::lock_guard<std::mutex> l(mu);
-    connected = true;
-    cv.notify_all();
-  }
-  void OnDisconnected(CrInt32u error) {
-    std::lock_guard<std::mutex> l(mu);
-    connected = false;
-    disconnected = true;
-    lastError = error;
-    cv.notify_all();
-  }
-  void OnPropertyChanged() {}
-  void OnLvPropertyChanged() {}
-  void OnPropertyChangedCodes(CrInt32u, CrInt32u*) {}
-  void OnLvPropertyChangedCodes(CrInt32u, CrInt32u*) {}
-  void OnCompleteDownload(CrChar* filename, CrInt32u = 0) {
-    std::lock_guard<std::mutex> l(mu);
-    lastFile = fromCr(filename);
-    ++downloads;
-    cv.notify_all();
-  }
-  void OnNotifyContentsTransfer(CrInt32u, SDK::CrContentHandle, CrChar*) {}
-  void OnWarning(CrInt32u) {}
-  void OnWarningExt(CrInt32u, CrInt32, CrInt32, CrInt32) {}
-  void OnError(CrInt32u error) {
-    std::lock_guard<std::mutex> l(mu);
-    lastError = error;
-    cv.notify_all();
-  }
+const SonyEvents kEvents = {
+    [] {
+      std::lock_guard<std::mutex> l(cb.mu);
+      cb.connected = true;
+      cb.cv.notify_all();
+    },
+    [](uint32_t error) {
+      std::lock_guard<std::mutex> l(cb.mu);
+      cb.connected = false;
+      cb.disconnected = true;
+      cb.lastError = error;
+      cb.cv.notify_all();
+    },
+    [](const SonyChar* file) {
+      const std::string name = fromCr(file);
+      note("nhận " + name);
+      std::string ext = name.substr(name.find_last_of('.') + 1);
+      for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      const bool jpeg = ext == "jpg" || ext == "jpeg";
+      if (!jpeg) {
+        std::error_code ec;
+        fs::remove(fs::path(std::basic_string<SonyChar>(file)), ec);  // app không dùng, để lại sẽ đầy ổ
+      }
+      std::lock_guard<std::mutex> l(cb.mu);
+      if (jpeg) cb.lastFile = name;
+      else ++cb.others;
+      cb.cv.notify_all();
+    },
+    [] {
+      std::lock_guard<std::mutex> l(cb.mu);
+      cb.captured = true;
+      cb.cv.notify_all();
+    },
+    [](uint32_t error) {
+      note("lỗi " + hex(error));
+      std::lock_guard<std::mutex> l(cb.mu);
+      cb.lastError = error;
+      cb.cv.notify_all();
+    },
+    [](uint32_t code) { note("cảnh báo " + hex(code)); },
 };
 
-Callback cb;
-SDK::CrDeviceHandle handle = 0;
-SDK::ICrEnumCameraObjectInfo* enumInfo = nullptr;
-std::vector<CrInt8u> lvBuffer;
-fs::path saveDir;
+std::vector<uint8_t> lvBuffer;
 
 void releaseCamera() {
-  if (handle) {
-    SDK::Disconnect(handle);
-    SDK::ReleaseDevice(handle);
-  }
-  handle = 0;
-  if (enumInfo) enumInfo->Release();
-  enumInfo = nullptr;
+  sonyDisconnect();
   std::lock_guard<std::mutex> l(cb.mu);
   cb.connected = false;
 }
 
-// Đặt nơi lưu ảnh tĩnh là máy tính, để mỗi lần chụp SDK tự tải ảnh về.
-void setSaveToPc() {
-  SDK::CrDeviceProperty prop;
-  prop.SetCode(SDK::CrDevicePropertyCode::CrDeviceProperty_StillImageStoreDestination);
-  prop.SetCurrentValue(SDK::CrStillImageStoreDestination::CrStillImageStoreDestination_HostPC);
-  prop.SetValueType(SDK::CrDataType::CrDataType_UInt16Array);
-  SDK::SetDeviceProperty(handle, &prop);
-}
+// Kiểu dữ liệu của từng thông số, ghi lại khi đọc để dùng lúc đổi giá trị.
+std::map<std::string, uint32_t> propTypes;
 
-// Cho phép app đổi thông số chụp (thay vì nút xoay trên máy).
-void setPcRemotePriority() {
-  SDK::CrDeviceProperty prop;
-  prop.SetCode(SDK::CrDevicePropertyCode::CrDeviceProperty_PriorityKeySettings);
-  prop.SetCurrentValue(SDK::CrPriorityKeySettings::CrPriorityKey_PCRemote);
-  prop.SetValueType(SDK::CrDataType::CrDataType_UInt32Array);
-  SDK::SetDeviceProperty(handle, &prop);
-}
-
-// Thông số chụp chỉnh được từ app. Helper chỉ trả mã thô của SDK; app đổi mã ra chữ (src/shared/camera-props.ts).
-struct PropDef {
-  const char* key;
-  CrInt32u code;
-};
-const PropDef kProps[] = {
-    {"mode", SDK::CrDevicePropertyCode::CrDeviceProperty_ExposureProgramMode},
-    {"iso", SDK::CrDevicePropertyCode::CrDeviceProperty_IsoSensitivity},
-    {"av", SDK::CrDevicePropertyCode::CrDeviceProperty_FNumber},
-    {"tv", SDK::CrDevicePropertyCode::CrDeviceProperty_ShutterSpeed},
-    {"ev", SDK::CrDevicePropertyCode::CrDeviceProperty_ExposureBiasCompensation},
-    {"wb", SDK::CrDevicePropertyCode::CrDeviceProperty_WhiteBalance},
-    {"kelvin", SDK::CrDevicePropertyCode::CrDeviceProperty_Colortemp},
-};
-std::map<std::string, SDK::CrDataType> propTypes;
-
-long long readElem(const CrInt8u* p, int size, bool sign) {
+long long readElem(const uint8_t* p, int size, bool sign) {
   unsigned long long v = 0;
   std::memcpy(&v, p, size);
   if (sign && size < 8 && (v >> (size * 8 - 1)) & 1) v |= ~0ULL << (size * 8);
   return static_cast<long long>(v);
 }
 
+// Helper chỉ trả mã thô của SDK; app đổi mã ra chữ (src/shared/camera-props.ts).
 std::string propsJson() {
-  CrInt32u codes[std::size(kProps)];
-  for (size_t i = 0; i < std::size(kProps); ++i) codes[i] = kProps[i].code;
-  SDK::CrDeviceProperty* props = nullptr;
-  CrInt32 n = 0;
-  auto err = SDK::GetSelectDeviceProperties(handle, static_cast<CrInt32u>(std::size(kProps)), codes, &props, &n);
-  if (CR_FAILED(err) || !props) throw std::runtime_error("Không đọc được thông số máy Sony " + hex(err));
-  std::string j = "\"props\":[";
-  bool first = true;
-  for (CrInt32 i = 0; i < n; ++i) {
-    const auto& p = props[i];
-    const char* key = nullptr;
-    for (const auto& d : kProps) if (d.code == p.GetCode()) key = d.key;
-    if (!key || !p.IsGetEnableCurrentValue()) continue;
-    auto type = p.GetValueType();
-    propTypes[key] = type;
-    const int base = type & 0x0F;
-    const int size = base == 1 ? 1 : base == 2 ? 2 : base == 3 ? 4 : 8;
-    const bool sign = (type & SDK::CrDataType::CrDataType_SignBit) != 0;
-    if (!first) j += ",";
-    first = false;
-    const CrInt64u cur = p.GetCurrentValue();
-    const long long value = sign ? readElem(reinterpret_cast<const CrInt8u*>(&cur), size, true) : static_cast<long long>(cur);
-    j += "{\"key\":\"" + std::string(key) + "\",\"value\":" + std::to_string(value);
-    j += ",\"writable\":" + std::string(p.IsSetEnableCurrentValue() ? "true" : "false") + ",\"options\":[";
-    const CrInt8u* vals = p.GetSetValues();
-    CrInt32u bytes = p.GetSetValueSize();
-    if (!vals || bytes == 0) {
-      vals = p.GetValues();
-      bytes = p.GetValueSize();
-    }
-    if (type & SDK::CrDataType::CrDataType_RangeBit) bytes = 0;  // dạng khoảng: chỉ hiện giá trị hiện tại
-    for (CrInt32u off = 0; vals && off + size <= bytes; off += size) {
-      if (off) j += ",";
-      j += std::to_string(readElem(vals + off, size, sign));
-    }
-    j += "]}";
-  }
-  SDK::ReleaseDeviceProperties(handle, props);
-  return j + "]";
+  std::string j;
+  auto err = sonyProps(
+      [](void* ctx, const SonyProp* p) {
+        auto& j = *static_cast<std::string*>(ctx);
+        propTypes[p->key] = p->type;
+        if (!j.empty()) j += ",";
+        const long long value = p->sign ? readElem(reinterpret_cast<const uint8_t*>(&p->current), p->size, true) : static_cast<long long>(p->current);
+        j += "{\"key\":\"" + std::string(p->key) + "\",\"value\":" + std::to_string(value);
+        j += ",\"writable\":" + std::string(p->writable ? "true" : "false") + ",\"options\":[";
+        for (uint32_t off = 0; p->values && off + p->size <= p->bytes; off += p->size) {
+          if (off) j += ",";
+          j += std::to_string(readElem(p->values + off, p->size, p->sign != 0));
+        }
+        j += "]}";
+      },
+      &j);
+  if (err) throw std::runtime_error("Không đọc được thông số máy Sony " + hex(err));
+  return "\"props\":[" + j + "]";
 }
 
 void setProp(const std::string& key, long long value) {
-  for (const auto& d : kProps) {
-    if (key != d.key) continue;
-    auto it = propTypes.find(key);
-    if (it == propTypes.end()) propsJson();
-    it = propTypes.find(key);
-    if (it == propTypes.end()) throw std::runtime_error("Máy ảnh không có thông số " + key);
-    SDK::CrDeviceProperty prop;
-    prop.SetCode(d.code);
-    prop.SetCurrentValue(static_cast<CrInt64u>(value));
-    prop.SetValueType(static_cast<SDK::CrDataType>(it->second & ~(SDK::CrDataType::CrDataType_ArrayBit | SDK::CrDataType::CrDataType_RangeBit)));
-    auto err = SDK::SetDeviceProperty(handle, &prop);
-    if (CR_FAILED(err)) throw std::runtime_error("Máy Sony không cho đổi " + key + " " + hex(err));
-    std::this_thread::sleep_for(300ms);  // máy cần chút thời gian để áp giá trị mới
-    return;
+  if (!propTypes.count(key)) propsJson();
+  auto it = propTypes.find(key);
+  if (it == propTypes.end()) throw std::runtime_error("Máy ảnh không có thông số " + key);
+  auto err = sonySetProp(key.c_str(), it->second, static_cast<uint64_t>(value));
+  if (err) throw std::runtime_error("Máy Sony không cho đổi " + key + " " + hex(err));
+  std::this_thread::sleep_for(300ms);  // máy cần chút thời gian để áp giá trị mới
+}
+
+/** Chờ `ready` trong tối đa `limit`, hỏi lại đều đặn vì SDK không báo sự kiện cho mọi thay đổi. */
+template <class F>
+bool poll(std::chrono::milliseconds limit, F ready) {
+  const auto end = std::chrono::steady_clock::now() + limit;
+  while (!ready()) {
+    if (std::chrono::steady_clock::now() >= end) return false;
+    std::this_thread::sleep_for(30ms);
   }
-  throw std::runtime_error("Thông số không hỗ trợ: " + key);
+  return true;
+}
+
+uint64_t readItem(SonyItem item) {
+  uint64_t v = 0;
+  return sonyGet(item, &v) ? 0 : v;
 }
 
 std::string connect() {
   releaseCamera();
-  auto err = SDK::EnumCameraObjects(&enumInfo);
-  if (CR_FAILED(err) || !enumInfo || enumInfo->GetCount() == 0) {
+  if (sonyFind() == 0) {
+#ifdef _WIN32
+    throw std::runtime_error("Không tìm thấy máy Sony. Kiểm tra cáp USB, bật PC Remote (USB) trên máy ảnh, và đã bấm Cài driver Sony");
+#else
     throw std::runtime_error("Không tìm thấy máy Sony. Kiểm tra cáp USB và bật PC Remote trên máy ảnh");
+#endif
   }
-  auto* info = enumInfo->GetCameraObjectInfo(0);
-  std::string model = fromCr(reinterpret_cast<const CrChar*>(info->GetModel()));
+  std::string model = fromCr(sonyModel());
 
   {
     std::lock_guard<std::mutex> l(cb.mu);
@@ -247,9 +213,8 @@ std::string connect() {
     cb.disconnected = false;
     cb.lastError = 0;
   }
-  err = SDK::Connect(const_cast<SDK::ICrCameraObjectInfo*>(info), &cb, &handle,
-                     SDK::CrSdkControlMode_Remote, SDK::CrReconnecting_ON);
-  if (CR_FAILED(err)) throw std::runtime_error("Kết nối Sony thất bại " + hex(err));
+  auto err = sonyConnect();
+  if (err) throw std::runtime_error("Kết nối Sony thất bại " + hex(err));
 
   std::unique_lock<std::mutex> l(cb.mu);
   if (!cb.cv.wait_for(l, 15s, [] { return cb.connected || cb.disconnected; }) || !cb.connected) {
@@ -259,50 +224,104 @@ std::string connect() {
   }
   l.unlock();
 
-  fs::create_directories(saveDir);
   auto dir = toCr(saveDir);
   auto prefix = toCr("RB");
-  SDK::SetSaveInfo(handle, dir.data(), prefix.data(), -1);
-  setSaveToPc();
-  setPcRemotePriority();
+  note("nơi lưu ảnh " + hex(sonySaveInfo(dir.data(), prefix.data())));
+  // Ngay sau khi kết nối máy chưa nhận thiết lập, nên đặt lại tới khi máy báo đúng giá trị.
+  // Quyền điều khiển từ máy tính phải có trước thì các thiết lập sau mới được nhận.
+  const auto apply = [](SonyItem item, uint64_t value, const char* name) {
+    uint32_t err = 0;
+    const bool ok = readItem(item) == value || poll(2000ms, [&] {
+      err = sonySet(item, value);
+      std::this_thread::sleep_for(150ms);
+      return readItem(item) == value;
+    });
+    note(std::string(name) + (ok ? " được" : " không được " + hex(err)));
+  };
+  apply(SonyControl, SonyControlPc, "điều khiển từ máy tính");
+  apply(SonySaveTo, SonySaveToPc, "lưu ảnh về máy tính");
+  if (readItem(SonyFileType) == SonyRawAndJpeg) apply(SonyRawJpegTransfer, SonyJpegOnly, "chỉ gửi JPEG");
   return model.empty() ? "Sony" : model;
 }
 
-std::vector<CrInt8u> grabLiveView() {
-  SDK::CrImageInfo inf;
-  auto err = SDK::GetLiveViewImageInfo(handle, &inf);
-  if (CR_FAILED(err)) return {};
-  CrInt32u size = inf.GetBufferSize();
+std::vector<uint8_t> grabLiveView() {
+  const uint32_t size = sonyLiveSize();
   if (size == 0) return {};
   if (lvBuffer.size() < size) lvBuffer.resize(size);
+  const uint8_t* img = nullptr;
+  const uint32_t len = sonyLive(lvBuffer.data(), size, &img);
+  if (!img || len == 0) return {};  // khung chưa sẵn sàng
+  return std::vector<uint8_t>(img, img + len);
+}
 
-  SDK::CrImageDataBlock block;
-  block.SetSize(size);
-  block.SetData(lvBuffer.data());
-  err = SDK::GetLiveViewImage(handle, &block);
-  if (CR_FAILED(err)) return {};  // khung chưa sẵn sàng
-  auto* img = block.GetImageData();
-  auto len = block.GetImageSize();
-  if (!img || len == 0) return {};
-  return std::vector<CrInt8u>(img, img + len);
+bool fired() {
+  std::lock_guard<std::mutex> l(cb.mu);
+  return cb.captured || cb.others || !cb.lastFile.empty();
+}
+
+/**
+ * Nhấn nút chụp như bấm tay: nhấn nửa nút cho máy lấy nét, nhấn hết, rồi nhả.
+ * Trả về true khi máy đã chụp.
+ */
+bool press(bool manual) {
+  if (!manual) {
+    note("nhấn nửa nút " + hex(sonySet(SonyHalfPress, SonyPressed)));
+    uint64_t state = 0;
+    // Hàng trăm của mã: 1 nét, 2 không nét, 3 đang bám nét. AF-C (hàng đơn vị 3) báo không nét khi còn đang dò.
+    poll(2000ms, [&] {
+      state = readItem(SonyFocusState);
+      const auto s = (state >> 8) & 0xF;
+      return s == 1 || s == 3 || (s == 2 && (state & 0xF) != 3);
+    });
+    note("lấy nét " + hex(static_cast<uint32_t>(state)));
+    if (((state >> 8) & 0xF) == 2) {
+      sonySet(SonyHalfPress, SonyReleased);
+      return false;
+    }
+  }
+  const auto err = sonyShutter(1);
+  note("nhấn chụp " + hex(err));
+  // Nhả sớm ngay khi máy đã chụp để không bị chụp liên tiếp.
+  poll(150ms, fired);
+  sonyShutter(0);
+  const bool ok = !err && poll(4000ms, fired);
+  if (!manual) sonySet(SonyHalfPress, SonyReleased);
+  note(ok ? "máy đã chụp" : "máy không chụp");
+  if (err) throw std::runtime_error("Lệnh chụp thất bại " + hex(err));
+  return ok;
 }
 
 std::string capture() {
-  int before;
   {
     std::lock_guard<std::mutex> l(cb.mu);
-    before = cb.downloads;
+    cb.captured = false;
+    cb.others = 0;
     cb.lastFile.clear();
+    cb.lastError = 0;
   }
-  // Nhấn và nhả nút chụp. Lấy nét: để máy ở AF-S hoặc MF tuỳ ánh sáng tại sự kiện.
-  auto err = SDK::SendCommand(handle, SDK::CrCommandId::CrCommandId_Release, SDK::CrCommandParam_Down);
-  if (CR_FAILED(err)) throw std::runtime_error("Lệnh chụp thất bại " + hex(err));
-  std::this_thread::sleep_for(50ms);
-  SDK::SendCommand(handle, SDK::CrCommandId::CrCommandId_Release, SDK::CrCommandParam_Up);
+  const uint64_t focus = readItem(SonyFocusMode);
+  note("--- chụp, kiểu lấy nét " + std::to_string(focus) + ", loại file " + std::to_string(readItem(SonyFileType)) + ", lưu ở " + std::to_string(readItem(SonySaveTo)));
+  bool ok = press(focus == SonyManualFocus);
+  if (!ok && focus != SonyManualFocus) {
+    // Thiếu sáng hoặc chụp vào mảng trơn, máy không lấy nét được nên không chịu chụp: tạm khoá nét để vẫn có ảnh.
+    note("chuyển tạm sang lấy nét tay " + hex(sonySet(SonyFocusMode, SonyManualFocus)));
+    poll(1000ms, [] { return readItem(SonyFocusMode) == SonyManualFocus; });
+    try {
+      ok = press(true);
+    } catch (...) {
+      if (focus) sonySet(SonyFocusMode, focus);
+      throw;
+    }
+    if (focus) sonySet(SonyFocusMode, focus);
+  }
+  if (!ok) throw std::runtime_error("Máy Sony không chụp được. Gạt ống kính sang MF, tắt menu đang mở trên máy ảnh rồi thử lại");
 
   std::unique_lock<std::mutex> l(cb.mu);
-  if (!cb.cv.wait_for(l, 20s, [&] { return cb.downloads > before; })) {
-    throw std::runtime_error("Máy Sony không gửi ảnh về. Kiểm tra Still Img. Save Dest. = PC Only");
+  const auto done = [] { return !cb.lastFile.empty() || cb.disconnected; };
+  if (!cb.cv.wait_for(l, 15s, [&] { return done() || cb.others; }) || !cb.cv.wait_for(l, 5s, done) || cb.disconnected) {
+    const bool raw = cb.others > 0;
+    if (cb.disconnected) throw std::runtime_error("Máy Sony vừa ngắt kết nối");
+    throw std::runtime_error(raw ? "Máy Sony chỉ gửi ảnh RAW/HEIF. Đặt định dạng ảnh trên máy là JPEG" : "Máy Sony đã chụp nhưng không gửi ảnh về. Đặt nơi lưu ảnh trên máy là PC Only");
   }
   return cb.lastFile;
 }
@@ -314,8 +333,11 @@ int main() {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
   saveDir = fs::temp_directory_path() / "ronbooth-sony";
+  std::error_code ec;
+  fs::create_directories(saveDir, ec);
+  fs::remove(saveDir / "nhat-ky.txt", ec);
 
-  if (!SDK::Init()) {
+  if (!sonyInit(&kEvents)) {
     std::fprintf(stderr, "SCRSDK::Init failed\n");
     return 1;
   }
@@ -332,19 +354,19 @@ int main() {
         auto model = connect();
         out.ok(c->id, Responder::field("model", model));
       } else if (c->cmd == "liveview") {
-        if (!handle) throw std::runtime_error("Chưa kết nối máy ảnh");
+        if (!sonyReady()) throw std::runtime_error("Chưa kết nối máy ảnh");
         auto jpeg = grabLiveView();
         if (jpeg.empty()) out.fail(c->id, "notready");
         else out.ok(c->id, Responder::field("jpeg", ronbooth::base64(jpeg.data(), jpeg.size())));
       } else if (c->cmd == "capture") {
-        if (!handle) throw std::runtime_error("Chưa kết nối máy ảnh");
+        if (!sonyReady()) throw std::runtime_error("Chưa kết nối máy ảnh");
         auto path = capture();
         out.ok(c->id, Responder::field("path", path) + ",\"temp\":true");
       } else if (c->cmd == "props") {
-        if (!handle) throw std::runtime_error("Chưa kết nối máy ảnh");
+        if (!sonyReady()) throw std::runtime_error("Chưa kết nối máy ảnh");
         out.ok(c->id, propsJson());
       } else if (c->cmd == "set") {
-        if (!handle) throw std::runtime_error("Chưa kết nối máy ảnh");
+        if (!sonyReady()) throw std::runtime_error("Chưa kết nối máy ảnh");
         auto key = ronbooth::jsonField(c->raw, "key");
         auto value = ronbooth::jsonField(c->raw, "value");
         if (!key || !value) throw std::runtime_error("Thiếu key hoặc value");
@@ -363,7 +385,7 @@ int main() {
   }
 
   releaseCamera();
-  SDK::Release();
+  sonyExit();
 #ifdef _WIN32
   CoUninitialize();
 #endif

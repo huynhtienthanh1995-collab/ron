@@ -50,6 +50,8 @@ export interface RonBoothApi {
     /** Thông số chụp của máy ảnh rời (ISO, khẩu độ, tốc độ, bù sáng, cân bằng trắng). */
     props(): Promise<CameraProp[]>
     setProp(key: CameraPropKey, value: string): Promise<CameraProp[]>
+    /** Windows: cài driver USB của Sony đi kèm app, trả về lời nhắn cho người dùng. */
+    installSonyDriver(): Promise<string>
     onLiveViewFrame(cb: (dataUrl: string) => void): () => void
     /** App vừa tự dò thấy / mất máy ảnh: trạng thái mới và câu báo cho người dùng. */
     onAutoDetect(cb: (info: { status: CameraStatus; message: string }) => void): () => void
@@ -68,14 +70,16 @@ export interface RonBoothApi {
   printer: {
     list(): Promise<{ name: string; isDefault: boolean }[]>
     print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
-    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string): Promise<PrintResult>
+    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string): Promise<PrintResult>
+    /** Windows: mở bảng cài đặt của driver; trả về cài đặt đã chọn (không có devmode nếu bấm Cancel). */
+    driverSetup(printerName?: string, devmode?: string): Promise<{ printer?: string; devmode?: string; error?: string }>
     /** Máy in đang cắm USB (Mac), kèm đã có driver chưa. */
     usbDevices(): Promise<UsbPrinter[]>
     /** Mở trang tải driver chính hãng theo mã hãng trong PRINTER_DRIVERS. */
     openDriverPage(id: string): Promise<void>
     /** Mở phần cài đặt máy in của hệ điều hành. */
     openSystemSettings(): Promise<void>
-    /** Danh sách khổ giấy CUPS của máy in (chỉ macOS, nơi khác trả mảng rỗng). */
+    /** Danh sách khổ giấy của driver máy in (CUPS trên macOS, tên khổ giấy trên Windows). */
     pageSizes(printerName?: string): Promise<{ value: string; label: string; isDefault: boolean }[]>
     /** Mac: tên driver của hàng in (vd. "Generic PostScript Printer" là chưa cài driver đúng). */
     model(printerName?: string): Promise<string | null>
@@ -155,6 +159,7 @@ export const IPC = {
   cameraCapture: 'camera:capture',
   cameraProps: 'camera:props',
   cameraSetProp: 'camera:set-prop',
+  cameraSonyDriver: 'camera:sony-driver',
   cameraFrame: 'camera:frame',
   cameraAuto: 'camera:auto',
   sessionSave: 'session:save',
@@ -168,6 +173,7 @@ export const IPC = {
   printerList: 'printer:list',
   printerPrint: 'printer:print',
   printerTest: 'printer:test',
+  printerDriverSetup: 'printer:driver-setup',
   printerUsb: 'printer:usb',
   printerDriverPage: 'printer:driver-page',
   printerSystemSettings: 'printer:system-settings',

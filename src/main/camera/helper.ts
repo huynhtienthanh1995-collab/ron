@@ -89,7 +89,7 @@ export class HelperDriver implements CameraDriver {
 
   async connect(): Promise<CameraStatus> {
     try {
-      const r = await this.call('connect', 20000)
+      const r = await this.call('connect', 30000)
       this.st = { driver: this.kind, connected: true, model: r.model }
     } catch (e) {
       this.st = { driver: this.kind, connected: false, message: (e as Error).message }
@@ -145,7 +145,7 @@ export class HelperDriver implements CameraDriver {
   }
 
   async capture(): Promise<Buffer> {
-    const r = await this.call('capture', 30000)
+    const r = await this.call('capture', 40000)
     if (r.jpeg) return Buffer.from(r.jpeg, 'base64')
     if (r.path) {
       const buf = await fs.promises.readFile(r.path)

@@ -1,3 +1,5 @@
+import type { PrintAdjust } from './print-adjust'
+
 // Kiểu dữ liệu dùng chung giữa main process và giao diện.
 
 /** Ô ảnh trong khung, toạ độ tính theo tỉ lệ 0..1 của một dải/khổ in. */
@@ -31,7 +33,7 @@ export interface Template {
   /** Tên máy in riêng cho khung này (vd. bản sao máy DNP đã bật cắt 2 inch). Trống = máy in mặc định. */
   printerName?: string
   /**
-   * Chỉ dùng trên macOS: khổ giấy CUPS của driver máy in cho khung này,
+   * Khổ giấy của driver máy in cho khung này (tên CUPS trên macOS, tên khổ giấy trên Windows),
    * vd. khổ 4x6 cắt đôi của DNP. Trống = khổ mặc định của driver.
    */
   cupsPageSize?: string
@@ -103,6 +105,15 @@ export interface BoothEvent {
 
 export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
 
+/** Máy in cho một loại khung. */
+export interface PrinterChoice {
+  name?: string
+  /** Khổ giấy của driver. */
+  cupsPageSize?: string
+  /** Windows: cài đặt driver đã lưu (DEVMODE, base64), vd. bật "2inch cut" chỉ cho khung dải. */
+  devmode?: string
+}
+
 export interface Settings {
   adminPin: string
   currentEventId: string | null
@@ -113,22 +124,26 @@ export interface Settings {
     mirrorLiveView: boolean
     /** Xoay hình máy ảnh (máy gắn dọc): áp cho cả hình xem trước và ảnh chụp. */
     rotate?: 0 | 90 | 180 | 270
-    /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật, chỉ trên Mac). */
+    /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật). */
     autoDetect?: boolean
   }
   printer: {
     /** Máy in chính: khung 4x6 (không cắt). */
     name?: string
-    /** Khổ giấy CUPS của máy in chính (chỉ Mac). */
+    /** Khổ giấy của driver cho máy in chính. */
     cupsPageSize?: string
+    /** Windows: cài đặt driver đã lưu cho máy in chính. */
+    devmode?: string
     enabled: boolean
     /**
      * Máy in thứ 2 cho khung dải 2x6 (cắt đôi): bản sao máy DNP đã bật cắt, hoặc cùng máy nhưng khổ "div2" trên Mac.
      * Trống = khung dải in ra máy in chính.
      */
-    strip?: { name?: string; cupsPageSize?: string }
+    strip?: PrinterChoice
     /** Máy in cho khổ 5x7 và 6x8 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
-    sizes?: { '5x7'?: { name?: string; cupsPageSize?: string }; '6x8'?: { name?: string; cupsPageSize?: string } }
+    sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice }
+    /** Căn chỉnh khung khi in, riêng cho từng khổ. */
+    adjust?: Partial<Record<PaperKind, PrintAdjust>>
   }
   share: {
     enabled: boolean
@@ -222,6 +237,8 @@ export interface AlbumStatus {
 export interface PrintResult {
   ok: boolean
   error?: string
+  /** Ghi chú kèm kết quả in thử (vd. app có tự bật được cắt đôi không). */
+  note?: string
   printCount?: number
   limitReached?: boolean
 }

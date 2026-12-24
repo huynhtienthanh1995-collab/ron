@@ -1,0 +1,430 @@
+import { spawn } from 'node:child_process'
+import path from 'node:path'
+
+/**
+ * In ảnh trên Windows bằng PowerShell + System.Drawing (có sẵn trong Windows 10/11).
+ * Chọn được khổ giấy theo tên trong driver, và giữ nguyên các tuỳ chọn riêng của driver
+ * (vd. "2inch cut" của DNP đặt trong Printing Preferences), điều mà lệnh in của Electron không làm được.
+ *
+ * Cắt đôi dải 2x6: driver máy in ảnh khai báo tuỳ chọn riêng này trong Print Schema (PrintCapabilities), nên app
+ * tự tìm tuỳ chọn có tên kiểu "2inch cut", bật cho khung dải và tắt cho khung thường trong từng lệnh in.
+ */
+
+export interface WinPaper {
+  name: string
+  /** Cạnh giấy tính bằng 1/100 inch. */
+  w: number
+  h: number
+  isDefault: boolean
+}
+
+export interface WinPrintJob {
+  file: string
+  printer?: string
+  /** Tên khổ giấy trong driver; trống hoặc không có trong driver thì tự chọn theo inches. */
+  paper?: string
+  inches: [number, number]
+  copies: number
+  /** Khung dải 2x6: true = bật cắt đôi, false = tắt. Bỏ trống thì giữ theo driver. */
+  strip?: boolean
+  /** Cài đặt driver đã lưu (DEVMODE, base64) từ bảng cài đặt của hãng; có thì dùng nguyên, không tự chỉnh cắt. */
+  devmode?: string
+}
+
+/**
+ * Kết quả chỉnh cắt đôi: 'on'/'off' = đã đặt và driver nhận; 'none' = driver không có tuỳ chọn này;
+ * 'error' = driver có nhưng không đặt được; 'driver' = in theo cài đặt driver đã lưu.
+ */
+export type CutState = 'on' | 'off' | 'none' | 'error' | 'driver'
+
+const SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+# --- Tuỳ chọn cắt đôi trong Print Schema ---
+$psf = 'http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework'
+function QName($node, $q) {
+  $i = $q.IndexOf(':')
+  if ($i -lt 0) { return @('', $q) }
+  return @($node.GetNamespaceOfPrefix($q.Substring(0, $i)), $q.Substring($i + 1))
+}
+function Label($node) {
+  foreach ($p in $node.ChildNodes) {
+    if ($p.LocalName -eq 'Property' -and $p.GetAttribute('name') -match 'DisplayName$') { return $p.InnerText.Trim() }
+  }
+  return ''
+}
+# Tìm tuỳ chọn cắt đôi: trả về tên (không gian tên + tên) của tính năng, lựa chọn bật và lựa chọn tắt.
+function FindCut($caps, $feature, $on, $off) {
+  foreach ($f in $caps.DocumentElement.ChildNodes) {
+    if ($f.LocalName -ne 'Feature') { continue }
+    $fq = QName $f $f.GetAttribute('name')
+    if ((Label $f) -notmatch $feature -and $fq[1] -notmatch $feature) { continue }
+    $yes = $null; $no = $null
+    foreach ($o in $f.ChildNodes) {
+      if ($o.LocalName -ne 'Option') { continue }
+      $oq = QName $o $o.GetAttribute('name')
+      $t = Label $o
+      if (-not $t) { $t = $oq[1] }
+      if ($t -match $off) { $no = $oq } elseif ($t -match $on) { $yes = $oq }
+    }
+    if ($yes -and $no) { return @{ f = $fq; on = $yes; off = $no } }
+  }
+  return $null
+}
+function ReadXml($stream) {
+  $stream.Position = 0
+  $x = New-Object System.Xml.XmlDocument
+  $x.Load($stream)
+  return $x
+}
+function TicketFeature($x, $fq) {
+  foreach ($f in $x.DocumentElement.ChildNodes) {
+    if ($f.LocalName -ne 'Feature') { continue }
+    $q = QName $f $f.GetAttribute('name')
+    if ($q[0] -eq $fq[0] -and $q[1] -eq $fq[1]) { return $f }
+  }
+  return $null
+}
+# Bản tóm tắt các tuỳ chọn trong một PrintTicket, để ghi nhật ký.
+function Brief($x) {
+  return (@($x.DocumentElement.ChildNodes | Where-Object { $_.LocalName -eq 'Feature' } | ForEach-Object {
+    $_.GetAttribute('name') + '=' + (@($_.ChildNodes | Where-Object { $_.LocalName -eq 'Option' } | ForEach-Object { $_.GetAttribute('name') }) -join '+')
+  }) -join '; ')
+}
+# Nhận và trả về DEVMODE dạng byte; $script:cutState là kết quả.
+function SetCut($dev, $printer, $strip, $a) {
+  Add-Type -AssemblyName System.Printing, ReachFramework
+  $feature = if ($a.cutFeature) { $a.cutFeature } else { '2\s*[-_]?\s*inch.*cut|cut.*2\s*[-_]?\s*inch|2x6.*cut|strip.*cut' }
+  $on = if ($a.cutOn) { $a.cutOn } else { 'enable|^on$|^yes$|2\s*[-_]?\s*inch' }
+  $off = if ($a.cutOff) { $a.cutOff } else { 'disable|^off$|^no$|none|without' }
+  $conv = New-Object System.Printing.Interop.PrintTicketConverter $printer, ([System.Printing.Interop.PrintTicketConverter]::MaxPrintSchemaVersion)
+  $queue = $null
+  try {
+    $ticket = $conv.ConvertDevModeToPrintTicket($dev)
+    $server = New-Object System.Printing.LocalPrintServer
+    $queue = $server.GetPrintQueue($printer)
+    $caps = ReadXml $queue.GetPrintCapabilitiesAsXml($ticket)
+    $cut = FindCut $caps $feature $on $off
+    if (-not $cut) {
+      # Ghi lại các tuỳ chọn driver có, để biết driver gọi việc cắt đôi là gì.
+      $script:cutInfo = (@($caps.DocumentElement.ChildNodes | Where-Object { $_.LocalName -eq 'Feature' } | ForEach-Object {
+        $_.GetAttribute('name') + ' "' + (Label $_) + '": ' + (@($_.ChildNodes | Where-Object { $_.LocalName -eq 'Option' } | ForEach-Object { $_.GetAttribute('name') + ' "' + (Label $_) + '"' }) -join ', ')
+      }) -join [Environment]::NewLine)
+      $script:cutState = 'none'
+      return $dev
+    }
+    $want = if ($strip) { $cut.on } else { $cut.off }
+
+    $x = ReadXml $ticket.GetXmlStream()
+    $old = TicketFeature $x $cut.f
+    if ($old) { [void]$x.DocumentElement.RemoveChild($old) }
+    # Driver chỉ nhận tên có tiền tố khai báo ở thẻ gốc, và thẻ con dùng đúng tiền tố của Print Schema.
+    $root = $x.DocumentElement
+    $name = {
+      param($q, $new)
+      $p = $root.GetPrefixOfNamespace($q[0])
+      if (-not $p) { $p = $new; $root.SetAttribute('xmlns:' + $p, $q[0]) }
+      return $p + ':' + $q[1]
+    }
+    $f = $x.CreateElement($root.Prefix, 'Feature', $psf)
+    $f.SetAttribute('name', (& $name $cut.f 'rbf'))
+    $o = $x.CreateElement($root.Prefix, 'Option', $psf)
+    $o.SetAttribute('name', (& $name $want 'rbo'))
+    [void]$f.AppendChild($o); [void]$root.AppendChild($f)
+    $ms = New-Object System.IO.MemoryStream
+    $x.Save($ms); $ms.Position = 0
+    try {
+      $new = $conv.ConvertPrintTicketToDevMode((New-Object System.Printing.PrintTicket $ms), [System.Printing.Interop.BaseDevModeType]::UserDefault)
+    } catch { throw ($_.Exception.Message + ' | ' + $f.OuterXml) }
+
+    # Đọc ngược lại để chắc driver đã nhận.
+    $back = TicketFeature (ReadXml $conv.ConvertDevModeToPrintTicket($new).GetXmlStream()) $cut.f
+    $got = $null
+    if ($back) { foreach ($c in $back.ChildNodes) { if ($c.LocalName -eq 'Option') { $got = QName $c $c.GetAttribute('name') } } }
+    if (-not $got -or $got[1] -ne $want[1]) { throw ('Driver không nhận | ' + $f.OuterXml) }
+    $script:cutState = if ($strip) { 'on' } else { 'off' }
+    $script:cutInfo = $cut.f[1] + ' -> ' + $want[1] + [Environment]::NewLine + 'trước: ' + (Brief (ReadXml $ticket.GetXmlStream())) + [Environment]::NewLine + 'sau: ' + (Brief (ReadXml $conv.ConvertDevModeToPrintTicket($new).GetXmlStream()))
+    return $new
+  } finally {
+    if ($queue) { $queue.Dispose() }
+    $conv.Dispose()
+  }
+}
+
+function Reply($o) { [Console]::Out.WriteLine('RB:' + (ConvertTo-Json -InputObject $o -Compress -Depth 4)) }
+try {
+  Add-Type -AssemblyName System.Drawing
+  $a = $env:RONBOOTH_PRINT | ConvertFrom-Json
+  if ($a.mode -eq 'findcut') {
+    $x = New-Object System.Xml.XmlDocument
+    $x.LoadXml($a.xml)
+    $c = FindCut $x '2\s*[-_]?\s*inch.*cut' 'enable|^on$' 'disable|^off$'
+    Reply @{ ok = $true; found = $(if ($c) { @($c.f[1], $c.on[1], $c.off[1]) } else { @() }) }
+    exit 0
+  }
+  $doc = New-Object System.Drawing.Printing.PrintDocument
+  $ps = $doc.PrinterSettings
+  if ($a.printer) { $ps.PrinterName = $a.printer }
+  if (-not $ps.IsValid) { throw 'NO_PRINTER' }
+  $page = $doc.DefaultPageSettings
+  if ($a.devmode) {
+    $raw = [Convert]::FromBase64String($a.devmode)
+    $m = [System.Runtime.InteropServices.Marshal]
+    # PrinterSettings nhận HGLOBAL cố định (GMEM_FIXED), chính là con trỏ của AllocHGlobal.
+    $h = $m::AllocHGlobal($raw.Length)
+    $m::Copy($raw, 0, $h, $raw.Length)
+    $ps.SetHdevmode($h); $page.SetHdevmode($h)
+    $m::FreeHGlobal($h)
+  }
+  $cur = $page.PaperSize
+  $all = @($ps.PaperSizes)
+
+  if ($a.mode -eq 'sizes') {
+    $list = @($all | ForEach-Object { @{ name = $_.PaperName; w = $_.Width; h = $_.Height; isDefault = ($_.PaperName -eq $cur.PaperName) } })
+    Reply @{ ok = $true; sizes = $list }
+    exit 0
+  }
+
+  # Khổ giấy: theo tên đã chọn; không có thì giữ khổ đang đặt trong driver nếu đúng cỡ, sau đó mới tìm khổ gần nhất.
+  $short = [Math]::Min($a.inches[0], $a.inches[1]) * 100
+  $long = [Math]::Max($a.inches[0], $a.inches[1]) * 100
+  function Off($p) { [Math]::Max([Math]::Abs([Math]::Min($p.Width, $p.Height) - $short), [Math]::Abs([Math]::Max($p.Width, $p.Height) - $long)) }
+  $pick = $null
+  if ($a.paper) { $pick = $all | Where-Object { $_.PaperName -eq $a.paper } | Select-Object -First 1 }
+  # Dải cắt đôi: DNP hướng dẫn dùng khổ PR (4x6).
+  if (-not $pick -and $a.strip -and -not $a.devmode) { $pick = $all | Where-Object { $_.PaperName -match '^PR\s*\(4x6\)$' } | Select-Object -First 1 }
+  if (-not $pick -and (Off $cur) -le 30) { $pick = $cur }
+  if (-not $pick) { $pick = $all | Where-Object { (Off $_) -le 30 } | Sort-Object { Off $_ } | Select-Object -First 1 }
+  if ($pick) { $page.PaperSize = $pick }
+
+  $img = [System.Drawing.Image]::FromFile($a.file)
+  # Xoay trang theo chiều ảnh, dù driver khai báo khổ giấy nằm hay đứng.
+  $page.Landscape = $false
+  $b = $page.Bounds
+  if (($img.Width -gt $img.Height) -ne ($b.Width -gt $b.Height)) { $page.Landscape = $true }
+  $n = [Math]::Max(1, [int]$a.copies)
+  if ($n -le $ps.MaximumCopies) { $ps.Copies = $n; $times = 1 } else { $ps.Copies = 1; $times = $n }
+
+  # Từ đây tự gọi GDI với đúng DEVMODE cuối cùng, để tuỳ chọn riêng của driver (cắt đôi) tới được máy in.
+  Add-Type -Namespace RonBooth -Name Gdi -MemberDefinition '[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public class DOCINFO { public int size; public string name; public string output; public string type; public int flags; } [DllImport("gdi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern IntPtr CreateDC(string d, string n, IntPtr o, IntPtr m); [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr h); [DllImport("gdi32.dll")] public static extern int GetDeviceCaps(IntPtr h, int i); [DllImport("gdi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int StartDoc(IntPtr h, [In] DOCINFO d); [DllImport("gdi32.dll", SetLastError=true)] public static extern int StartPage(IntPtr h); [DllImport("gdi32.dll", SetLastError=true)] public static extern int EndPage(IntPtr h); [DllImport("gdi32.dll", SetLastError=true)] public static extern int EndDoc(IntPtr h); [DllImport("gdi32.dll")] public static extern int AbortDoc(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr h); [DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr GlobalFree(IntPtr h);'
+  $m = [System.Runtime.InteropServices.Marshal]
+  $h = $ps.GetHdevmode($page)
+  $ptr = [RonBooth.Gdi]::GlobalLock($h)
+  # DEVMODEW: dmSize ở byte 68, dmDriverExtra ở byte 70, dmOrientation ở byte 76.
+  $size = [int]$m::ReadInt16($ptr, 68)
+  $extra = [int]$m::ReadInt16($ptr, 70)
+  $dev = New-Object byte[] ($size + $extra)
+  $m::Copy($ptr, $dev, 0, $dev.Length)
+  [void][RonBooth.Gdi]::GlobalUnlock($h); [void][RonBooth.Gdi]::GlobalFree($h)
+
+  $script:cutState = $null; $script:cutInfo = $null
+  if ($a.devmode) {
+    # Giữ nguyên phần tuỳ chọn riêng của driver trong cài đặt đã lưu.
+    $rs = [int][BitConverter]::ToInt16($raw, 68)
+    if ([int][BitConverter]::ToInt16($raw, 70) -eq $extra) { [Array]::Copy($raw, $rs, $dev, $size, $extra) }
+    $script:cutState = 'driver'
+  } elseif ($null -ne $a.strip) {
+    # Lỗi ở bước cắt đôi không được làm hỏng lệnh in.
+    try { $dev = [byte[]](SetCut $dev $ps.PrinterName ([bool]$a.strip) $a) } catch { $script:cutState = 'error'; $script:cutInfo = $_.Exception.Message }
+  }
+
+  $ptr = $m::AllocHGlobal($dev.Length)
+  $m::Copy($dev, 0, $ptr, $dev.Length)
+  $dc = [RonBooth.Gdi]::CreateDC('WINSPOOL', $ps.PrinterName, [IntPtr]::Zero, $ptr)
+  if ($dc -eq [IntPtr]::Zero) { throw 'Không mở được máy in' }
+  try {
+    $di = New-Object RonBooth.Gdi+DOCINFO
+    $di.size = $m::SizeOf($di); $di.name = 'RonBooth'
+    if ($a.printToFile) { $di.output = $a.printToFile }
+    # Cả tờ giấy (PHYSICALWIDTH/HEIGHT) và phần lề máy không in được (PHYSICALOFFSETX/Y), tính bằng điểm in.
+    $pw = [RonBooth.Gdi]::GetDeviceCaps($dc, 110); $ph = [RonBooth.Gdi]::GetDeviceCaps($dc, 111)
+    $ox = [RonBooth.Gdi]::GetDeviceCaps($dc, 112); $oy = [RonBooth.Gdi]::GetDeviceCaps($dc, 113)
+    # Phủ kín tờ giấy, phần thừa (nếu tỉ lệ lệch) bị cắt đều hai bên.
+    $k = [Math]::Max($pw / $img.Width, $ph / $img.Height)
+    $w = $img.Width * $k; $hh = $img.Height * $k
+    for ($i = 0; $i -lt $times; $i++) {
+      if ([RonBooth.Gdi]::StartDoc($dc, $di) -le 0) { throw 'Windows không nhận lệnh in' }
+      try {
+        if ([RonBooth.Gdi]::StartPage($dc) -le 0) { throw 'Máy in không nhận trang in' }
+        $g = [System.Drawing.Graphics]::FromHdc($dc)
+        $g.PageUnit = [System.Drawing.GraphicsUnit]::Pixel
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.DrawImage($img, (New-Object System.Drawing.RectangleF (($pw - $w) / 2 - $ox), (($ph - $hh) / 2 - $oy), $w, $hh))
+        $g.Dispose()
+        if ([RonBooth.Gdi]::EndPage($dc) -le 0) { throw 'Gửi ảnh tới máy in bị lỗi' }
+      } catch { [void][RonBooth.Gdi]::AbortDoc($dc); throw }
+      if ([RonBooth.Gdi]::EndDoc($dc) -le 0) { throw 'Gửi ảnh tới máy in bị lỗi' }
+    }
+  } finally { [void][RonBooth.Gdi]::DeleteDC($dc); $m::FreeHGlobal($ptr) }
+  $img.Dispose()
+  Reply @{ ok = $true; paper = $page.PaperSize.PaperName; landscape = ([BitConverter]::ToInt16($dev, 76) -eq 2); cut = $script:cutState; cutError = $script:cutInfo }
+} catch {
+  $m = $_.Exception.Message
+  if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
+  Reply @{ ok = $false; error = $m }
+  exit 1
+}
+`
+
+/** Mở bảng cài đặt của chính driver (Printing Preferences) và trả về cài đặt người dùng chọn, không đổi mặc định của Windows. */
+const SETUP_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+function Reply($o) { [Console]::Out.WriteLine('RB:' + (ConvertTo-Json $o -Compress)) }
+try {
+  Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+  $a = $env:RONBOOTH_PRINT | ConvertFrom-Json
+  $ps = New-Object System.Drawing.Printing.PrinterSettings
+  if ($a.printer) { $ps.PrinterName = $a.printer }
+  if (-not $ps.IsValid) { throw 'NO_PRINTER' }
+  $name = $ps.PrinterName
+  $w = Add-Type -PassThru -Namespace RonBooth -Name Spool -MemberDefinition '[DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool OpenPrinter(string n, out IntPtr h, IntPtr d); [DllImport("winspool.drv")] public static extern bool ClosePrinter(IntPtr h); [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int DocumentProperties(IntPtr w, IntPtr h, string n, IntPtr o, IntPtr i, int m); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+  $m = [System.Runtime.InteropServices.Marshal]
+  $h = [IntPtr]::Zero
+  if (-not $w::OpenPrinter($name, [ref]$h, [IntPtr]::Zero)) { throw 'NO_PRINTER' }
+  try {
+    $size = $w::DocumentProperties([IntPtr]::Zero, $h, $name, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+    if ($size -le 0) { throw 'Driver không trả về cài đặt' }
+    $out = $m::AllocHGlobal($size)
+    $in = [IntPtr]::Zero
+    if ($a.devmode) {
+      $raw = [Convert]::FromBase64String($a.devmode)
+      $in = $m::AllocHGlobal([Math]::Max($size, $raw.Length))
+      $m::Copy($raw, 0, $in, $raw.Length)
+    }
+    # DM_OUT_BUFFER 2, DM_IN_PROMPT 4, DM_IN_BUFFER 8
+    $mode = 2
+    if ($in -ne [IntPtr]::Zero) { $mode = $mode -bor 8 }
+    $owner = [IntPtr]::Zero
+    if (-not $a.quiet) {
+      $mode = $mode -bor 4
+      if ($a.owner) { $owner = [IntPtr][int64]$a.owner }
+      # Tiến trình chạy ẩn nên Windows ẩn luôn bảng cài đặt: canh khi bảng mở thì cho hiện lên.
+      $script:win = $w
+      $t = New-Object System.Windows.Forms.Timer
+      $t.Interval = 200
+      $t.add_Tick({
+        $d = [IntPtr]::Zero
+        while (($d = $script:win::FindWindowEx([IntPtr]::Zero, $d, '#32770', [NullString]::Value)) -ne [IntPtr]::Zero) {
+          $p = [uint32]0
+          [void]$script:win::GetWindowThreadProcessId($d, [ref]$p)
+          if ($p -eq $PID -and -not $script:win::IsWindowVisible($d)) {
+            [void]$script:win::ShowWindow($d, 5); [void]$script:win::SetForegroundWindow($d)
+          }
+        }
+      })
+      $t.Start()
+    }
+    $r = $w::DocumentProperties($owner, $h, $name, $out, $in, $mode)
+    if ($r -lt 0) { throw 'Không mở được bảng cài đặt của driver' }
+    if (-not $a.quiet -and $r -ne 1) { Reply @{ ok = $true; printer = $name }; exit 0 }
+    $n = [int]$m::ReadInt16($out, 68) + [int]$m::ReadInt16($out, 70)
+    $b = New-Object byte[] $n
+    $m::Copy($out, $b, 0, $n)
+    Reply @{ ok = $true; printer = $name; devmode = [Convert]::ToBase64String($b) }
+  } finally { [void]$w::ClosePrinter($h) }
+} catch {
+  $msg = $_.Exception.Message
+  Reply @{ ok = $false; error = $msg }
+  exit 1
+}
+`
+
+interface Reply {
+  ok: boolean
+  error?: string
+  sizes?: WinPaper[]
+  paper?: string
+  landscape?: boolean
+  cut?: CutState | null
+  cutError?: string | null
+  found?: string[]
+  printer?: string
+  devmode?: string
+}
+
+/** Lấy phản hồi (dòng bắt đầu bằng "RB:") trong kết quả của PowerShell. */
+export function parseReply(out: string): Reply | null {
+  const line = out.split(/\r?\n/).reverse().find((l) => l.startsWith('RB:'))
+  if (!line) return null
+  try {
+    return JSON.parse(line.slice(3)) as Reply
+  } catch {
+    return null
+  }
+}
+
+/** Bỏ chú thích và thụt dòng: dòng lệnh của Windows chỉ dài tối đa 32767 ký tự. */
+export function compact(script: string): string {
+  return script
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'))
+    .join('\n')
+}
+
+function runScript(args: Record<string, unknown>, timeoutMs: number, script = SCRIPT): Promise<Reply> {
+  const exe = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const encoded = Buffer.from(compact(script), 'utf16le').toString('base64')
+  return new Promise((resolve, reject) => {
+    const p = spawn(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, RONBOOTH_PRINT: JSON.stringify(args) }
+    })
+    const chunks: Buffer[] = []
+    let err = ''
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      p.kill()
+    }, timeoutMs)
+    p.stdout.on('data', (d: Buffer) => chunks.push(d))
+    p.stderr.on('data', (d) => (err += String(d)))
+    p.on('error', (e) => {
+      clearTimeout(timer)
+      reject(e)
+    })
+    p.on('close', () => {
+      clearTimeout(timer)
+      const r = parseReply(Buffer.concat(chunks).toString('utf8'))
+      if (timedOut) reject(new Error('Máy in không phản hồi. Kiểm tra máy in đã bật và cắm cáp.'))
+      else if (!r) reject(new Error(err.trim().slice(0, 300) || 'Không gọi được lệnh in của Windows'))
+      else if (!r.ok) reject(new Error(r.error === 'NO_PRINTER' ? 'Không thấy máy in. Kiểm tra máy in đã cài driver và chọn lại trong Admin.' : r.error || 'In thất bại'))
+      else resolve(r)
+    })
+  })
+}
+
+/** In một ảnh, không hiện hộp thoại. Trả về khổ giấy đã dùng. */
+export async function printWindows(job: WinPrintJob & { printToFile?: string; cutFeature?: string; cutOn?: string; cutOff?: string }): Promise<{ paper?: string; landscape?: boolean; cut?: CutState; cutDetail?: string }> {
+  const r = await runScript({ mode: 'print', ...job }, 60000)
+  return { paper: r.paper, landscape: r.landscape, ...(r.cut ? { cut: r.cut } : {}), ...(r.cutError ? { cutDetail: r.cutError } : {}) }
+}
+
+/**
+ * Mở bảng cài đặt của driver. Trả về tên máy in và cài đặt đã chọn; bấm Cancel thì không có devmode.
+ * quiet: không mở bảng, chỉ lấy cài đặt đang có (dùng khi kiểm thử).
+ */
+export async function winDriverSetup(opts: { printer?: string; devmode?: string; owner?: string; quiet?: boolean }): Promise<{ printer: string; devmode?: string }> {
+  const r = await runScript({ ...opts }, 15 * 60000, SETUP_SCRIPT)
+  return { printer: r.printer ?? opts.printer ?? '', ...(r.devmode ? { devmode: r.devmode } : {}) }
+}
+
+/** Tìm tuỳ chọn cắt đôi trong PrintCapabilities (dùng khi kiểm thử): [tính năng, bật, tắt]. */
+export async function findCutOption(xml: string): Promise<string[]> {
+  return (await runScript({ mode: 'findcut', xml }, 30000)).found ?? []
+}
+
+/** Nhãn dễ đọc cho khổ giấy của driver Windows. */
+export function describeWinPaper(p: WinPaper): string {
+  const inch = (n: number): string => String(Math.round(n / 10) / 10)
+  return `${p.name} (${inch(p.w)}x${inch(p.h)} inch)`
+}
+
+export async function listWinPapers(printer?: string): Promise<{ value: string; label: string; isDefault: boolean }[]> {
+  const r = await runScript({ mode: 'sizes', printer }, 20000)
+  return (r.sizes ?? []).filter((p) => p.name).map((p) => ({ value: p.name, label: describeWinPaper(p), isDefault: p.isDefault }))
+}
