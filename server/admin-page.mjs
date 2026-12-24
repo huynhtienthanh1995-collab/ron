@@ -73,7 +73,26 @@ async function settings() {
     box.querySelector('#sm').textContent = 'Đang gửi thử…'
     try { await call('POST', '/api/admin/smtp', { user: box.querySelector('#su').value, pass: box.querySelector('#sp').value }); box.querySelector('#sm').textContent = 'Đã lưu. Kiểm tra hộp thư để thấy thư thử.' } catch { box.querySelector('#sm').textContent = '' }
   }
-  return box
+  const g = $('<div style="background:var(--panel);border-radius:12px;padding:16px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;max-width:640px"><b>Tên miền trang ảnh của khách</b>'
+    + '<div class="small">Mã QR của khách mở tên miền này thay cho địa chỉ máy chủ. Cần trỏ tên miền phụ và cài reverse proxy trên NAS trước. Mã QR đã phát vẫn dùng được. Để trống là dùng địa chỉ máy chủ.</div>'
+    + '<input id="gu" placeholder="anh.tenmien.vn" value="' + esc(s.guestUrl) + '"><div><button class="pri" id="gs">Kiểm tra và lưu</button> <span class="small" id="gm"></span></div></div>').firstChild
+  g.querySelector('#gs').onclick = async () => {
+    const say = (t) => { g.querySelector('#gm').textContent = t }
+    const url = g.querySelector('#gu').value
+    say('Đang kiểm tra…')
+    try {
+      let r = await call('POST', '/api/admin/guest-url', { url })
+      if (!r.ok) {
+        if (!confirm('NAS chưa mở được tên miền này. Nếu lưu mà tên miền chưa chạy thì khách sẽ không xem được ảnh. Hãy thử mở bằng điện thoại dùng 4G trước. Vẫn lưu?')) return say('Chưa lưu.')
+        r = await call('POST', '/api/admin/guest-url', { url, force: true })
+      }
+      g.querySelector('#gu').value = r.guestUrl
+      say(r.guestUrl ? 'Đã lưu. Lượt chụp tiếp theo dùng tên miền này.' : 'Đã lưu. Đang dùng địa chỉ máy chủ.')
+    } catch { say('Chưa lưu.') }
+  }
+  const all = document.createElement('div')
+  all.append(box, g)
+  return all
 }
 function login(err) {
   const app = document.getElementById('app')

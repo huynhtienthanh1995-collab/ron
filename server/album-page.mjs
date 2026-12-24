@@ -19,6 +19,7 @@ p{margin:0;color:#b8b8b8}
 .main{background:var(--accent);color:var(--ink);margin:20px 0 8px}
 .main:disabled{opacity:.6}
 .plain{background:#2a2a2a;color:#fff;margin-top:10px}
+[hidden]{display:none!important}
 .btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
 figure{margin:28px 0 0}
 figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto;border-radius:8px;background:#222}
@@ -70,14 +71,15 @@ export function albumPage(a, nonce) {
   const title = a.title || 'Ảnh của bạn'
   const missing = !a.ready.length || (a.fresh && a.ready.length < a.total)
   const figures = a.ready
-    .map((f) => `<figure><img src="${src(f)}" alt="${esc(label(f).replace('Tải ', ''))}"><a class="btn plain" href="${src(f)}?dl=1" download="${f}">${label(f)}</a></figure>`)
+    .map((f) => `<figure><img src="${src(f)}" alt="${esc(label(f).replace('Tải ', ''))}"><a class="btn plain" data-one="${f}" href="${src(f)}?dl=1" download="${f}">${label(f)}</a></figure>`)
     .join('')
   const until = a.expiresAt ? new Date(a.expiresAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : ''
   const body = `<h1>${esc(title)}</h1><div id="m" data-files="${a.ready.join(' ')}" data-wait="${missing ? 1 : ''}">${
     a.ready.length
       ? `<p>${a.ready.length} ảnh</p>
 <button class="btn main" id="all">${a.ready.length > 1 ? 'Lưu tất cả ảnh' : 'Lưu ảnh'}</button>
-<p class="tip" id="tip">Nút không chạy? Nhấn giữ từng ảnh rồi chọn Lưu ảnh.</p>${figures}
+<button class="btn plain" id="send" hidden>Gửi qua Zalo / chia sẻ</button>
+<p class="tip" id="tip" role="status">Có thể nhấn giữ từng ảnh để lưu.</p>${figures}
 ${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang tự cập nhật.</p>' : ''}`
       : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
   }${until && a.ready.length ? `<p class="foot">Ảnh được giữ đến ngày ${until}. Hãy lưu về máy trước ngày đó.</p>` : ''}</div>`
@@ -88,60 +90,94 @@ ${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang t
 function client(id) {
   const $ = (s) => document.getElementById(s)
   const names = () => ($('m').dataset.files || '').split(' ').filter(Boolean)
-  const got = new Map()
-  const load = (n) => {
-    if (!got.has(n)) {
-      const p = fetch('/a/' + id + '/' + n).then(async (r) => {
-        if (!r.ok) throw new Error('http')
-        const b = await r.blob()
-        return new File([b], n, { type: b.type })
-      })
-      p.catch(() => got.delete(n))
-      got.set(n, p)
-    }
-    return got.get(n)
-  }
-  const canShare = () => {
+  // Trang web không được ghi thẳng vào thư viện ảnh. iPhone: tải về thì ảnh vào ứng dụng Tệp, nên phải mở bảng
+  // chia sẻ, trong đó có mục "Lưu hình ảnh". Android: tải về là ảnh hiện trong thư viện.
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const phone = ios || /Android/.test(navigator.userAgent)
+  // iOS 16 mở được bảng chia sẻ nhưng thiếu mục Lưu hình ảnh (lỗi WebKit 255544): chỉ cho nhấn giữ ảnh.
+  const old = ios && Number((/(?:OS |Version\/)(\d+)/.exec(navigator.userAgent) || [])[1]) < 17
+  const HOLD = 'Nhấn giữ ảnh, rồi chọn Lưu vào Ảnh (hoặc Lưu hình ảnh).'
+  /** Ảnh đã tải sẵn. Phải có trước khi bấm: iPhone chỉ mở bảng chia sẻ ngay trong lúc bấm. */
+  const ready = new Map()
+  const canShare = (() => {
     try {
-      return !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] })
+      return phone && !old && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] })
     } catch (e) {
       return false
     }
-  }
-  const phone = matchMedia('(pointer: coarse)').matches
-  async function save() {
-    const btn = $('all')
-    const old = btn.textContent
-    btn.disabled = true
-    btn.textContent = 'Đang chuẩn bị ảnh…'
-    try {
-      if (phone && canShare()) {
-        const files = await Promise.all(names().map(load))
-        // Bảng chia sẻ của điện thoại: có mục Lưu hình ảnh, Zalo, Messenger...
-        await navigator.share({ files })
-      } else {
-        for (const n of names()) {
-          const a = document.createElement('a')
-          a.href = '/a/' + id + '/' + n + '?dl=1'
-          a.download = n
-          document.body.append(a)
-          a.click()
-          a.remove()
-          await new Promise((r) => setTimeout(r, 700))
-        }
+  })()
+  const tip = (t) => ($('tip').textContent = t)
+  async function load(n) {
+    for (let i = 0; i < 3 && !ready.has(n); i++) {
+      try {
+        const r = await fetch('/a/' + id + '/' + n)
+        if (!r.ok) throw new Error('http')
+        const b = await r.blob()
+        ready.set(n, new File([b], n, { type: b.type }))
+      } catch (e) {
+        await new Promise((done) => setTimeout(done, 1500))
       }
-    } catch (e) {
-      // Tải ảnh lâu quá thì iPhone đòi bấm lại mới cho mở bảng chia sẻ.
-      if (e && e.name === 'NotAllowedError') $('tip').textContent = 'Ảnh đã sẵn sàng, bấm nút lần nữa để lưu.'
-      else if (!e || e.name !== 'AbortError') $('tip').textContent = 'Chưa lưu được. Nhấn giữ từng ảnh rồi chọn Lưu ảnh.'
     }
-    btn.disabled = false
-    btn.textContent = old
   }
-  const wire = () => {
-    if (!$('all')) return
-    $('all').onclick = save
-    if (phone && canShare()) names().forEach((n) => load(n).catch(() => {}))
+  /** Gọi thẳng trong lúc bấm, không chờ gì trước navigator.share. */
+  function share(list) {
+    const files = list.map((n) => ready.get(n)).filter(Boolean)
+    if (files.length < list.length) return tip(ios ? 'Ảnh đang tải, bấm lại sau vài giây. ' + HOLD : 'Ảnh đang tải, bấm lại sau vài giây.')
+    navigator.share({ files }).catch((e) => {
+      if (e && e.name === 'AbortError') return
+      tip(ios ? 'Chưa mở được bảng lưu ảnh. ' + HOLD : 'Chưa chia sẻ được, hãy lưu ảnh về máy rồi gửi.')
+    })
+  }
+  async function download(list) {
+    for (const n of list) {
+      const a = document.createElement('a')
+      a.href = '/a/' + id + '/' + n + '?dl=1'
+      a.download = n
+      document.body.append(a)
+      a.click()
+      a.remove()
+      await new Promise((r) => setTimeout(r, 700))
+    }
+  }
+  function wire() {
+    const all = $('all')
+    if (!all) return
+    const list = names()
+    if (ios) {
+      document.querySelectorAll('[data-one]').forEach((a) => {
+        a.textContent = a.textContent.replace('Tải', 'Lưu')
+        a.onclick = (e) => {
+          e.preventDefault()
+          if (canShare) share([a.dataset.one])
+        }
+        // Trình duyệt trong Zalo, Facebook có thể không có bảng chia sẻ: chỉ còn cách nhấn giữ ảnh.
+        if (!canShare) a.hidden = true
+      })
+      if (!canShare) {
+        all.hidden = true
+        return tip(HOLD)
+      }
+      tip('Bấm nút rồi chọn Lưu hình ảnh, ảnh sẽ vào ứng dụng Ảnh.')
+    } else if (canShare) {
+      $('send').hidden = false
+      $('send').onclick = () => share(list)
+    }
+    all.onclick = () => (ios ? share(list) : download(list))
+    if (!canShare) return
+    const text = all.textContent
+    const step = () => {
+      const n = list.filter((x) => ready.has(x)).length
+      if (ios) {
+        all.disabled = n < list.length
+        all.textContent = all.disabled ? 'Đang chuẩn bị ảnh ' + n + '/' + list.length + '…' : text
+      }
+    }
+    step()
+    Promise.all(list.map((n) => load(n).then(step))).then(() => {
+      if (!ios || !all.disabled) return
+      all.disabled = false
+      all.textContent = text
+    })
   }
   wire()
   // Chờ ảnh còn thiếu: hỏi dày lúc đầu rồi thưa dần, dừng khi trang bị ẩn.

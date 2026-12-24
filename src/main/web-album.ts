@@ -49,6 +49,8 @@ export class WebAlbum {
   private readonly queue: JsonFile<Job[]>
   /** Mã album web của từng sự kiện. Để riêng khỏi sự kiện: nhân bản hay sửa sự kiện không làm lẫn hoặc mất mã. */
   private readonly events: JsonFile<Record<string, string>>
+  /** Tên miền của khách do máy chủ báo, nhớ lại để mất mạng vẫn tạo đúng mã QR. */
+  private readonly baseFile: JsonFile<{ server?: string; base?: string }>
   private timer: NodeJS.Timeout | null = null
   private running = false
   private again = false
@@ -60,10 +62,23 @@ export class WebAlbum {
   constructor(private readonly deps: Deps) {
     this.queue = new JsonFile(path.join(deps.store.dataDir, 'web-queue.json'), () => [])
     this.events = new JsonFile(path.join(deps.store.dataDir, 'web-events.json'), () => ({}))
+    this.baseFile = new JsonFile(path.join(deps.store.dataDir, 'web-base.json'), () => ({}))
   }
 
   status(): WebAlbumStatus {
     return { signedIn: !!this.deps.session(), waiting: this.queue.read().length, error: this.error, lastOk: this.lastOk }
+  }
+
+  private base(server: string): string {
+    const b = this.baseFile.read()
+    return (b.server === server && b.base) || server
+  }
+
+  private noteBase(r: Record<string, unknown>): void {
+    const { server } = this.account()
+    const base = typeof r.base === 'string' && /^https:\/\/[^/\s]+$/.test(r.base) ? r.base : ''
+    const old = this.baseFile.read()
+    if (old.server !== server || (old.base ?? '') !== base) this.baseFile.write({ server, base })
   }
 
   /** Link trang web của lượt chụp, kèm việc đưa ảnh lên ở nền. url null thì `note` nói lý do. */
@@ -90,7 +105,7 @@ export class WebAlbum {
       note = 'Mạng tại quầy đang chậm hoặc mất. Bạn cứ quét và giữ trang này, ảnh sẽ hiện khi có mạng lại.'
     }
     this.add({ eventId: rec.eventId, sessionId: rec.id })
-    return { url: `${s.server}/a/${rec.webId}`, note }
+    return { url: `${this.base(s.server)}/a/${rec.webId}`, note }
   }
 
   /** Mã album của sự kiện; tạo lần đầu thì đưa luôn các lượt đã lên web trước đó vào album. */
@@ -112,12 +127,12 @@ export class WebAlbum {
   eventUrl(eventId: string): string | null {
     const all = this.events.read()
     const s = this.deps.session()
-    return s && Object.hasOwn(all, eventId) ? `${s.server}/e/${all[eventId]}` : null
+    return s && Object.hasOwn(all, eventId) ? `${this.base(s.server)}/e/${all[eventId]}` : null
   }
 
-  private postEvent(eventId: string, id: string, timeout: number, old?: string): Promise<unknown> {
+  private async postEvent(eventId: string, id: string, timeout: number, old?: string): Promise<void> {
     const ev = this.deps.store.getEvent(eventId)
-    return this.post('/api/web/event', { id, old, title: ev?.name ?? '', accent: ev?.accentColor }, timeout)
+    this.noteBase(await this.post('/api/web/event', { id, old, title: ev?.name ?? '', accent: ev?.accentColor }, timeout))
   }
 
   /** Link album cả sự kiện trên web. */
@@ -275,6 +290,7 @@ export class WebAlbum {
       },
       timeout
     )
+    this.noteBase(r)
     return Array.isArray(r.have) ? r.have.map(String) : []
   }
 

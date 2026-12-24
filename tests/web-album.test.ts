@@ -20,6 +20,7 @@ const gif = `data:image/gif;base64,${Buffer.from('GIF89a-data').toString('base64
 
 let t = 0
 let free = 1e12
+let guestReply = ''
 let dir = ''
 let base = ''
 let code = ''
@@ -41,7 +42,7 @@ const login = async (email: string, machineCode: string): Promise<RemoteSession>
 }
 const start = async (port = 0): Promise<void> => {
   const h = createApp({
-    dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free,
+    dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free, checkGuest: async () => guestReply,
     sendMail: async (_to: string, _s: string, text: string) => void (code = /\b\d{6}\b/.exec(text)![0])
   })
   app = h
@@ -315,6 +316,49 @@ describe('Trang web tải ảnh', () => {
     expect(off.url).toBe(url)
     expect(off.note).toContain('Mạng')
     await start()
+  })
+
+  it('tên miền riêng của khách: mã QR đổi theo, link cũ còn dùng, không mở được trang quản lý', async () => {
+    const http = await import('node:http')
+    const as = (host: string, p: string, method = 'GET'): Promise<{ status: number; body: string }> =>
+      new Promise((ok, bad) => {
+        const r = http.request(base + p, { method, headers: { host } }, (res) => {
+          let body = ''
+          res.on('data', (c) => (body += c)).on('end', () => ok({ status: res.statusCode!, body }))
+        })
+        r.on('error', bad).end()
+      })
+    const save = (body: object): ReturnType<typeof post> => post('/api/admin/guest-url', body, { authorization: 'Bearer admin12345' })
+    const a = shoot()
+    const before = (await web.link(a.id)).url!
+    await idle()
+    for (const url of ['http://anh.ron.vn', 'https://anh.ron.vn/x', 'abc']) expect((await save({ url })).status).toBe(400)
+    // Không cho đặt trùng địa chỉ booth đang gọi vào, nếu không mọi booth sẽ mất kết nối.
+    expect((await save({ url: '127.0.0.1' })).status).toBe(400)
+    expect((await post('/api/admin/guest-url', { url: 'anh.ron.vn' })).status).toBe(401)
+    guestReply = 'máy khác'
+    expect((await save({ url: 'anh.ron.vn' })).j.ok).toBe(false)
+    guestReply = (await (await fetch(`${base}/api/guest-check`)).json()).token
+    expect((await save({ url: 'anh.ron.vn' })).j).toEqual({ ok: true, guestUrl: 'https://anh.ron.vn' })
+    const { url } = await web.link(a.id)
+    const id = before.split('/').at(-1)
+    expect(url).toBe(`https://anh.ron.vn/a/${id}`)
+    expect((await web.eventLink(a.eventId)).url).toMatch(/^https:\/\/anh\.ron\.vn\/e\//)
+    expect((await page(before)).status).toBe(200)
+    expect((await as('anh.ron.vn', `/a/${id}`)).body).toContain('3 ảnh')
+    for (const p of ['/', '/admin', '/api/setup', '/api/update?platform=win-x64']) expect((await as('anh.ron.vn', p)).status).toBe(404)
+    expect((await as('anh.ron.vn', '/api/auth/request', 'POST')).status).toBe(404)
+    expect((await fetch(`${base}/admin`)).status).toBe(200)
+    // Mất mạng và mở lại app vẫn nhớ tên miền.
+    const port = Number(new URL(base).port)
+    stopServer()
+    web.stop()
+    web = newWeb()
+    expect((await web.link(shoot().id)).url).toMatch(/^https:\/\/anh\.ron\.vn\/a\//)
+    await start(port)
+    await idle()
+    expect((await save({ url: '' })).j.guestUrl).toBe('')
+    expect((await web.link(a.id)).url).toBe(before)
   })
 
   it('nhận ra ảnh có thẻ xoay EXIF', () => {

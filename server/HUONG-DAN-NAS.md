@@ -107,6 +107,14 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 - Xoá ảnh trong Admin của booth thì ảnh trên web cũng bị xoá.
 - Khi chọn **Trang web tải ảnh**, mã QR **Album cả sự kiện** (màn xem ảnh đã chụp) cũng mở trang web, thay cho Google Drive. Ai có link album đều xem được ảnh của mọi khách. Trong Admin → Sự kiện có thể ẩn mã này, chép link gửi chủ tiệc, hoặc đổi link (cần booth và máy chủ 0.1.18 trở lên).
 - Album chỉ có các lượt chụp đã đưa lên web. Mỗi booth có album riêng cho sự kiện của nó.
+- Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
+
+### Dùng tên miền riêng cho trang ảnh
+1. Trỏ tên miền phụ (vd. `anh.tenmien.vn`) về NAS, thêm chứng chỉ và một reverse proxy cho tên miền đó về cùng cổng `8787`. Reverse proxy phải giữ nguyên header Host (mặc định của Synology).
+2. Mở `/admin` bằng trình duyệt → **Khách**, nhập tên miền ở ô **Tên miền trang ảnh của khách**, bấm **Kiểm tra và lưu**. Cổng khác 443 thì ghi kèm, vd. `anh.tenmien.vn:8443`.
+
+Tên miền này chỉ mở trang ảnh, không mở trang quản lý. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
+
 - Ổ đĩa NAS còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
 
 ## Sao lưu

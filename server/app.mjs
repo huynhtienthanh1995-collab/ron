@@ -113,16 +113,40 @@ export function createApp(opts) {
     return { error: [403, { error: 'Tài khoản này chưa được đánh dấu "Máy của công ty" trên trang quản lý, mục Khách.' }] }
   }
 
+  // ---- Tên miền riêng cho trang của khách (vd. https://anh.tenmien.vn) ----
+  const hostOf = (h) => {
+    try {
+      return new URL(`http://${h}`).hostname
+    } catch {
+      return ''
+    }
+  }
+  const guestToken = crypto.randomBytes(16).toString('base64url')
+  const checkGuest =
+    opts.checkGuest ??
+    (async (origin) => {
+      const r = await fetch(`${origin}/api/guest-check`, { redirect: 'error', signal: AbortSignal.timeout(8000) })
+      return (await r.json()).token
+    })
+  /** Booth ghi nhớ địa chỉ này để tạo mã QR; không đặt thì booth dùng địa chỉ máy chủ như cũ. */
+  const withBase = ([status, out]) => [status, status === 200 ? { ...out, base: cfg.guestUrl ?? '' } : out]
+  /** Địa chỉ booth đang gọi vào: không được biến thành địa chỉ chỉ dành cho khách. */
+  function noteBoothHost(host) {
+    if (!host || cfg.boothHosts?.includes(host)) return
+    cfg.boothHosts = [...(cfg.boothHosts ?? []), host].slice(-10)
+    db.save()
+  }
+
   const api = {
     /** Trang tải ảnh cho khách: mở lượt chụp mới, xoá lượt đã đưa lên. */
     async 'POST /api/web/album'(b) {
       const who = webBooth(boothOf(b))
-      return who.error ?? albums.open(who, b)
+      return who.error ?? withBase(albums.open(who, b))
     },
     /** Link album cả sự kiện, hoặc đổi link. */
     async 'POST /api/web/event'(b) {
       const who = webBooth(boothOf(b))
-      return who.error ?? albums.event(who, b)
+      return who.error ?? withBase(albums.event(who, b))
     },
     async 'POST /api/web/remove'(b) {
       const who = boothOf(b)
@@ -222,7 +246,28 @@ export function createApp(opts) {
       return [200, { ok: true }]
     },
     async 'GET /api/admin/settings'() {
-      return [200, { smtpUser: cfg.smtp?.user ?? '', smtpSet: Boolean(cfg.smtp?.pass) }]
+      return [200, { smtpUser: cfg.smtp?.user ?? '', smtpSet: Boolean(cfg.smtp?.pass), guestUrl: cfg.guestUrl ?? '' }]
+    },
+    /** Đặt tên miền cho mã QR của khách. Trống = dùng địa chỉ máy chủ. Thử mở được rồi mới lưu, trừ khi `force`. */
+    async 'POST /api/admin/guest-url'(b, _viaApp, req) {
+      const text = String(b.url ?? '').trim()
+      if (!text) {
+        delete cfg.guestUrl
+        db.save()
+        return [200, { ok: true, guestUrl: '' }]
+      }
+      let u
+      try {
+        u = new URL(/^[a-z]+:\/\//i.test(text) ? text : `https://${text}`)
+      } catch {
+        return [400, { error: 'Tên miền không hợp lệ.' }]
+      }
+      if (u.protocol !== 'https:' || u.username || !u.hostname.includes('.') || u.pathname !== '/' || u.search || u.hash) return [400, { error: 'Chỉ nhập tên miền, vd. anh.tenmien.vn' }]
+      if (u.hostname === hostOf(req.headers.host) || cfg.boothHosts?.includes(u.hostname)) return [400, { error: 'Địa chỉ này đang dùng cho booth hoặc trang quản lý. Hãy dùng một tên miền phụ riêng.' }]
+      if (b.force !== true && (await checkGuest(u.origin).catch(() => null)) !== guestToken) return [200, { ok: false }]
+      cfg.guestUrl = u.origin
+      db.save()
+      return [200, { ok: true, guestUrl: cfg.guestUrl }]
     },
     /** Gmail gửi mã: địa chỉ + mật khẩu ứng dụng 16 ký tự. Gửi thử trước khi lưu. */
     async 'POST /api/admin/smtp'(b) {
@@ -364,7 +409,7 @@ export function createApp(opts) {
     return !who.error && db.data.customers[who.email].machines[who.machine].manager === true ? who : null
   }
   /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
-  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
 
   let lastGood = ''
   const checkAdmin = (req) => {
@@ -389,6 +434,10 @@ export function createApp(opts) {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(obj))
     }
+    const host = hostOf(req.headers.host)
+    if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
+    // Tên miền của khách chỉ mở trang ảnh, không mở trang quản lý hay đường của booth.
+    if (cfg.guestUrl && host === new URL(cfg.guestUrl).hostname && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname))) return albums.nothing(res)
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(adminPage())
@@ -477,7 +526,8 @@ export function createApp(opts) {
     }
     if (viaApp && needsPassword(url.pathname, body)) return send(403, { error: 'Việc này cần mật khẩu: mở trang quản lý bằng trình duyệt.' })
     try {
-      const [status, out] = await fn(body, viaApp)
+      const [status, out] = await fn(body, viaApp, req)
+      if (status === 200 && /^\/api\/(remote|web|license)\//.test(url.pathname)) noteBoothHost(host)
       send(status, out)
     } catch (e) {
       console.error(e)

@@ -233,6 +233,11 @@ export function createAlbums({ dir, eventsDir, now, freeBytes }) {
       return [200, { ok: true }]
     },
 
+    /** Trang trống cho tên miền của khách. */
+    nothing(res) {
+      return sendHtml(res, 404, () => messagePage('Không có gì ở đây', 'Hãy quét mã QR trên màn hình quầy chụp ảnh để xem ảnh.'))
+    },
+
     /** GET /e/<mã>?p=2 : album cả sự kiện. */
     serveEvent(url, res) {
       const [, , id = '', extra] = url.pathname.split('/')
