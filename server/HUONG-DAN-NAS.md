@@ -60,5 +60,15 @@ Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở
 - Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.
 - Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows, nút xoay chế độ và zoom của máy ảnh, thư mục lưu album.
 
+## Mở trang quản lý ngay trong app (máy chính)
+1. Trên máy của bạn: RonBooth 0.1.11 trở lên, Admin → Bản quyền, đăng nhập bằng email và xem **Mã máy**.
+2. Mở `/admin` bằng trình duyệt → **Khách**, tìm đúng mã máy đó, bấm **đặt làm máy chính**.
+3. Trong app, rời Admin rồi vào lại: có mục **Quản lý**, không cần mật khẩu quản lý.
+
+- Quyền gắn với từng máy, không phải cả tài khoản. Bấm **máy chính (bỏ)** là máy đó bị chặn ngay.
+- Đăng xuất rồi đăng nhập lại email trên máy đó thì phải đặt lại.
+- Đổi Gmail gửi mã, mật khẩu và chọn máy chính chỉ làm được khi mở bằng trình duyệt với mật khẩu.
+- Ai vào được Admin trên máy chính đều quản lý được khách, nên đặt PIN riêng cho máy này.
+
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách) và `private.pem`. Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.

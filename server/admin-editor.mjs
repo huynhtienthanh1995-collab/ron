@@ -257,7 +257,7 @@ function eventsPanel(getBooth) {
   const open = async id => edit((await ask(getBooth(), 'event.get', { event: id })).data)
   function draw() {
     const w = el1('<div><p><button class="pri" data-new>+ Tạo sự kiện</button></p><div class="log"></div></div>')
-    w.querySelector('[data-new]').onclick = () => { const name = prompt('Tên sự kiện mới'); if (name && name.trim()) p.run('Đang tạo…', async () => { const r = await ask(getBooth(), 'event.save', { event: '', value: { name: name.trim().slice(0, 150) } }); await open(r.data.id); return r.message }) }
+    w.querySelector('[data-new]').onclick = async () => { const name = await askText('Tên sự kiện mới', ''); if (name && name.trim()) p.run('Đang tạo…', async () => { const r = await ask(getBooth(), 'event.save', { event: '', value: { name: name.trim().slice(0, 150) } }); await open(r.data.id); return r.message }) }
     for (const e of d.events) {
       const run = e.id === d.current
       const r = el1('<div class="row" style="border-top:1px solid var(--line);padding:10px 0"><b>' + esc(e.name) + '</b><span class="small" style="flex:1">' + esc(e.date) + ' · ' + e.templateIds.length + ' khung</span>' + (run ? '<span class="tag lic">Đang chạy</span>' : '<button data-run>Chạy sự kiện này</button>') + '<button data-e>Sửa</button><button data-c>Nhân bản</button><button data-z>Đặt lại số in</button>' + (run ? '' : '<button data-x class="bad">Xoá</button>') + '</div>')

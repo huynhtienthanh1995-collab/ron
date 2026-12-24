@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { License, machineCode, signKey, verifyKey } from '../src/main/license'
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
@@ -64,5 +64,25 @@ describe('dùng thử', () => {
     expect(r.ok).toBe(true)
     expect(r.status).toMatchObject({ state: 'licensed', licensedTo: 'Studio Lan' })
     expect(lic.usable(T0 + 5000 * DAY)).toBe(true)
+  })
+})
+
+describe('đăng nhập email trên máy đã nhập key', () => {
+  const answer = (key: string, manager = false): void => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ key, token: 'tk', account: { email: 'ron@x.vn', manager } })))
+  }
+  afterEach(() => vi.unstubAllGlobals())
+  const far = Date.now() + 30 * DAY
+
+  it('key vĩnh viễn không bị key dùng thử thay mất; key bản quyền của tài khoản thì được dùng', async () => {
+    lic.activate(signKey({ n: 'Ron', m: '*', e: 0, i: 0 }, PRIV))
+    answer(signKey({ n: 'Ron', m: CODE, e: far, i: 0, t: 1, a: 'ron@x.vn' }, PRIV), true)
+    expect(await lic.verifyCode({ email: 'ron@x.vn', code: '1' })).toMatchObject({ state: 'licensed', email: 'ron@x.vn', manager: true })
+    expect(await lic.refresh()).toMatchObject({ state: 'licensed', manager: true })
+    answer(signKey({ n: 'Tài khoản', m: CODE, e: far, i: 0, a: 'ron@x.vn' }, PRIV))
+    expect(await lic.refresh()).toMatchObject({ state: 'licensed', licensedTo: 'Tài khoản', manager: false })
+    // Key của tài khoản thì luôn theo máy chủ, để thu hồi còn có tác dụng.
+    answer(signKey({ n: 'Ron', m: CODE, e: far, i: 0, t: 1, a: 'ron@x.vn' }, PRIV))
+    expect((await lic.refresh()).state).toBe('trial')
   })
 })

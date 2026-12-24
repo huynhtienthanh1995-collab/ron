@@ -264,6 +264,8 @@ export interface LicenseStatus {
   expiresAt?: number
   /** Email tài khoản đã đăng nhập. */
   email?: string
+  /** Máy chính: được mở trang quản lý trong app (máy chủ vẫn kiểm tra lại từng yêu cầu). */
+  manager?: boolean
   /** Có máy chủ tài khoản thì đăng ký bằng email; không thì dùng thử tính trên máy. */
   server?: string
 }

@@ -85,8 +85,8 @@ export function createApp(opts) {
     return signKey(payload)
   }
 
-  function account(c) {
-    return { email: c.email, name: c.name, trialEnd: c.trialEnd, licenseEnd: c.licenseEnd ?? null }
+  function account(c, machine) {
+    return { manager: c.machines[machine]?.manager === true, email: c.email, name: c.name, trialEnd: c.trialEnd, licenseEnd: c.licenseEnd ?? null }
   }
 
   /** Nhận ra booth theo phiên đăng nhập: { email, machine } hoặc { error }. */
@@ -144,7 +144,7 @@ export function createApp(opts) {
       const token = crypto.randomBytes(24).toString('base64url')
       c.machines[machine] = { tokenHash: sha(token), addedAt: c.machines[machine]?.addedAt ?? now(), lastSeen: now() }
       db.save()
-      return [200, { token, key: keyFor(c, machine), account: account(c) }]
+      return [200, { token, key: keyFor(c, machine), account: account(c, machine) }]
     },
 
     /** App gọi định kỳ để lấy key mới (khi bạn gia hạn hoặc khoá tài khoản). */
@@ -156,7 +156,7 @@ export function createApp(opts) {
       if (c.disabled) return [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }]
       m.lastSeen = now()
       db.save()
-      return [200, { key: keyFor(c, machine), account: account(c) }]
+      return [200, { key: keyFor(c, machine), account: account(c, machine) }]
     },
 
     /** Hỗ trợ từ xa: booth gửi tình trạng, nhận lệnh đang chờ. */
@@ -173,8 +173,8 @@ export function createApp(opts) {
     },
 
     /** Lần đầu chưa có mật khẩu quản lý: cho đặt (không cần đăng nhập). */
-    async 'GET /api/setup'() {
-      return [200, { needsPassword: !cfg.adminHash && !opts.adminPassword }]
+    async 'GET /api/setup'(_b, viaApp) {
+      return [200, { needsPassword: !cfg.adminHash && !opts.adminPassword, viaApp }]
     },
     async 'POST /api/setup'(b) {
       if (cfg.adminHash || opts.adminPassword) return [403, { error: 'Đã có mật khẩu quản lý.' }]
@@ -209,7 +209,7 @@ export function createApp(opts) {
     async 'GET /api/admin/customers'() {
       const list = Object.values(db.data.customers).map((c) => ({
         ...c,
-        machines: Object.entries(c.machines).map(([code, m]) => ({ code, addedAt: m.addedAt, lastSeen: m.lastSeen }))
+        machines: Object.entries(c.machines).map(([code, m]) => ({ code, addedAt: m.addedAt, lastSeen: m.lastSeen, manager: m.manager === true }))
       }))
       list.sort((a, b) => b.createdAt - a.createdAt)
       return [200, { customers: list, now: now() }]
@@ -229,6 +229,12 @@ export function createApp(opts) {
       if (typeof b.disabled === 'boolean') c.disabled = b.disabled
       if (b.maxMachines) c.maxMachines = Math.max(1, Number(b.maxMachines))
       if (b.removeMachine) delete c.machines[b.removeMachine]
+      if (typeof b.manager === 'boolean') {
+        const m = Object.hasOwn(c.machines, String(b.machine)) ? c.machines[b.machine] : null
+        if (!m) return [404, { error: 'Không có máy này.' }]
+        if (b.manager) m.manager = true
+        else delete m.manager
+      }
       if (typeof b.note === 'string') c.note = b.note.slice(0, 500)
       db.save()
       return [200, { ok: true }]
@@ -281,6 +287,15 @@ export function createApp(opts) {
       return id ? send(200, { id }) : send(404, { error: 'Booth này không bật hỗ trợ từ xa.' })
     }
   }
+
+  /** Yêu cầu từ trang quản lý mở trong app của máy chính: xem lại quyền mỗi lần, nên bỏ quyền là chặn ngay. */
+  const isManager = (req) => {
+    if (!req.headers['x-booth']) return false
+    const who = boothHeader(req)
+    return !who.error && db.data.customers[who.email].machines[who.machine].manager === true
+  }
+  /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings'].includes(path) || (path === '/api/admin/update' && 'manager' in body)
 
   const checkAdmin = (req) => {
     const h = req.headers.authorization ?? ''
@@ -360,7 +375,8 @@ export function createApp(opts) {
     }
     const fn = api[`${req.method} ${url.pathname}`] ?? raw[`${req.method} ${url.pathname}`]
     if (!fn) return send(404, { error: 'Không tìm thấy.' })
-    if (url.pathname.startsWith('/api/admin/')) {
+    const viaApp = (url.pathname.startsWith('/api/admin/') || url.pathname === '/api/setup') && isManager(req)
+    if (url.pathname.startsWith('/api/admin/') && !viaApp) {
       if (lockout.locked(req)) return send(429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' })
       if (!checkAdmin(req)) {
         lockout.fail(req)
@@ -380,8 +396,9 @@ export function createApp(opts) {
         return send(400, { error: 'JSON sai.' })
       }
     }
+    if (viaApp && needsPassword(url.pathname, body)) return send(403, { error: 'Việc này cần mật khẩu: mở trang quản lý bằng trình duyệt.' })
     try {
-      const [status, out] = await fn(body)
+      const [status, out] = await fn(body, viaApp)
       send(status, out)
     } catch (e) {
       console.error(e)

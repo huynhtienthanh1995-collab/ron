@@ -290,3 +290,57 @@ describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
     expect(() => editSettings(s, { adminPin: '12' })).toThrow('PIN')
   })
 })
+
+describe('máy chính mở trang quản lý trong app', () => {
+  const via = (s: object = {}): Record<string, string> => ({
+    authorization: '',
+    'x-booth': Buffer.from(JSON.stringify({ email: EMAIL, token: session.token, machineCode: M, ...s })).toString('base64url')
+  })
+  const mark = (manager: boolean, machine = M): ReturnType<typeof call> => call('POST', '/api/admin/update', { email: EMAIL, machine, manager })
+  const refresh = async (): Promise<any> => (await call('POST', '/api/license/refresh', { email: EMAIL, token: session.token, machineCode: M })).j.account
+
+  it('tài khoản thường không vào được, dù gửi đúng phiên của mình', async () => {
+    expect((await call('GET', '/api/admin/customers', undefined, via())).status).toBe(401)
+    expect((await call('GET', '/api/setup', undefined, via())).j.viaApp).toBe(false)
+    expect((await call('POST', '/api/admin/update', { email: EMAIL, machine: M, manager: true }, via())).status).toBe(401)
+    expect((await refresh()).manager).toBe(false)
+  })
+
+  it('đặt làm máy chính thì vào được không cần mật khẩu, bỏ quyền thì chặn ngay', async () => {
+    expect((await mark(true)).status).toBe(200)
+    expect((await refresh()).manager).toBe(true)
+    expect((await call('GET', '/api/setup', undefined, via())).j.viaApp).toBe(true)
+    const r = await call('GET', '/api/admin/customers', undefined, via())
+    expect(r.status).toBe(200)
+    expect(r.j.customers[0].machines[0]).toMatchObject({ code: M, manager: true })
+    expect(JSON.stringify(r.j)).not.toContain('tokenHash')
+    expect((await call('GET', '/api/admin/booths', undefined, via())).status).toBe(200)
+    // Sai phiên hoặc máy khác của cùng tài khoản thì không.
+    expect((await call('GET', '/api/admin/customers', undefined, via({ token: 'sai' }))).status).toBe(401)
+    expect((await call('GET', '/api/admin/customers', undefined, via({ machineCode: 'XXXX-XXXX-XXXX' }))).status).toBe(401)
+    await mark(false)
+    expect((await call('GET', '/api/admin/customers', undefined, via())).status).toBe(401)
+  })
+
+  it('khoá tài khoản thì mất quyền', async () => {
+    await mark(true)
+    await call('POST', '/api/admin/update', { email: EMAIL, disabled: true })
+    expect((await call('GET', '/api/admin/customers', undefined, via())).status).toBe(401)
+  })
+
+  it('đổi mật khẩu, Gmail, chọn máy chính vẫn cần mật khẩu', async () => {
+    await mark(true)
+    expect((await call('POST', '/api/admin/password', { password: 'chiem-quyen' }, via())).status).toBe(403)
+    expect((await call('POST', '/api/admin/smtp', { user: 'a@b.vn', pass: '12345678' }, via())).status).toBe(403)
+    expect((await call('GET', '/api/admin/settings', undefined, via())).status).toBe(403)
+    expect((await call('POST', '/api/admin/update', { email: EMAIL, machine: M, manager: false }, via())).status).toBe(403)
+    expect((await mark(true, 'constructor')).status).toBe(404)
+  })
+
+  it('địa chỉ đang bị khoá vì sai mật khẩu thì máy chính vẫn vào được', async () => {
+    await mark(true)
+    for (let i = 0; i < 8; i++) await call('GET', '/api/admin/booths', undefined, { authorization: 'Bearer sai' })
+    expect((await call('GET', '/api/admin/booths')).status).toBe(429)
+    expect((await call('GET', '/api/admin/booths', undefined, via())).status).toBe(200)
+  })
+})

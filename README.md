@@ -10,6 +10,7 @@ Phần mềm photobooth chạy trên Windows và macOS, dành cho dịch vụ ch
 - **Máy ảnh**: Canon, Sony qua USB (SDK chính hãng) và Lumix, Nikon, Fuji qua USB (gphoto2), đều có live view (chương trình điều khiển C++ trên SDK chính hãng, xem `native/README.md`), hoặc webcam / thẻ HDMI capture.
 - **In**: in thẳng không hiện hộp thoại, khổ 4x6, 300 dpi, đếm số tờ đã in theo sự kiện.
 - **Chia sẻ QR**: app tự mở một trang web nhỏ trong mạng Wi‑Fi tại sự kiện, khách quét QR là tải được ảnh in và từng ảnh lẻ, không cần internet.
+- **Quản lý trong app**: máy được đặt làm máy chính mở được trang quản lý ngay trong Admin (xem `server/HUONG-DAN-NAS.md`).
 - **Hỗ trợ từ xa**: bật trong Admin > Hệ thống, rồi chỉnh máy in, máy ảnh, khung, sự kiện, cài đặt và xem album từ trang quản lý trên NAS (xem `server/HUONG-DAN-NAS.md`).
 - **Quản trị**: chạm 5 lần vào góc trên bên trái màn chào, nhập PIN (mặc định `1234`).
 

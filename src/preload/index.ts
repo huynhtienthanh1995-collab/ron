@@ -117,6 +117,11 @@ const api: RonBoothApi = {
     drawDone: (id, result) => inv(IPC.remoteDrawDone, id, result),
     onHome: (cb) => on(IPC.remoteHome, cb)
   },
+  manager: {
+    show: (r) => inv(IPC.managerShow, r),
+    move: (r) => inv(IPC.managerMove, r),
+    hide: () => inv(IPC.managerHide)
+  },
   app: {
     version: () => inv(IPC.appVersion),
     platform: () => inv(IPC.appPlatform),

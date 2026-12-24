@@ -16,14 +16,20 @@ import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
 import { RemoteSection } from '../components/Remote'
+import { ManagerTab } from '../components/Manager'
 
 const isWin = navigator.userAgent.includes('Windows')
 
 export default function Admin(): React.JSX.Element {
   const nav = useNavigate()
   const [version, setVersion] = useState('')
+  const [manager, setManager] = useState(false)
   useEffect(() => {
     void window.ronbooth.app.version().then(setVersion)
+    const { license } = window.ronbooth
+    void license.status().then((s) => setManager(s.manager === true))
+    // Hỏi lại máy chủ để thấy ngay khi máy này vừa được đặt làm máy chính hoặc vừa bị bỏ quyền.
+    void license.refresh().then((s) => setManager(s.manager === true))
   }, [])
   return (
     <div className="admin">
@@ -43,6 +49,7 @@ export default function Admin(): React.JSX.Element {
         <NavLink to="/admin/album">Album Drive / NAS</NavLink>
         <NavLink to="/admin/license">Bản quyền</NavLink>
         <NavLink to="/admin/system">Hệ thống</NavLink>
+        {manager && <NavLink to="/admin/manager">Quản lý</NavLink>}
         <div className="spacer" />
         <button className="primary" onClick={() => nav('/')}>
           Vào chế độ chụp
@@ -61,6 +68,7 @@ export default function Admin(): React.JSX.Element {
           <Route path="album" element={<AlbumTab />} />
           <Route path="license" element={<LicenseTab />} />
           <Route path="system" element={<SystemTab />} />
+          {manager && <Route path="manager" element={<ManagerTab />} />}
         </Routes>
       </main>
     </div>

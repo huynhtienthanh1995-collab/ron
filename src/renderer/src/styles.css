@@ -103,6 +103,10 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .admin aside .spacer { flex: 1; }
 .admin aside small { color: var(--muted); margin-top: 8px; text-align: center; }
 .admin main { flex: 1; overflow: auto; padding: 28px 36px; }
+.admin main:has(.manager) { padding: 0; overflow: hidden; }
+.manager { height: 100%; display: flex; flex-direction: column; }
+.manager-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 24px; border-bottom: 1px solid var(--line); }
+.manager-box { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .panel { display: flex; flex-direction: column; gap: 16px; max-width: 1000px; }
 .panel h2 { margin: 0; }
 .panel label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 14px; }

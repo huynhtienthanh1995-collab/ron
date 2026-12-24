@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, ShareMenu } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AlbumStatus, BoothEvent, PaperKind, Settings, Template } from '@shared/types'
 import { paperInches, validateSlots } from '@shared/layout'
@@ -10,6 +10,7 @@ import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
 import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
+import { ManagerView } from './manager-view'
 import { RemoteClient } from './remote'
 import { noteError, RemoteRunner } from './remote-run'
 import { issueKey, License, ownerKeyFile } from './license'
@@ -196,6 +197,8 @@ const remote = new RemoteClient({
   run: (cmd, file) => runner.run(cmd, file)
 })
 
+const manager = new ManagerView(() => mainWindow, () => license.session())
+
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
 function albumJob(run: (folders: string[], originals: boolean) => Promise<{ copied: number; errors: string[] }>): Promise<AlbumStatus> {
   const job = albumBusy.then(async () => {
@@ -268,6 +271,10 @@ function createWindow(): void {
   if (process.env.ELECTRON_RENDERER_URL) void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
   mainWindow.on('closed', () => (mainWindow = null))
+  // Giao diện tải lại thì trang quản lý đang mở phải biến mất theo.
+  mainWindow.webContents.on('did-start-navigation', (d) => {
+    if (d.isMainFrame && !d.isSameDocument) manager.hide()
+  })
 }
 
 async function startShare(): Promise<void> {
@@ -587,6 +594,10 @@ function registerIpc(): void {
     void remote.poke()
     return null
   })
+
+  ipcMain.handle(IPC.managerShow, (_e, r: Rectangle) => manager.show(r))
+  ipcMain.handle(IPC.managerMove, (_e, r: Rectangle) => manager.move(r))
+  ipcMain.handle(IPC.managerHide, () => manager.hide())
 
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)

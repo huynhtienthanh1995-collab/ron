@@ -16,6 +16,13 @@ import type {
 } from './types'
 
 /** API mà preload đưa ra cho giao diện qua window.ronbooth. */
+export interface ManagerRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface RonBoothApi {
   settings: {
     get(): Promise<Settings>
@@ -142,6 +149,13 @@ export interface RonBoothApi {
     drawDone(id: number, result: { ok: boolean; value: unknown }): Promise<void>
     onHome(cb: () => void): () => void
   }
+  /** Trang quản lý trên máy chủ, chỉ mở được ở máy chính. Vùng hiển thị tính theo px của giao diện. */
+  manager: {
+    /** Trả về câu báo lỗi hoặc null. */
+    show(rect: ManagerRect): Promise<string | null>
+    move(rect: ManagerRect): Promise<void>
+    hide(): Promise<void>
+  }
   app: {
     version(): Promise<string>
     platform(): Promise<string>
@@ -222,6 +236,9 @@ export const IPC = {
   remoteDraw: 'remote:draw',
   remoteDrawDone: 'remote:draw-done',
   remoteHome: 'remote:home',
+  managerShow: 'manager:show',
+  managerMove: 'manager:move',
+  managerHide: 'manager:hide',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',
