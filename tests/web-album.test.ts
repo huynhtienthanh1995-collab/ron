@@ -42,7 +42,7 @@ const login = async (email: string, machineCode: string): Promise<RemoteSession>
 }
 const start = async (port = 0): Promise<void> => {
   const h = createApp({
-    dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free, checkGuest: async () => guestReply,
+    dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free, checkGuest: async () => guestReply, guestHosts: ['san.ron.vn'],
     sendMail: async (_to: string, _s: string, text: string) => void (code = /\b\d{6}\b/.exec(text)![0])
   })
   app = h
@@ -349,6 +349,12 @@ describe('Trang web tải ảnh', () => {
     for (const p of ['/', '/admin', '/api/setup', '/api/update?platform=win-x64']) expect((await as('anh.ron.vn', p)).status).toBe(404)
     expect((await as('anh.ron.vn', '/api/auth/request', 'POST')).status).toBe(404)
     expect((await fetch(`${base}/admin`)).status).toBe(200)
+    // Tên miền khai báo sẵn bị chặn cả khi chưa đặt làm địa chỉ mã QR.
+    for (const h of ['san.ron.vn', 'SAN.ron.vn:443', 'san.ron.vn.']) {
+      expect((await as(h, '/admin')).status).toBe(404)
+      expect((await as(h, '/api/admin/customers')).status).toBe(404)
+      expect((await as(h, `/a/${id}`)).status).toBe(200)
+    }
     // Mất mạng và mở lại app vẫn nhớ tên miền.
     const port = Number(new URL(base).port)
     stopServer()

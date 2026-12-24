@@ -29,7 +29,9 @@ const app = createApp({
   adminPassword: env.ADMIN_PASSWORD || undefined,
   trialDays: Number(env.TRIAL_DAYS ?? 7),
   makeMailer,
-  sendMail
+  sendMail,
+  // Tên miền chỉ mở trang ảnh của khách, không mở trang quản lý.
+  guestHosts: (env.GUEST_HOSTS ?? 'photo.ronentertainment.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
 })
 const port = Number(env.PORT ?? 8787)
 await listen(app, port)

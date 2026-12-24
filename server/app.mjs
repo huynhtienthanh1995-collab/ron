@@ -116,11 +116,13 @@ export function createApp(opts) {
   // ---- Tên miền riêng cho trang của khách (vd. https://anh.tenmien.vn) ----
   const hostOf = (h) => {
     try {
-      return new URL(`http://${h}`).hostname
+      return new URL(`http://${h}`).hostname.replace(/\.$/, '')
     } catch {
       return ''
     }
   }
+  /** Tên miền chỉ dành cho khách: khai báo sẵn (chặn cả khi chưa đặt làm địa chỉ mã QR) hoặc đang dùng cho mã QR. */
+  const isGuestHost = (host) => Boolean(host) && (opts.guestHosts?.includes(host) || (Boolean(cfg.guestUrl) && host === new URL(cfg.guestUrl).hostname))
   const guestToken = crypto.randomBytes(16).toString('base64url')
   const checkGuest =
     opts.checkGuest ??
@@ -437,7 +439,7 @@ export function createApp(opts) {
     const host = hostOf(req.headers.host)
     if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
     // Tên miền của khách chỉ mở trang ảnh, không mở trang quản lý hay đường của booth.
-    if (cfg.guestUrl && host === new URL(cfg.guestUrl).hostname && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname))) return albums.nothing(res)
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname))) return albums.nothing(res)
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(adminPage())
