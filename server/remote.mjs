@@ -12,6 +12,9 @@ const LOG_MAX = 50
 /** Ảnh, danh sách chuyển qua máy chủ chỉ giữ trong bộ nhớ chừng này rồi bỏ. */
 const KEEP_MS = 5 * 60000
 const MEMORY_MAX = 120e6
+/** Người xem thôi hỏi hình chừng này thì coi như đã đóng trang. */
+const LIVE_IDLE_MS = 8000
+const LIVE_WAIT_MS = 3000
 const SAVE_EVERY = 5 * 60000
 
 const str = (v, n = 200) => String(v ?? '').slice(0, n)
@@ -26,6 +29,7 @@ export function cleanStatus(s = {}) {
   return {
     level: num(s.level),
     photos: s.photos === true,
+    live: s.live === true,
     albumUrl: /^https?:\/\/\S+$/.test(str(s.albumUrl, 500)) ? str(s.albumUrl, 500) : '',
     name: str(s.name, 100),
     version: str(s.version, 30),
@@ -80,6 +84,7 @@ export function cleanCommand(type, a = {}) {
     case 'camera.driver':
       return DRIVERS.includes(a?.driver) ? { driver: a.driver, force: a.force === true } : null
     case 'app.update':
+    case 'live.start':
       return {}
     default:
       return FORWARD.has(type) && a && typeof a === 'object' && !Array.isArray(a) ? a : null
@@ -98,8 +103,17 @@ export function createRemote({ db, now }) {
   /** File trang quản lý tải lên cho booth, chỉ trong bộ nhớ. */
   const files = new Map()
 
+  /** Hình trực tiếp: mỗi booth chỉ giữ khung mới nhất, trong bộ nhớ: khoá booth → { jpeg, rotate, seq, at, watchedAt, waiters }. */
+  const lives = new Map()
+  const watched = (l) => l.waiters.size > 0 || now() - l.watchedAt < LIVE_IDLE_MS
+  const liveOf = (key) => {
+    if (!lives.has(key)) lives.set(key, { jpeg: null, rotate: 0, seq: 0, at: 0, watchedAt: now(), waiters: new Set() })
+    return lives.get(key)
+  }
+
   /** Bỏ nội dung quá hạn hoặc khi bộ nhớ tạm quá đầy (bỏ cái cũ trước). */
   function sweep() {
+    for (const [key, l] of lives) if (!watched(l)) lives.delete(key)
     let total = 0
     for (const [map, size] of [[jobs, (j) => j.data?.length ?? 0], [files, (f) => f.data.length]]) {
       for (const [id, x] of [...map].reverse()) {
@@ -220,6 +234,41 @@ export function createRemote({ db, now }) {
       const b = booths[j.key]
       if (b) expire(b)
       return { state: j.c.state, message: j.c.message ?? '', data: ['done', 'failed'].includes(j.c.state) ? j.data : null }
+    },
+
+    /** Booth gửi một khung hình (hoặc rỗng để hỏi thăm). Trả về còn ai xem không; không còn thì xoá hình luôn. */
+    putLive(email, machine, jpeg, rotate) {
+      const key = keyOf(email, machine)
+      const l = lives.get(key)
+      if (!l) return false
+      if (!booths[key]?.enabled || !watched(l)) {
+        lives.delete(key)
+        return false
+      }
+      if (jpeg.length) {
+        Object.assign(l, { jpeg, rotate, seq: l.seq + 1, at: now() })
+        for (const wake of l.waiters) wake()
+      }
+      return true
+    },
+    /** Người xem chờ khung hình mới hơn `after`. null: booth không cho xem; jpeg null: chưa có hình mới. */
+    async watchLive(email, machine, after) {
+      const b = booths[keyOf(email, machine)]
+      if (!b?.enabled || !b.status?.live || !db.data.customers[email]?.machines[machine]) return null
+      const l = liveOf(keyOf(email, machine))
+      if (l.seq === after || !l.jpeg) {
+        await new Promise((done) => {
+          const wake = () => {
+            clearTimeout(t)
+            l.waiters.delete(wake)
+            done()
+          }
+          const t = setTimeout(wake, LIVE_WAIT_MS)
+          l.waiters.add(wake)
+        })
+      }
+      l.watchedAt = now()
+      return l.seq !== after && l.jpeg ? l : { jpeg: null }
     },
 
     putFile(email, machine, buf) {

@@ -143,8 +143,10 @@ export interface RonBoothApi {
     info(): Promise<RemoteInfo>
     /** Bật/tắt, cần đúng PIN. Trả về câu báo lỗi hoặc null. */
     setEnabled(on: boolean, pin: string): Promise<string | null>
-    /** Bật/tắt riêng phần xem ảnh đã chụp từ xa. */
-    setPhotos(on: boolean, pin: string): Promise<string | null>
+    /** Bật/tắt riêng phần xem ảnh đã chụp hoặc hình trực tiếp từ xa. */
+    setAllow(what: 'photos' | 'live', on: boolean, pin: string): Promise<string | null>
+    /** Báo khi có người bắt đầu / thôi xem hình trực tiếp. */
+    onWatching(cb: (on: boolean) => void): () => void
     onDraw(cb: (id: number, job: RemoteDrawJob) => void): () => void
     drawDone(id: number, result: { ok: boolean; value: unknown }): Promise<void>
     onHome(cb: () => void): () => void
@@ -232,7 +234,8 @@ export const IPC = {
   settingsChanged: 'settings:changed',
   remoteInfo: 'remote:info',
   remoteSetEnabled: 'remote:set-enabled',
-  remoteSetPhotos: 'remote:set-photos',
+  remoteSetAllow: 'remote:set-allow',
+  remoteWatching: 'remote:watching',
   remoteDraw: 'remote:draw',
   remoteDrawDone: 'remote:draw-done',
   remoteHome: 'remote:home',

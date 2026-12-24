@@ -23,6 +23,8 @@ interface Ctx {
   window: () => BrowserWindow | null
   /** Lưu cài đặt và áp dụng ngay (đổi máy ảnh, trang chia sẻ, toàn màn hình...). */
   applySettings(patch: Partial<Settings>): Promise<void>
+  /** Bắt đầu gửi hình trực tiếp cho người đang xem. */
+  startLive(): Promise<void>
   /** Lưu sự kiện và tạo album của sự kiện. */
   saveEvent(ev: BoothEvent): void
   testPrint(printer: string | undefined, size: string | undefined, strip: boolean, inches: [number, number], image: string, devmode?: string): Promise<{ ok: boolean; error?: string; note?: string }>
@@ -89,7 +91,7 @@ export class RemoteRunner {
   }
 
   /** Khách đang ở màn chụp. */
-  private busy(): boolean {
+  busy(): boolean {
     return /#\/booth/.test(this.c.window()?.webContents.getURL() ?? '')
   }
 
@@ -110,6 +112,7 @@ export class RemoteRunner {
     return {
       level: REMOTE_LEVEL,
       photos: s.remote?.photos === true,
+      live: s.remote?.live === true,
       albumUrl: ev?.albumUrl ?? '',
       name: os.hostname(),
       version: app.getVersion(),
@@ -141,7 +144,7 @@ export class RemoteRunner {
   }
 
   /** Nhờ giao diện vẽ giúp (cần canvas). Không trả lời nghĩa là màn hình app bị treo. */
-  private draw<T>(job: RemoteDrawJob): Promise<T> {
+  draw<T>(job: RemoteDrawJob): Promise<T> {
     const win = this.c.window()
     if (!win) throw new Error('Cửa sổ RonBooth đang đóng.')
     const id = this.nextDraw++
@@ -434,6 +437,9 @@ export class RemoteRunner {
           app.quit()
         }, 5000)
         return 'Đang mở lại app, khoảng nửa phút sau booth kết nối lại.'
+      case 'live.start':
+        await this.c.startLive()
+        return 'Đang gửi hình trực tiếp.'
       case 'template.overlay':
         return this.overlay(cmd, await file(cmd.file))
       case 'album.list':

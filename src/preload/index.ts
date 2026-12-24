@@ -112,7 +112,8 @@ const api: RonBoothApi = {
   remote: {
     info: () => inv(IPC.remoteInfo),
     setEnabled: (v, pin) => inv(IPC.remoteSetEnabled, v, pin),
-    setPhotos: (v, pin) => inv(IPC.remoteSetPhotos, v, pin),
+    setAllow: (what, v, pin) => inv(IPC.remoteSetAllow, what, v, pin),
+    onWatching: (cb) => on(IPC.remoteWatching, cb),
     onDraw: (cb) => on(IPC.remoteDraw, cb),
     drawDone: (id, result) => inv(IPC.remoteDrawDone, id, result),
     onHome: (cb) => on(IPC.remoteHome, cb)

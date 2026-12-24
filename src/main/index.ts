@@ -11,6 +11,7 @@ import { listUsbCameras, pickDriver } from './camera/detect'
 import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
 import { ManagerView } from './manager-view'
+import { LiveStream } from './live-stream'
 import { RemoteClient } from './remote'
 import { noteError, RemoteRunner } from './remote-run'
 import { issueKey, License, ownerKeyFile } from './license'
@@ -20,7 +21,7 @@ import { winDriverSetup } from './print-win'
 import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
-import { Store } from './store'
+import { dataUrlToBuffer, Store } from './store'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
@@ -188,12 +189,30 @@ function saveEvent(ev: BoothEvent): BoothEvent {
   return saved
 }
 
-const runner = new RemoteRunner({ store, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent })
+const runner: RemoteRunner = new RemoteRunner({ store, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start() })
+const live: LiveStream = new LiveStream({
+  session: () => license.session(),
+  allowed: () => store.getSettings().remote?.enabled === true && store.getSettings().remote?.live === true,
+  busy: () => runner.busy(),
+  native: () => camera.status().driver !== 'webcam',
+  rotate: () => store.getSettings().camera.rotate ?? 0,
+  watch: (cb) => camera.watch(cb),
+  unwatch: () => camera.unwatch(),
+  webcam: async () => dataUrlToBuffer(await runner.draw<string>({ kind: 'live' })),
+  webcamStop: () => void (mainWindow && runner.draw({ kind: 'live-stop' }).catch(() => undefined)),
+  shrink: (jpeg) => {
+    if (jpeg.length < 50000) return jpeg
+    const img = nativeImage.createFromBuffer(jpeg)
+    return img.isEmpty() ? jpeg : (img.getSize().width > 640 ? img.resize({ width: 640, quality: 'good' }) : img).toJPEG(60)
+  },
+  onWatching: (on) => mainWindow?.webContents.send(IPC.remoteWatching, on)
+})
 const remote = new RemoteClient({
   session: () => license.session(),
   enabled: () => store.getSettings().remote?.enabled === true,
   status: () => runner.status(),
   photos: () => store.getSettings().remote?.photos === true,
+  live: () => store.getSettings().remote?.live === true,
   run: (cmd, file) => runner.run(cmd, file)
 })
 
@@ -587,10 +606,11 @@ function registerIpc(): void {
     return null
   })
 
-  ipcMain.handle(IPC.remoteSetPhotos, (_e, on: boolean, pin: string) => {
+  ipcMain.handle(IPC.remoteSetAllow, (_e, what: 'photos' | 'live', on: boolean, pin: string) => {
     const s = store.getSettings()
     if (String(pin) !== s.adminPin) return 'Sai mã PIN'
-    store.setSettings({ remote: { enabled: s.remote?.enabled === true, photos: on === true } })
+    if (what !== 'photos' && what !== 'live') return 'Không có mục này'
+    store.setSettings({ remote: { enabled: s.remote?.enabled === true, photos: s.remote?.photos === true, live: s.remote?.live === true, [what]: on === true } })
     void remote.poke()
     return null
   })

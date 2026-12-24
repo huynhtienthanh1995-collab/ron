@@ -25,6 +25,7 @@ const CMD = {
   'camera.driver': a => 'Đổi nguồn ảnh sang ' + CAM[a.driver],
   'app.update': () => 'Cập nhật app',
   'app.restart': () => 'Mở lại app',
+  'live.start': () => 'Xem hình trực tiếp',
   'camera.set': () => 'Chỉnh máy ảnh',
   'printer.size': () => 'Đổi khổ giấy',
   'settings.save': () => 'Cài đặt',
@@ -121,7 +122,7 @@ function printerRow(b, p) {
 function boothCard(key) {
   const el = $('<details class="booth"><summary></summary><div class="in"><div class="sub"></div><div data-tab="main" style="display:flex;flex-direction:column;gap:18px"><section data-info></section>'
     + '<div class="row"><button data-update>Cập nhật app</button></div>'
-    + '<section><h3>Máy ảnh</h3><div class="row"><span data-cam></span><select data-driver aria-label="Nguồn ảnh"></select><button data-re>Kết nối lại máy ảnh</button></div><div data-props></div></section>'
+    + '<section><h3>Máy ảnh</h3><div class="row"><span data-cam></span><select data-driver aria-label="Nguồn ảnh"></select><button data-re>Kết nối lại máy ảnh</button></div><div data-live></div><div data-props></div></section>'
     + '<section><h3>Máy in</h3><div class="row"><span data-pstate></span><button data-penable></button></div><div data-printers></div></section>'
     + '<section><h3>Nhật ký thao tác</h3><div class="log" data-log></div></section></div></div></details>').firstChild
   el.dataset.key = key
@@ -136,6 +137,8 @@ function boothCard(key) {
   q('[data-penable]').onclick = () => send(b, 'printer.enable', { enabled: !b.status.printEnabled })
   const props = cameraProps(() => b)
   q('[data-props]').append(props.box)
+  const live = livePlayer(() => b)
+  q('[data-live]').append(live.box)
   const panels = { frames: framesPanel(() => b), events: eventsPanel(() => b), album: albumPanel(() => b), settings: settingsPanel(() => b) }
   const TABS = [['main', 'Tổng quan'], ['frames', 'Khung'], ['events', 'Sự kiện'], ['album', 'Album'], ['settings', 'Cài đặt']]
   for (const [k, p] of Object.entries(panels)) { const s = document.createElement('div'); s.dataset.tab = k; s.hidden = true; s.append(p.box); q('.in').append(s) }
@@ -171,9 +174,10 @@ function boothCard(key) {
       drawn = sig
       box.replaceChildren(...b.status.printers.map(p => printerRow(b, p)))
     }
+    live.lock()
     for (const p of [props, ...Object.values(panels)]) p.lock()
     props.box.hidden = b.status.camera.driver === 'webcam' || !b.status.camera.connected || !(b.status.level >= 2)
-    q('[data-tab=main]').querySelectorAll('button,select,input').forEach(x => { if (!props.box.contains(x)) x.disabled = !b.online })
+    q('[data-tab=main]').querySelectorAll('button,select,input').forEach(x => { if (!props.box.contains(x) && !live.box.contains(x)) x.disabled = !b.online })
   }
   return el
 }

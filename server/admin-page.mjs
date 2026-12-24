@@ -1,6 +1,7 @@
 // Trang quản lý khách (một file HTML, gọi API bằng mật khẩu quản lý).
 import { boothsCss, boothsJs } from './admin-booths.mjs'
 import { editorCss, editorJs } from './admin-editor.mjs'
+import { liveCss, liveJs } from './admin-live.mjs'
 
 export const adminPage = () => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -20,7 +21,7 @@ th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vert
 .small{color:var(--muted);font-size:12px}.acts{display:flex;flex-wrap:wrap;gap:6px}.acts button{padding:4px 9px;font-size:13px}
 code{font-size:12px}
 .ask{background:var(--panel);color:#eee;border:1px solid var(--line);border-radius:14px;padding:20px;width:min(380px,90vw)}.ask::backdrop{background:rgba(0,0,0,.6)}.ask form,.ask label{display:flex;flex-direction:column;gap:12px}
-${boothsCss}${editorCss}</style></head><body>
+${boothsCss}${editorCss}${liveCss}</style></head><body>
 <div id="app"></div>
 <script>
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d }
@@ -87,18 +88,20 @@ function state(c, now) {
 }
 async function act(email, body) { await call('POST', '/api/admin/update', { email, ...body }); load() }
 function head(tab) {
-  const h = $('<header><b>RONBOOTH</b><h1>' + (tab === 'booths' ? 'Booth từ xa' : 'Quản lý khách') + '</h1>' + (tab === 'booths' ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>Khách</button><button data-t2>Booth từ xa</button></nav>')
+  const h = $('<header><b>RONBOOTH</b><h1>' + (tab === 'booths' ? 'Booth từ xa' : tab === 'live' ? 'Hình trực tiếp' : 'Quản lý khách') + '</h1>' + (tab ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>Khách</button><button data-t2>Booth từ xa</button><button data-t3>Hình trực tiếp</button></nav>')
   if (viaApp) h.querySelector('[data-out]').remove()
   else h.querySelector('[data-out]').onclick = () => { sessionStorage.removeItem('pw'); location.reload() }
   h.querySelector('[data-t1]').onclick = () => go('')
   h.querySelector('[data-t2]').onclick = () => go('booths')
-  h.querySelector(tab === 'booths' ? '[data-t2]' : '[data-t1]').className = 'on'
+  h.querySelector('[data-t3]').onclick = () => go('live')
+  h.querySelector(tab === 'booths' ? '[data-t2]' : tab === 'live' ? '[data-t3]' : '[data-t1]').className = 'on'
   return h
 }
 function go(tab) { history.replaceState(null, '', location.pathname + (tab ? '#' + tab : '')); open_() }
-function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else load().catch(() => {}) }
+function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else if (location.hash === '#live') loadLive(); else load().catch(() => {}) }
 ${boothsJs}
 ${editorJs}
+${liveJs}
 async function load() {
   const { customers, now } = await call('GET', '/api/admin/customers')
   const n = (f) => customers.filter(f).length

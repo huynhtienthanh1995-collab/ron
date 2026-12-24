@@ -13,6 +13,7 @@ interface Deps {
   enabled(): boolean
   status(): Promise<RemoteStatus>
   photos?(): boolean
+  live?(): boolean
   /** Làm một lệnh, trả về câu báo kết quả (kèm nội dung nếu có); lỗi thì ném ra. */
   run(cmd: RemoteCommand, file: (id: string) => Promise<Buffer>): Promise<RemoteReply>
   /** Đổi thời gian chờ khi kiểm thử. */
@@ -40,7 +41,7 @@ export class RemoteClient {
   constructor(private readonly deps: Deps) {}
 
   info(): RemoteInfo {
-    return { enabled: this.deps.enabled(), photos: this.deps.photos?.() === true, signedIn: !!this.deps.session(), ...this.info_ }
+    return { enabled: this.deps.enabled(), photos: this.deps.photos?.() === true, live: this.deps.live?.() === true, signedIn: !!this.deps.session(), ...this.info_ }
   }
 
   /** Bắt đầu, hoặc gọi ngay sau khi bật/tắt. */

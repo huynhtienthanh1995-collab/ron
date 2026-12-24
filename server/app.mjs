@@ -268,6 +268,26 @@ export function createApp(opts) {
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': f.length, 'cache-control': 'no-store' })
       res.end(f)
     },
+    /** Hình trực tiếp từ booth: chỉ giữ khung mới nhất trong bộ nhớ, không ghi lại. */
+    async 'POST /api/remote/live'(req, _res, _url, send) {
+      const who = boothHeader(req)
+      if (who.error) return send(...who.error)
+      const body = await readBody(req, 500000)
+      if (!body) return send(413, { error: 'Quá lớn.' })
+      if (body.length && (body[0] !== 0xff || body[1] !== 0xd8)) return send(400, { error: 'Không phải ảnh JPEG.' })
+      const rotate = Number(req.headers['x-rotate'])
+      return send(200, { watch: remote.putLive(who.email, who.machine, body, [90, 180, 270].includes(rotate) ? rotate : 0) })
+    },
+    async 'GET /api/admin/booth-live'(_req, res, url, send) {
+      const l = await remote.watchLive(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? '', Number(url.searchParams.get('after')))
+      if (!l) return send(404, { error: 'Booth không cho xem hình trực tiếp.' })
+      if (!l.jpeg) {
+        res.writeHead(204, { 'cache-control': 'no-store' })
+        return res.end()
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': l.jpeg.length, 'cache-control': 'no-store', 'x-seq': String(l.seq), 'x-rotate': String(l.rotate) })
+      res.end(l.jpeg)
+    },
     async 'GET /api/admin/booth-result'(_req, res, url, send) {
       const r = remote.result(url.searchParams.get('id') ?? '')
       if (!r) return send(404, { error: 'Kết quả đã hết hạn, làm lại.' })
@@ -297,10 +317,18 @@ export function createApp(opts) {
   /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
   const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings'].includes(path) || (path === '/api/admin/update' && 'manager' in body)
 
+  let lastGood = ''
   const checkAdmin = (req) => {
     const h = req.headers.authorization ?? ''
     const pw = h.replace(/^Bearer /, '')
-    if (cfg.adminHash) return pw.length > 0 && pwOk(pw, cfg.adminHash)
+    if (cfg.adminHash) {
+      // Dò mật khẩu cố ý chậm (scrypt); trang quản lý hỏi nhiều lần mỗi giây nên nhớ lại lần đúng gần nhất.
+      const seen = sha(cfg.adminHash + pw)
+      if (seen === lastGood) return true
+      const ok = pw.length > 0 && pwOk(pw, cfg.adminHash)
+      if (ok) lastGood = seen
+      return ok
+    }
     const given = Buffer.from(pw)
     const want = Buffer.from(opts.adminPassword ?? '')
     return want.length > 0 && given.length === want.length && crypto.timingSafeEqual(given, want)

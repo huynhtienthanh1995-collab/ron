@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { Settings } from '@shared/types'
 import { grabFrame, openWebcam, stopStream } from '../lib/webcam'
+import { setShownVideo } from '../lib/live-source'
 import { friendlyError } from '../lib/errors'
 import { rotateDataUrl } from '../lib/rotate'
 import { keyCanvas } from '../lib/chroma'
@@ -66,6 +67,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
           if (videoRef.current) {
             videoRef.current.srcObject = s
             void videoRef.current.play()
+            setShownVideo(videoRef.current)
           }
         })
         .catch((e: Error) => setError(`Không mở được camera: ${e.message}`))
@@ -75,6 +77,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     }
     return () => {
       cancelled = true
+      if (driver === 'webcam') setShownVideo(null)
       stopStream(stream)
       off?.()
       if (driver !== 'webcam') void window.ronbooth.camera.stopLiveView()

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { RemoteDrawJob, RemoteInfo } from '@shared/remote'
 import { composePrint } from '../lib/compose'
 import { analyzeOverlay } from '../lib/overlay'
+import { grabLive, stopLiveSource } from '../lib/live-source'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
 import PinPad from './PinPad'
@@ -9,7 +10,7 @@ import PinPad from './PinPad'
 /** Phần "Hỗ trợ từ xa" trong Admin: bật bằng PIN, xem lần kết nối và thao tác gần nhất. */
 export function RemoteSection(): React.JSX.Element {
   const [info, setInfo] = useState<RemoteInfo | null>(null)
-  const [askPin, setAskPin] = useState<'enabled' | 'photos' | null>(null)
+  const [askPin, setAskPin] = useState<'enabled' | 'photos' | 'live' | null>(null)
   const load = (): void => void window.ronbooth.remote.info().then(setInfo)
   useEffect(() => {
     load()
@@ -23,7 +24,7 @@ export function RemoteSection(): React.JSX.Element {
       <h3>Hỗ trợ từ xa</h3>
       <p className="hint">
         Cho phép RonBooth xem tình trạng máy này và chỉnh cài đặt, khung, sự kiện, máy in, máy ảnh, cập nhật app qua internet. Không gửi mã PIN hay mật khẩu
-        Wi-Fi. Ảnh của khách chỉ xem được khi bật thêm mục bên dưới.
+        Wi-Fi. Ảnh đã chụp và hình máy ảnh trực tiếp chỉ xem được khi bật thêm từng mục bên dưới.
       </p>
       {info.enabled && (
         <>
@@ -54,6 +55,14 @@ export function RemoteSection(): React.JSX.Element {
           <button className="ghost" onClick={() => setAskPin('photos')}>
             {info.photos ? 'Tắt xem ảnh từ xa' : 'Cho xem ảnh từ xa'}
           </button>
+          <p className="hint">
+            {info.live
+              ? 'Đang cho xem hình máy ảnh trực tiếp từ xa, kể cả lúc khách đang chụp. Khi có người xem, màn hình booth hiện dòng "Đang được xem từ xa". Không ghi hình lại.'
+              : 'Hình máy ảnh trực tiếp: không cho xem từ xa.'}
+          </p>
+          <button className="ghost" onClick={() => setAskPin('live')}>
+            {info.live ? 'Tắt xem hình trực tiếp' : 'Cho xem hình trực tiếp'}
+          </button>
         </>
       )}
       {askPin && (
@@ -61,7 +70,7 @@ export function RemoteSection(): React.JSX.Element {
           onCancel={() => setAskPin(null)}
           onSubmit={async (pin) => {
             const r = window.ronbooth.remote
-            const err = await (askPin === 'enabled' ? r.setEnabled(!info.enabled, pin) : r.setPhotos(!info.photos, pin))
+            const err = await (askPin === 'enabled' ? r.setEnabled(!info.enabled, pin) : r.setAllow(askPin, !info[askPin], pin))
             if (err) return err
             setAskPin(null)
             load()
@@ -77,13 +86,17 @@ function draw(job: RemoteDrawJob): Promise<unknown> {
   if (job.kind === 'test') return Promise.resolve(testPage(job.inches, job.strip))
   if (job.kind === 'analyze') return analyzeOverlay(job.overlayPath)
   if (job.kind === 'webcams') return listVideoInputs().then((l) => l.map((d) => ({ id: d.deviceId, label: d.label || d.deviceId.slice(0, 8) })))
+  if (job.kind === 'live') return grabLive()
+  if (job.kind === 'live-stop') return Promise.resolve(stopLiveSource())
   return composePrint(job.template, job.template.slots.map(() => null), job.event, { scale: 0.18, quality: 0.75 })
 }
 
-/** Luôn chạy: vẽ tờ in thử, hình khung và đưa màn hình về màn chào khi có lệnh từ xa. */
-export function RemoteBridge(): null {
+/** Luôn chạy: vẽ giúp lệnh từ xa, đưa màn hình về màn chào, và báo cho khách biết khi có người xem trực tiếp. */
+export function RemoteBridge(): React.JSX.Element | null {
+  const [watching, setWatching] = useState(false)
   useEffect(() => {
     const offs = [
+      window.ronbooth.remote.onWatching(setWatching),
       window.ronbooth.remote.onDraw(async (id, job) => {
         const r = await draw(job).then(
           (value) => ({ ok: true, value }),
@@ -97,5 +110,5 @@ export function RemoteBridge(): null {
     ]
     return () => offs.forEach((off) => off())
   }, [])
-  return null
+  return watching ? <div className="watching">● Đang được xem từ xa</div> : null
 }

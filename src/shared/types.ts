@@ -170,6 +170,8 @@ export interface Settings {
     enabled: boolean
     /** Cho xem ảnh đã chụp từ xa (công tắc riêng, mặc định tắt). */
     photos?: boolean
+    /** Cho xem hình máy ảnh trực tiếp từ xa (công tắc riêng, mặc định tắt). */
+    live?: boolean
   }
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number

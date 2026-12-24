@@ -60,6 +60,13 @@ Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở
 - Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.
 - Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows, nút xoay chế độ và zoom của máy ảnh, thư mục lưu album.
 
+## Hình trực tiếp từ booth
+Booth cần bản 0.1.12 trở lên. Trên booth: Admin → Hệ thống → **Cho xem hình trực tiếp**, nhập PIN. Sau đó mở `/admin` → **Hình trực tiếp**.
+
+- Khoảng 5 hình/giây, còn 3 hình/giây khi khách đang chụp. Mỗi booth tốn chừng 1 đến 2 Mbps tải lên khi có người xem, không ai xem thì không gửi.
+- Máy chủ chỉ giữ khung hình mới nhất trong bộ nhớ, không ghi lại. Mỗi lần xem có ghi vào nhật ký thao tác.
+- Màn hình booth hiện "Đang được xem từ xa" khi có người xem. Trang tự dừng sau 30 phút.
+
 ## Mở trang quản lý ngay trong app (máy chính)
 1. Trên máy của bạn: RonBooth 0.1.11 trở lên, Admin → Bản quyền, đăng nhập bằng email và xem **Mã máy**.
 2. Mở `/admin` bằng trình duyệt → **Khách**, tìm đúng mã máy đó, bấm **đặt làm máy chính**.

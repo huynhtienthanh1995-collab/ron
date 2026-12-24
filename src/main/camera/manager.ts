@@ -14,6 +14,11 @@ import type { CameraDriver } from './types'
 export class CameraManager {
   private driver: CameraDriver | null = null
   private kind: CameraDriverKind = 'webcam'
+  /** Người nhận hình: màn hình booth và người xem từ xa. Máy ảnh chỉ chạy một luồng live view chung cho cả hai. */
+  private local: ((jpeg: Buffer) => void) | null = null
+  private watcher: ((jpeg: Buffer) => void) | null = null
+  /** Bật/tắt live view lần lượt, để hai bên không mở chồng lên nhau. */
+  private lane: Promise<unknown> = Promise.resolve()
 
   constructor(private helperRoot: string) {}
 
@@ -52,13 +57,47 @@ export class CameraManager {
   }
 
   async startLiveView(onFrame: (jpeg: Buffer) => void): Promise<void> {
-    if (!this.driver) return
-    if (!this.driver.status().connected) await this.driver.connect()
-    await this.driver.startLiveView(onFrame)
+    this.local = onFrame
+    await this.queue(async () => {
+      if (!this.driver) return
+      if (!this.driver.status().connected) await this.driver.connect()
+      await this.driver.startLiveView(this.fan)
+    })
   }
 
   async stopLiveView(): Promise<void> {
-    await this.driver?.stopLiveView()
+    this.local = null
+    await this.queue(() => this.stopIfIdle())
+  }
+
+  /** Xem ké live view từ xa. Màn hình booth đang chạy live view thì dùng chung, không mở lại. */
+  async watch(onFrame: (jpeg: Buffer) => void): Promise<void> {
+    this.watcher = onFrame
+    await this.queue(async () => {
+      if (!this.driver?.status().connected) throw new Error('Máy ảnh chưa kết nối.')
+      if (!this.local && this.watcher) await this.driver.startLiveView(this.fan)
+    })
+  }
+
+  async unwatch(): Promise<void> {
+    if (!this.watcher) return
+    this.watcher = null
+    await this.queue(() => this.stopIfIdle())
+  }
+
+  private fan = (jpeg: Buffer): void => {
+    this.local?.(jpeg)
+    this.watcher?.(jpeg)
+  }
+
+  private async stopIfIdle(): Promise<void> {
+    if (!this.local && !this.watcher) await this.driver?.stopLiveView()
+  }
+
+  private queue(job: () => Promise<void>): Promise<void> {
+    const run = this.lane.then(job)
+    this.lane = run.catch(() => undefined)
+    return run
   }
 
   async props(): Promise<CameraProp[]> {

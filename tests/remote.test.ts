@@ -34,6 +34,7 @@ const poll = (body: object): ReturnType<typeof call> => call('POST', '/api/remot
 const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({
   level: 2,
   photos: false,
+  live: false,
   albumUrl: '',
   name: 'BOOTH-1',
   version: '0.1.8',

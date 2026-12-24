@@ -42,6 +42,8 @@ export type RemoteCommand =
   | { type: 'app.restart'; force: boolean }
   /** Thay ảnh khung, hoặc thêm khung mới vào sự kiện đang chạy nếu `template` trống. `file`: mã file PNG chờ trên máy chủ. */
   | { type: 'template.overlay'; template: string; name: string; file: string }
+  /** Bắt đầu gửi hình trực tiếp; tự dừng khi không còn ai xem. */
+  | { type: 'live.start' }
   | { type: 'album.list'; event: string; page: number }
   /** n = 0: ảnh in; từ 1: ảnh gốc thứ n. */
   | { type: 'album.image'; event: string; session: string; n: number }
@@ -55,9 +57,12 @@ export type RemoteDrawJob =
   | { kind: 'preview'; template: Template; event: BoothEvent | null }
   | { kind: 'analyze'; overlayPath: string }
   | { kind: 'webcams' }
+  /** Một khung hình webcam nhỏ cho người xem từ xa, và lệnh đóng webcam đã mở để xem. */
+  | { kind: 'live' }
+  | { kind: 'live-stop' }
 
-/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album. */
-export const REMOTE_LEVEL = 2
+/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album; 3 = có hình trực tiếp. */
+export const REMOTE_LEVEL = 3
 export const ALBUM_PAGE = 24
 
 export interface RemotePrinter {
@@ -75,6 +80,8 @@ export interface RemoteStatus {
   level: number
   /** Booth cho xem ảnh đã chụp từ xa. */
   photos: boolean
+  /** Booth cho xem hình máy ảnh trực tiếp. */
+  live: boolean
   /** Link album Google Drive... của sự kiện đang chạy. */
   albumUrl: string
   name: string
@@ -104,6 +111,7 @@ export interface RemoteResult {
 export interface RemoteInfo {
   enabled: boolean
   photos: boolean
+  live: boolean
   /** Đã đăng nhập bằng email (cần để máy chủ nhận ra booth). */
   signedIn: boolean
   lastContact?: number
@@ -138,6 +146,7 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
       return driver ? { type, driver, force: a.force === true } : null
     }
     case 'app.update':
+    case 'live.start':
     case 'camera.props':
     case 'event.list':
     case 'settings.get':
