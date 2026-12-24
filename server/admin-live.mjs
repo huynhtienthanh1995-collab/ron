@@ -77,7 +77,7 @@ function loadLive() {
   const app = document.getElementById('app')
   app.innerHTML = ''
   app.append(...head('live').childNodes)
-  const main = el1('<main><div class="row" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><button class="pri" data-all>Xem tất cả</button><button data-none>Dừng tất cả</button><span class="small">Không ghi hình lại. Màn hình booth hiện dòng "Đang được xem từ xa" khi có người xem.</span></div><div class="small" role="status"></div><div class="lives"></div></main>')
+  const main = el1('<main><div class="row" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><button class="pri" data-all>Xem tất cả</button><button data-none>Dừng tất cả</button><span class="small">Không ghi hình lại. Góc màn hình booth hiện biểu tượng máy ảnh nhỏ khi có người xem.</span></div><div class="small" role="status"></div><div class="lives"></div></main>')
   app.append(main)
   const cells = new Map(), grid = main.querySelector('.lives'), msg = main.querySelector('[role=status]')
   main.querySelector('[data-all]').onclick = () => cells.forEach(c => { if (c.b.online && c.b.status.live) c.player.start() })

@@ -251,7 +251,7 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .cheese img { max-width: 70%; max-height: 70%; animation: cheese-pop 0.35s ease-out; }
 @keyframes cheese-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .shoot-cancel { position: absolute; top: 24px; left: 24px; z-index: 8; background: #000a; border: 1px solid #fff4; font-size: 22px; padding: 12px 22px; border-radius: 999px; }
-.mode-tag { position: absolute; top: 24px; right: 24px; z-index: 8; background: var(--accent); color: #fff; font-weight: 700; font-size: 22px; padding: 10px 20px; border-radius: 999px; }
+.mode-tag { position: absolute; top: 44px; right: 24px; z-index: 8; background: var(--accent); color: #fff; font-weight: 700; font-size: 22px; padding: 10px 20px; border-radius: 999px; }
 
 /* Chọn bộ lọc ở màn xem lại */
 .filter-pick { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; max-width: 100%; }
@@ -313,8 +313,8 @@ p.ok { color: #5fd38d; }
 .gallery-detail ~ .modal, .modal { z-index: 100; }
 .printer-box .warn { color: #ffb84d; background: #3a2a10; padding: 8px 10px; border-radius: 6px; margin: 0; }
 
-/* Báo cho khách biết có người đang xem hình máy ảnh từ xa. */
-.watching { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 60; padding: 5px 12px; border-radius: 999px; background: #000a; color: #ff9a9a; font-size: 13px; pointer-events: none; }
+/* Biểu tượng nhỏ báo có người đang xem hình máy ảnh từ xa: nằm sát góc, không bắt chạm. */
+.watching { position: fixed; right: 8px; top: 8px; z-index: 60; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #000a; color: #fff; pointer-events: none; }
 /* Canh dáng trước khi đếm ngược: cả màn hình là nút bấm, chữ nằm trên dải ảnh nhỏ */
 .pose, .pose:hover, .pose:active { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; padding: 0 24px 116px; display: flex; align-items: flex-end; justify-content: center; background: none; border: 0; border-radius: 0; transform: none; }
 .pose span { padding: 14px 34px; border-radius: 999px; background: #000a; color: #fff; font-size: 32px; font-weight: 700; text-align: center; animation: pulse 2s infinite; }

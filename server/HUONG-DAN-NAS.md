@@ -65,7 +65,7 @@ Booth cần bản 0.1.13 trở lên. Trên booth: Admin → Hệ thống → **C
 
 - Khoảng 5 hình/giây, còn 3 hình/giây khi khách đang chụp. Mỗi booth tốn chừng 1 đến 2 Mbps tải lên khi có người xem, không ai xem thì không gửi.
 - Máy chủ chỉ giữ khung hình mới nhất trong bộ nhớ, không ghi lại. Mỗi lần xem có ghi vào nhật ký thao tác.
-- Màn hình booth hiện "Đang được xem từ xa" khi có người xem. Trang tự dừng sau 30 phút.
+- Góc trên bên phải màn hình booth hiện biểu tượng máy ảnh nhỏ khi có người xem. Trang tự dừng sau 30 phút.
 
 ## Mở trang quản lý ngay trong app (máy chính)
 1. Trên máy của bạn: RonBooth 0.1.11 trở lên, Admin → Bản quyền, đăng nhập bằng email và xem **Mã máy**.

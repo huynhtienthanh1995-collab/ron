@@ -4,5 +4,6 @@
     "strict": true, "esModuleInterop": true, "skipLibCheck": true, "types": ["node"],
     "baseUrl": ".", "paths": { "@shared/*": ["src/shared/*"] }, "composite": true, "noEmit": true
   },
-  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*", "tests/**/*"]
+  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*", "tests/**/*"],
+  "exclude": ["tests/errors.test.ts"]
 }

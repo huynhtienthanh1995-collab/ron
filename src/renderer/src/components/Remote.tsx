@@ -57,7 +57,7 @@ export function RemoteSection(): React.JSX.Element {
           </button>
           <p className="hint">
             {info.live
-              ? 'Đang cho xem hình máy ảnh trực tiếp từ xa, kể cả lúc khách đang chụp. Khi có người xem, màn hình booth hiện dòng "Đang được xem từ xa". Không ghi hình lại.'
+              ? 'Đang cho xem hình máy ảnh trực tiếp từ xa, kể cả lúc khách đang chụp. Khi có người xem, góc trên bên phải màn hình booth hiện biểu tượng máy ảnh nhỏ. Không ghi hình lại.'
               : 'Hình máy ảnh trực tiếp: không cho xem từ xa.'}
           </p>
           <button className="ghost" onClick={() => setAskPin('live')}>
@@ -110,5 +110,12 @@ export function RemoteBridge(): React.JSX.Element | null {
     ]
     return () => offs.forEach((off) => off())
   }, [])
-  return watching ? <div className="watching">● Đang được xem từ xa</div> : null
+  return watching ? (
+    <div className="watching" role="img" aria-label="Đang được xem từ xa" title="Đang được xem từ xa">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="2" y="6" width="13" height="12" rx="2" />
+        <path d="M15 11l7-4v10l-7-4z" />
+      </svg>
+    </div>
+  ) : null
 }
