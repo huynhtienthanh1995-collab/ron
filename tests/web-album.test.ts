@@ -226,7 +226,7 @@ describe('Trang web tải ảnh', () => {
     expect(Number(r.headers.get('content-length'))).toBe(zip.length)
     const file = path.join(dir, 'a.zip')
     fs.writeFileSync(file, zip)
-    const list = execFileSync('python3', ['-I', '-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip());print(chr(10).join(z.namelist()))', file]).toString().trim().split('\n')
+    const list = execFileSync('python3', ['-I', '-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip());print(chr(10).join(z.namelist()))', file]).toString().trim().split(/\r?\n/)
     expect(list[0]).toBe('None')
     expect(list.slice(1).map((n) => n.replace(/\d{4}-\d\d-\d\d_\d\d\.\d\d\.\d\d_[0-9a-f]{6}/, 'X'))).toEqual(['anh-in/X.jpg', 'anh-le/X_1.jpg', 'anh-le/X_2.jpg'])
     expect((await get(2, one.key)).status).toBe(404)
