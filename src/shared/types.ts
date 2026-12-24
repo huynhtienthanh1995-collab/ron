@@ -330,3 +330,9 @@ export interface UpdateStatus {
   checkedAt?: number
   error?: string
 }
+
+/** Địa chỉ để khách gửi ảnh lên; `web`: trang trên máy chủ, mở được bằng 4G. */
+export interface UploadLink {
+  url: string
+  web: boolean
+}

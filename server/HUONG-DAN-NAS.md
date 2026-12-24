@@ -110,6 +110,7 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 - Xoá ảnh trong Admin của booth thì ảnh trên web cũng bị xoá.
 - Khi chọn **Trang web tải ảnh**, mã QR **Album cả sự kiện** (màn xem ảnh đã chụp) cũng mở trang web, thay cho Google Drive. Ai có link album đều xem được ảnh của mọi khách. Trong Admin → Sự kiện có thể ẩn mã này, chép link gửi chủ tiệc, hoặc đổi link (cần booth và máy chủ 0.1.18 trở lên).
 - Album chỉ có các lượt chụp đã đưa lên web. Mỗi booth có album riêng cho sự kiện của nó.
+- Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi chỉ nằm trong bộ nhớ của máy chủ, không ghi ra ổ đĩa, và bị xoá khi booth nhận xong. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
 - Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
 
 ### Dùng tên miền riêng cho trang ảnh

@@ -22,17 +22,17 @@ const SWEEP_EVERY = 3600000
 /** Sau chừng này mà vẫn thiếu ảnh (vd. booth không tạo được GIF) thì trang thôi báo đang chờ. */
 const WAIT_MAX = 30 * 60000
 
-const cleanTitle = (v) => String(v ?? '').trim().slice(0, 150)
-const cleanAccent = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : '#e8505b')
+export const cleanTitle = (v) => String(v ?? '').trim().slice(0, 150)
+export const cleanAccent = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : '#e8505b')
 
 const head = { 'x-robots-tag': 'noindex, nofollow, noarchive', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }
-function sendHtml(res, status, page) {
+export function sendHtml(res, status, page) {
   const nonce = crypto.randomBytes(12).toString('base64')
   res.writeHead(status, {
     ...head,
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': `default-src 'none'; img-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+    'content-security-policy': `default-src 'none'; img-src 'self' blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   })
   res.end(page(nonce))
 }
@@ -235,7 +235,7 @@ export function createAlbums({ dir, eventsDir, now, freeBytes }) {
 
     /** Trang trống cho tên miền của khách. */
     nothing(res) {
-      return sendHtml(res, 404, () => messagePage('Không có gì ở đây', 'Hãy quét mã QR trên màn hình quầy chụp ảnh để xem ảnh.'))
+      return sendHtml(res, 404, () => messagePage('Không có gì ở đây', 'Hãy quét mã QR trên màn hình quầy chụp ảnh.'))
     },
 
     /** GET /e/<mã>?p=2 : album cả sự kiện. */

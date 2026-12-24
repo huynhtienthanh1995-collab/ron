@@ -5,7 +5,10 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
-import { createAlbums, FILE_MAX } from './albums.mjs'
+import { messagePage } from './album-page.mjs'
+import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './albums.mjs'
+import { createInboxes } from './inbox.mjs'
+import { uploadPage } from './upload-page.mjs'
 import { createLockout, createRemote } from './remote.mjs'
 
 const DAY = 86400000
@@ -61,6 +64,7 @@ export function createApp(opts) {
   const remote = createRemote({ db, now })
   const lockout = createLockout({ now })
   const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, freeBytes: opts.freeBytes })
+  const inboxes = createInboxes({ now, hold: opts.inboxHold })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
     const [salt, h] = String(stored).split(':')
@@ -149,6 +153,15 @@ export function createApp(opts) {
     async 'POST /api/web/event'(b) {
       const who = webBooth(boothOf(b))
       return who.error ?? withBase(albums.event(who, b))
+    },
+    /** Booth mở màn hình "Quét mã để gửi ảnh": tạo link cho khách gửi ảnh. */
+    async 'POST /api/web/inbox'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? withBase(inboxes.open(who, b, { title: cleanTitle(b.title), accent: cleanAccent(b.accent) }))
+    },
+    async 'POST /api/web/inbox/close'(b) {
+      const who = boothOf(b)
+      return who.error ?? inboxes.close(who, String(b.id ?? ''))
     },
     /** Booth hỏi có được đưa ảnh lên web không, để tự chọn trang web làm mặc định. */
     async 'POST /api/web/status'(b) {
@@ -344,7 +357,29 @@ export function createApp(opts) {
       return boothOf({})
     }
   }
+  /** Trang của khách để gửi ảnh lên booth: GET /u/<mã> và POST /u/<mã>. */
+  async function guestUpload(req, res, url, send) {
+    const [, , id = '', extra] = url.pathname.split('/')
+    if (extra !== undefined) return albums.nothing(res)
+    if (req.method === 'POST') return send(...(await inboxes.put(id, (url.searchParams.get('k') ?? '').slice(0, 40), Number(req.headers['content-length']) || 0, (max) => readBody(req, max))))
+    const v = inboxes.view(id)
+    if (!v) return sendHtml(res, 410, () => messagePage('Mã này đã hết hạn', 'Hãy quét lại mã trên màn hình quầy chụp ảnh.'))
+    return sendHtml(res, 200, (nonce) => uploadPage({ id, ...v }, nonce))
+  }
+
   const raw = {
+    async 'GET /api/web/inbox'(req, res, url, send) {
+      const who = webBooth(boothHeader(req))
+      if (who.error) return send(...who.error)
+      const r = await inboxes.next(who, url.searchParams.get('id') ?? '', Number(url.searchParams.get('ack')) || 0, url.searchParams.has('bad'))
+      if (!r) return send(410, { error: 'Màn hình nhận ảnh đã đóng.' })
+      if (!r.photo) {
+        res.writeHead(204, { 'cache-control': 'no-store', ...(r.active ? { 'x-active': '1' } : {}) })
+        return res.end()
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': r.photo.data.length, 'cache-control': 'no-store', 'x-n': String(r.photo.n) })
+      res.end(r.photo.data)
+    },
     async 'POST /api/web/file'(req, _res, url, send) {
       const who = webBooth(boothHeader(req))
       if (who.error) return send(...who.error)
@@ -446,8 +481,10 @@ export function createApp(opts) {
     }
     const host = hostOf(req.headers.host)
     if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
-    // Tên miền của khách chỉ mở trang ảnh, không mở trang quản lý hay đường của booth.
-    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname))) return albums.nothing(res)
+    const toUpload = ['GET', 'POST'].includes(req.method) && url.pathname.startsWith('/u/')
+    // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload) return albums.nothing(res)
+    if (toUpload) return guestUpload(req, res, url, send)
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(adminPage())
@@ -545,7 +582,10 @@ export function createApp(opts) {
     }
   }
   /** Xoá ảnh khách đã hết hạn. */
-  handle.sweep = () => albums.sweep()
+  handle.sweep = () => {
+    albums.sweep()
+    inboxes.sweep()
+  }
   return handle
 }
 

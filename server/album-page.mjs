@@ -1,5 +1,5 @@
 // Giao diện trang tải ảnh của khách. Mở được trong trình duyệt điện thoại lẫn trình duyệt bên trong Zalo.
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
 /** Chữ trên nút màu của sự kiện: đen hay trắng cho dễ đọc. */
 function inkOn(hex) {
@@ -29,12 +29,14 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .grid a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#1a1a1a;margin-bottom:6px}
 .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
+.pick{position:absolute;width:1px;height:1px;opacity:0}.pick:focus-visible+.btn{outline:3px solid #fff;outline-offset:2px}
+.sent{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}.sent img{width:96px;height:96px;object-fit:cover;border-radius:8px}
 .tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
 .dot{width:36px;height:36px;margin:28px auto 16px;border:3px solid #444;border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.dot{animation-duration:4s}}`
 
-const shell = (title, accent, body, script = '', wide = false) => `<!doctype html>
+export const shell = (title, accent, body, script = '', wide = false) => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#111111">
 <title>${esc(title)}</title><style>:root{--accent:${accent};--ink:${inkOn(accent)}}

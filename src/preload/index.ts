@@ -86,13 +86,14 @@ const api: RonBoothApi = {
     airdrop: (input) => inv(IPC.shareAirdrop, input)
   },
   upload: {
-    start: () => inv(IPC.uploadStart),
+    start: (need) => inv(IPC.uploadStart, need),
     stop: () => inv(IPC.uploadStop),
     onPhoto: (cb) => {
       const h = (_e: unknown, dataUrl: string): void => cb(dataUrl)
       ipcRenderer.on(IPC.uploadPhoto, h)
       return () => ipcRenderer.off(IPC.uploadPhoto, h)
-    }
+    },
+    onChange: (cb) => on(IPC.uploadChange, cb)
   },
   album: {
     status: () => inv(IPC.albumStatus),

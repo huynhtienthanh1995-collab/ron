@@ -27,7 +27,7 @@ const THUMB = 'thumb.jpg'
 const GIF_WAIT = 2 * 60 * 1000
 
 /** Máy chủ trả lời nhưng không nhận (sai tài khoản, chưa cập nhật, đầy ổ). */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number
@@ -69,12 +69,18 @@ export class WebAlbum {
     return { signedIn: !!this.deps.session(), waiting: this.queue.read().length, error: this.error, lastOk: this.lastOk }
   }
 
+  /** Địa chỉ trang của khách. */
+  guestUrl(p: string): string {
+    return this.base(this.account().server) + p
+  }
+
   private base(server: string): string {
     const b = this.baseFile.read()
     return (b.server === server && b.base) || server
   }
 
-  private noteBase(r: Record<string, unknown>): void {
+  /** Nhớ tên miền của khách do máy chủ báo kèm trong câu trả lời. */
+  noteBase(r: Record<string, unknown>): void {
     const { server } = this.account()
     const base = typeof r.base === 'string' && /^https:\/\/[^/\s]+$/.test(r.base) ? r.base : ''
     const old = this.baseFile.read()
@@ -336,7 +342,12 @@ export class WebAlbum {
     return Buffer.from(JSON.stringify({ email, token, machineCode })).toString('base64url')
   }
 
-  private post(p: string, body: object, timeout: number): Promise<Record<string, unknown>> {
+  /** Hỏi máy chủ thay cho booth, trả về nguyên câu trả lời. */
+  get(p: string, signal: AbortSignal): Promise<Response> {
+    return fetch(this.account().server + p, { headers: { 'x-booth': this.header() }, redirect: 'error', signal })
+  }
+
+  post(p: string, body: object, timeout: number): Promise<Record<string, unknown>> {
     const { email, token, machineCode } = this.account()
     return this.send(p, JSON.stringify({ ...body, email, token, machineCode }), { 'content-type': 'application/json' }, timeout)
   }
@@ -364,7 +375,7 @@ export function keepQrChoice(cur: Settings, patch: Partial<Settings>): Partial<S
   return { ...patch, share: { ...patch.share, webDefault: true } }
 }
 
-const newId = (): string => crypto.randomBytes(16).toString('base64url')
+export const newId = (): string => crypto.randomBytes(16).toString('base64url')
 
 function same(a: Job, b: Job): boolean {
   return 'remove' in a ? 'remove' in b && a.remove === b.remove : 'sessionId' in b && a.sessionId === b.sessionId && a.eventId === b.eventId

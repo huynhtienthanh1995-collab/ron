@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink } from '@shared/types'
 import LiveView, { type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { ShareButtons } from '../components/ShareButtons'
@@ -27,7 +27,7 @@ export default function Booth(): React.JSX.Element {
   const phone = mode === 'phone'
   // Ảnh động: GIF (vài tấm nối nhau) hoặc Boomerang (clip ngắn chạy tới rồi lui), không dùng khung in.
   const motion: 'gif' | 'boomerang' | null = mode === 'gif' || mode === 'boomerang' ? mode : null
-  const [uploadUrl, setUploadUrl] = useState<string | null>(null)
+  const [uploadLink, setUploadLink] = useState<UploadLink | null>(null)
   const [uploadErr, setUploadErr] = useState<string | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [ev, setEv] = useState<BoothEvent | null>(null)
@@ -322,7 +322,7 @@ export default function Booth(): React.JSX.Element {
     const got: string[] = []
     setPhotos([])
     setUploadErr(null)
-    setUploadUrl(null)
+    setUploadLink(null)
     setQr(null)
     const off = window.ronbooth.upload.onPhoto((dataUrl) => {
       if (!alive || got.length >= need) return
@@ -338,16 +338,28 @@ export default function Booth(): React.JSX.Element {
         })
       }
     })
-    void window.ronbooth.upload.start().then(async (url) => {
+    const show = async (link: UploadLink): Promise<void> => {
+      const code = await QRCode.toDataURL(link.url, { margin: 1, width: 480 })
       if (!alive) return
-      if (!url) return setUploadErr('Chưa bật chia sẻ QR hoặc máy chưa vào mạng Wi‑Fi. Vào Admin, mục Chia sẻ để bật.')
-      setUploadUrl(url)
-      setQr(await QRCode.toDataURL(url, { margin: 1, width: 480 }))
-      setShare(await window.ronbooth.share.info())
+      setUploadLink(link)
+      setQr(code)
+    }
+    const offChange = window.ronbooth.upload.onChange((link) => {
+      if (!alive) return
+      if (link) void show(link)
+      else window.dispatchEvent(new Event('keydown'))
+    })
+    void window.ronbooth.upload.start(need).then(async (link) => {
+      if (!alive) return
+      if (!link) return setUploadErr('Chưa bật chia sẻ QR hoặc máy chưa vào mạng Wi‑Fi. Vào Admin, mục Chia sẻ để bật.')
+      await show(link)
+      const info = await window.ronbooth.share.info()
+      if (alive) setShare(info)
     })
     return () => {
       alive = false
       off()
+      offChange()
       void window.ronbooth.upload.stop()
     }
   }, [step, tpl, ev])
@@ -532,7 +544,7 @@ export default function Booth(): React.JSX.Element {
                 <p>
                   Mở camera điện thoại, quét mã rồi chọn <b>{tpl.slots.length}</b> ảnh. Ảnh sẽ hiện ở đây và được ghép vào khung.
                 </p>
-                {share?.wifiName && (
+                {uploadLink && !uploadLink.web && share?.wifiName && (
                   <p className="wifi">
                     Kết nối Wi‑Fi <b>{share.wifiName}</b>
                     {share.wifiPassword ? (
@@ -544,7 +556,7 @@ export default function Booth(): React.JSX.Element {
                     trước khi quét
                   </p>
                 )}
-                {uploadUrl && <p className="url">{uploadUrl}</p>}
+                {uploadLink && !uploadLink.web && <p className="url">{uploadLink.url}</p>}
               </>
             )}
             <div className="shot-strip static">

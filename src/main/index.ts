@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, Settings, Template, UploadLink } from '@shared/types'
 import { paperInches, paperOf, validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
@@ -26,6 +26,7 @@ import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { dataUrlToBuffer, Store } from './store'
 import { hasExifRotation, keepQrChoice, WebAlbum } from './web-album'
+import { WebInbox } from './web-inbox'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
@@ -244,6 +245,8 @@ const web: WebAlbum = new WebAlbum({
     return (img.getSize().width > 480 ? img.resize({ width: 480, quality: 'good' }) : img).toJPEG(78)
   }
 })
+
+const inbox = new WebInbox(web, (jpeg) => !nativeImage.createFromBuffer(jpeg).isEmpty())
 
 async function adoptWeb(): Promise<void> {
   if (await web.adoptDefault(() => runner.busy())) mainWindow?.webContents.send(IPC.settingsChanged)
@@ -609,13 +612,33 @@ function registerIpc(): void {
   ipcMain.handle(IPC.shareAlbumRenew, (_e, id: string) => web.renewEvent(id))
 
   // Khách gửi ảnh từ điện thoại
-  ipcMain.handle(IPC.uploadStart, (e) => {
-    const ev = store.getEvent(store.getSettings().currentEventId)
-    return share.openInbox(ev?.name ?? 'RonBooth', (jpeg) => {
-      if (!e.sender.isDestroyed()) e.sender.send(IPC.uploadPhoto, `data:image/jpeg;base64,${jpeg.toString('base64')}`)
-    })
+  ipcMain.handle(IPC.uploadStart, async (e, need: number): Promise<UploadLink | null> => {
+    const s = store.getSettings()
+    const ev = store.getEvent(s.currentEventId)
+    const title = ev?.name ?? 'RonBooth'
+    const tell = (channel: string, value: unknown): void => {
+      if (!e.sender.isDestroyed()) e.sender.send(channel, value)
+    }
+    const photo = (jpeg: Buffer): void => tell(IPC.uploadPhoto, `data:image/jpeg;base64,${jpeg.toString('base64')}`)
+    // Trang trong Wi‑Fi luôn mở sẵn để dùng khi booth mất mạng.
+    const local = share.openInbox(title, photo)
+    if (s.share.enabled && s.share.qrSource === 'web') {
+      const url = await inbox.open(
+        { title, accent: ev?.accentColor, need },
+        {
+          photo,
+          active: () => tell(IPC.uploadChange, null),
+          lost: (on) => local && tell(IPC.uploadChange, on ? { url: local, web: false } : { url, web: true })
+        }
+      )
+      if (url) return { url, web: true }
+    }
+    return local ? { url: local, web: false } : null
   })
-  ipcMain.handle(IPC.uploadStop, () => share.closeInbox())
+  ipcMain.handle(IPC.uploadStop, () => {
+    share.closeInbox()
+    inbox.close()
+  })
 
   // App
   // Album

@@ -13,6 +13,7 @@ import type {
   Settings,
   ShareInfo,
   Template,
+  UploadLink,
   WebAlbumStatus,
   WebLink
 } from './types'
@@ -118,10 +119,12 @@ export interface RonBoothApi {
   }
   /** Khách gửi ảnh từ điện thoại qua mã QR (máy chủ chia sẻ phải đang bật). */
   upload: {
-    /** Mở một "hộp nhận" mới, trả về địa chỉ để làm mã QR; null nếu máy chủ chia sẻ chưa chạy. */
-    start(): Promise<string | null>
+    /** Mở một "hộp nhận" mới cho `need` ảnh, trả về địa chỉ để làm mã QR; null nếu máy chủ chia sẻ chưa chạy. */
+    start(need: number): Promise<UploadLink | null>
     stop(): Promise<void>
     onPhoto(cb: (dataUrl: string) => void): () => void
+    /** Mã QR phải đổi (mất hoặc có lại mạng), hoặc null: khách vừa mở trang hay đang gửi ảnh. */
+    onChange(cb: (link: UploadLink | null) => void): () => void
   }
   /** Album trên Google Drive / NAS qua thư mục đồng bộ. */
   album: {
@@ -235,6 +238,7 @@ export const IPC = {
   uploadStart: 'upload:start',
   uploadStop: 'upload:stop',
   uploadPhoto: 'upload:photo',
+  uploadChange: 'upload:change',
   albumStatus: 'album:status',
   albumPickFolder: 'album:pick-folder',
   albumSyncNow: 'album:sync-now',
