@@ -71,7 +71,7 @@ export default function Booth(): React.JSX.Element {
   const [recomposing, setRecomposing] = useState(false)
   const [motionMsg, setMotionMsg] = useState<string | null>(null)
   const [qrNote, setQrNote] = useState<string | null>(null)
-  const [viaDrive, setViaDrive] = useState(false)
+  const [online, setOnline] = useState(false)
   // GIF ghép từ các ảnh của khung: 'wait' là đang tạo ở nền.
   const [frameGif, setFrameGif] = useState<string | 'wait' | null>(null)
   const [frameGifQr, setFrameGifQr] = useState<string | null>(null)
@@ -391,7 +391,7 @@ export default function Booth(): React.JSX.Element {
       void sessionQr(rec.id, 480, (t) => !aborted.current && setQrNote(t)).then((r) => {
         if (aborted.current) return
         setQr(r.qr)
-        setViaDrive(r.viaDrive)
+        setOnline(r.online)
       })
       if (print) {
         setPrintMsg('Đang in ảnh…')
@@ -680,7 +680,7 @@ export default function Booth(): React.JSX.Element {
               <>
                 <img className="qr" src={qr} alt="QR" />
                 <p>Quét mã để tải ảnh về điện thoại</p>
-                {!viaDrive && share?.wifiName && (
+                {!online && share?.wifiName && (
                   <p className="wifi">
                     Kết nối Wi‑Fi <b>{share.wifiName}</b>
                     {share.wifiPassword ? (
@@ -696,7 +696,7 @@ export default function Booth(): React.JSX.Element {
             ) : (
               record && !qrNote && <p>Ảnh đã được lưu.</p>
             )}
-            <ShareButtons rec={record} ev={ev} qr={qr} share={share} viaDrive={viaDrive} />
+            <ShareButtons rec={record} ev={ev} qr={qr} share={share} online={online} />
             <button className="primary" onClick={home}>
               Xong
             </button>

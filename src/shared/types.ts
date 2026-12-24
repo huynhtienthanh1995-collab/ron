@@ -171,9 +171,12 @@ export interface Settings {
     wifiPassword: string
     /**
      * Mã QR từng lượt chụp: 'local' mở trang trên máy này (khách vào cùng Wi‑Fi),
-     * 'drive' mở thẳng ảnh trên Google Drive (khách dùng 4G được, cần thư mục album Google Drive và internet).
+     * 'drive' mở thẳng ảnh trên Google Drive (khách dùng 4G được, cần thư mục album Google Drive và internet),
+     * 'web' mở trang tải ảnh trên máy chủ RonBooth (khách dùng 4G được, booth cần đăng nhập và có internet).
      */
-    qrSource?: 'local' | 'drive'
+    qrSource?: 'local' | 'drive' | 'web'
+    /** Số ngày giữ ảnh trên trang web, tính từ lúc chụp. Mặc định 30. */
+    webDays?: number
   }
   /**
    * Album: sau mỗi lượt chụp, chép ảnh vào các thư mục này (thư mục Google Drive trên Mac,
@@ -238,6 +241,22 @@ export interface SessionRecord {
   gifFile?: string
   /** GIF đang được tạo. */
   gifPending?: boolean
+  /** Mã trang web tải ảnh của lượt này (có khi mã QR từng mở trang web). */
+  webId?: string
+}
+
+/** Link trang web của một lượt chụp; không có link thì `note` nói lý do. */
+export interface WebLink {
+  url: string | null
+  note: string | null
+}
+
+export interface WebAlbumStatus {
+  signedIn: boolean
+  /** Số lượt chụp chưa gửi xong. */
+  waiting: number
+  error?: string
+  lastOk?: number
 }
 
 export interface CameraStatus {

@@ -79,6 +79,8 @@ const api: RonBoothApi = {
     restart: () => inv(IPC.shareRestart),
     urlFor: (id) => inv(IPC.shareUrlFor, id),
     driveLink: (id, what) => inv(IPC.shareDriveLink, id, what),
+    webLink: (id) => inv(IPC.shareWebLink, id),
+    webStatus: () => inv(IPC.shareWebStatus),
     airdrop: (input) => inv(IPC.shareAirdrop, input)
   },
   upload: {

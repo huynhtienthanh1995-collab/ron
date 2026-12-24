@@ -1,0 +1,154 @@
+// Giao diện trang tải ảnh của khách. Mở được trong trình duyệt điện thoại lẫn trình duyệt bên trong Zalo.
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+/** Chữ trên nút màu của sự kiện: đen hay trắng cho dễ đọc. */
+function inkOn(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? '#111' : '#fff'
+}
+
+const CSS = `*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#111;color:#fff;-webkit-text-size-adjust:100%}
+.wrap{max-width:560px;margin:0 auto;padding:28px 16px 40px;text-align:center}
+h1{font-size:24px;line-height:1.25;margin:0 0 6px;overflow-wrap:anywhere;text-wrap:balance}
+p{margin:0;color:#b8b8b8}
+.btn{display:block;width:100%;min-height:52px;padding:13px 18px;border:0;border-radius:12px;font:inherit;font-weight:600;font-size:17px;text-decoration:none;cursor:pointer}
+.main{background:var(--accent);color:var(--ink);margin:20px 0 8px}
+.main:disabled{opacity:.6}
+.plain{background:#2a2a2a;color:#fff;margin-top:10px}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+figure{margin:28px 0 0}
+figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto;border-radius:8px;background:#222}
+.tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
+.dot{width:36px;height:36px;margin:28px auto 16px;border:3px solid #444;border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.dot{animation-duration:4s}}`
+
+const shell = (title, accent, body, script = '') => `<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#111111">
+<title>${esc(title)}</title><style>:root{--accent:${accent};--ink:${inkOn(accent)}}
+${CSS}</style></head><body><div class="wrap">${body}</div>${script}</body></html>`
+
+export const messagePage = (title, text) => shell(title, '#e8505b', `<h1>${esc(title)}</h1><p>${esc(text)}</p>`)
+
+function label(name) {
+  if (name === 'ronbooth.jpg') return 'Tải ảnh in'
+  if (name === 'ronbooth-boomerang.gif') return 'Tải Boomerang'
+  if (name.endsWith('.gif')) return 'Tải ảnh động (GIF)'
+  return `Tải ảnh ${/\d+/.exec(name)[0]}`
+}
+
+/** a: { id, title, accent, ready, total, fresh, expiresAt }. Chưa có ảnh nào thì trang tự chờ. */
+export function albumPage(a, nonce) {
+  const src = (f) => `/a/${a.id}/${f}`
+  const title = a.title || 'Ảnh của bạn'
+  const missing = !a.ready.length || (a.fresh && a.ready.length < a.total)
+  const figures = a.ready
+    .map((f) => `<figure><img src="${src(f)}" alt="${esc(label(f).replace('Tải ', ''))}"><a class="btn plain" href="${src(f)}?dl=1" download="${f}">${label(f)}</a></figure>`)
+    .join('')
+  const until = a.expiresAt ? new Date(a.expiresAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : ''
+  const body = `<h1>${esc(title)}</h1><div id="m" data-files="${a.ready.join(' ')}" data-wait="${missing ? 1 : ''}">${
+    a.ready.length
+      ? `<p>${a.ready.length} ảnh</p>
+<button class="btn main" id="all">${a.ready.length > 1 ? 'Lưu tất cả ảnh' : 'Lưu ảnh'}</button>
+<p class="tip" id="tip">Nút không chạy? Nhấn giữ từng ảnh rồi chọn Lưu ảnh.</p>${figures}
+${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang tự cập nhật.</p>' : ''}`
+      : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
+  }${until && a.ready.length ? `<p class="foot">Ảnh được giữ đến ngày ${until}. Hãy lưu về máy trước ngày đó.</p>` : ''}</div>`
+  return shell(title, a.accent, body, `<script nonce="${nonce}">(${client})(${JSON.stringify(a.id)})</script>`)
+}
+
+/** Chạy trên điện thoại của khách. */
+function client(id) {
+  const $ = (s) => document.getElementById(s)
+  const names = () => ($('m').dataset.files || '').split(' ').filter(Boolean)
+  const got = new Map()
+  const load = (n) => {
+    if (!got.has(n)) {
+      const p = fetch('/a/' + id + '/' + n).then(async (r) => {
+        if (!r.ok) throw new Error('http')
+        const b = await r.blob()
+        return new File([b], n, { type: b.type })
+      })
+      p.catch(() => got.delete(n))
+      got.set(n, p)
+    }
+    return got.get(n)
+  }
+  const canShare = () => {
+    try {
+      return !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] })
+    } catch (e) {
+      return false
+    }
+  }
+  const phone = matchMedia('(pointer: coarse)').matches
+  async function save() {
+    const btn = $('all')
+    const old = btn.textContent
+    btn.disabled = true
+    btn.textContent = 'Đang chuẩn bị ảnh…'
+    try {
+      if (phone && canShare()) {
+        const files = await Promise.all(names().map(load))
+        // Bảng chia sẻ của điện thoại: có mục Lưu hình ảnh, Zalo, Messenger...
+        await navigator.share({ files })
+      } else {
+        for (const n of names()) {
+          const a = document.createElement('a')
+          a.href = '/a/' + id + '/' + n + '?dl=1'
+          a.download = n
+          document.body.append(a)
+          a.click()
+          a.remove()
+          await new Promise((r) => setTimeout(r, 700))
+        }
+      }
+    } catch (e) {
+      // Tải ảnh lâu quá thì iPhone đòi bấm lại mới cho mở bảng chia sẻ.
+      if (e && e.name === 'NotAllowedError') $('tip').textContent = 'Ảnh đã sẵn sàng, bấm nút lần nữa để lưu.'
+      else if (!e || e.name !== 'AbortError') $('tip').textContent = 'Chưa lưu được. Nhấn giữ từng ảnh rồi chọn Lưu ảnh.'
+    }
+    btn.disabled = false
+    btn.textContent = old
+  }
+  const wire = () => {
+    if (!$('all')) return
+    $('all').onclick = save
+    if (phone && canShare()) names().forEach((n) => load(n).catch(() => {}))
+  }
+  wire()
+  // Chờ ảnh còn thiếu: hỏi dày lúc đầu rồi thưa dần, dừng khi trang bị ẩn.
+  const started = Date.now()
+  const again = () => setTimeout(check, Date.now() - started < 120000 ? 3000 : 15000)
+  async function check() {
+    if (!$('m').dataset.wait) return
+    if (Date.now() - started > 3600000) {
+      if (!names().length) $('tip').textContent = 'Ảnh vẫn chưa lên. Hãy mở lại link này sau.'
+      return
+    }
+    if (!document.hidden) {
+      try {
+        const r = await fetch(location.href, { cache: 'no-store' })
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html')
+        const next = doc.getElementById('m')
+        if (!next) return location.reload()
+        if (next.dataset.files !== $('m').dataset.files || next.dataset.wait !== $('m').dataset.wait) {
+          document.title = doc.title
+          document.querySelector('h1').textContent = doc.querySelector('h1').textContent
+          document.documentElement.style.cssText = doc.querySelector('style').textContent.match(/:root\{([^}]*)\}/)[1]
+          $('m').replaceWith(document.importNode(next, true))
+          wire()
+        }
+      } catch (e) {
+        /* mất mạng: lần sau thử lại */
+      }
+    }
+    again()
+  }
+  again()
+}

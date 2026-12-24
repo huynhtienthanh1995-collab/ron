@@ -11,7 +11,7 @@ import { LicenseTab } from '../components/License'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template, WebAlbumStatus } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
@@ -906,6 +906,27 @@ function PrinterBox({
 }
 
 // ---------------- Chia sẻ ----------------
+/** Tình trạng gửi ảnh lên trang web, tự làm mới. */
+function WebStatus(): React.JSX.Element | null {
+  const [st, setSt] = useState<WebAlbumStatus | null>(null)
+  useEffect(() => {
+    const load = (): void => void window.ronbooth.share.webStatus().then(setSt)
+    load()
+    const t = setInterval(load, 3000)
+    return () => clearInterval(t)
+  }, [])
+  if (!st) return null
+  if (!st.signedIn) return <p className="err">Booth chưa đăng nhập bằng email, vào tab Bản quyền để đăng nhập.</p>
+  return (
+    <>
+      {st.error && <p className="err">{st.error}</p>}
+      <p className={st.waiting ? 'hint' : 'ok'}>
+        {st.waiting ? `Còn ${st.waiting} lượt chụp đang chờ đưa lên web.` : st.lastOk ? 'Mọi lượt chụp đã lên web.' : 'Không có lượt chụp nào đang chờ.'}
+      </p>
+    </>
+  )
+}
+
 function ShareTab(): React.JSX.Element {
   const [s, save] = useSettings()
   const [info, setInfo] = useState<ShareInfo | null>(null)
@@ -940,9 +961,34 @@ function ShareTab(): React.JSX.Element {
       <fieldset>
         <legend>Mã QR từng tấm ảnh mở tới</legend>
         <label className="check">
-          <input type="radio" checked={draft.qrSource !== 'drive'} onChange={() => setDraft({ ...draft, qrSource: 'local' })} />
+          <input type="radio" checked={(draft.qrSource ?? 'local') === 'local'} onChange={() => setDraft({ ...draft, qrSource: 'local' })} />
           Trang tải ảnh trên máy này: khách phải vào cùng Wi‑Fi, không cần internet
         </label>
+        <label className="check">
+          <input type="radio" checked={draft.qrSource === 'web'} onChange={() => setDraft({ ...draft, qrSource: 'web' })} />
+          Trang web tải ảnh: khách dùng 4G hay Wi‑Fi nào cũng mở được
+        </label>
+        {draft.qrSource === 'web' && (
+          <>
+            <p className="hint">
+              Mỗi lượt chụp có một link riêng, chỉ người có mã QR mới mở được. Booth cần có internet và đã đăng nhập ở tab Bản quyền. Mất mạng thì mã QR
+              vẫn hiện, ảnh tự lên khi có mạng lại. Ảnh lẻ được thu nhỏ còn cạnh dài 2400 px. Xoá ảnh trong Admin thì ảnh trên web cũng bị xoá.
+            </p>
+            <label>
+              Giữ ảnh trên web
+              <select value={draft.webDays ?? 30} onChange={(e) => setDraft({ ...draft, webDays: Number(e.target.value) })}>
+                {[...new Set([7, 14, 30, 60, 90, draft.webDays ?? 30])]
+                  .sort((a, b) => a - b)
+                  .map((d) => (
+                    <option key={d} value={d}>
+                      {d} ngày
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <WebStatus />
+          </>
+        )}
         <label className="check">
           <input type="radio" checked={draft.qrSource === 'drive'} onChange={() => setDraft({ ...draft, qrSource: 'drive' })} />
           Ảnh trên Google Drive: khách dùng 4G hay Wi‑Fi nào cũng mở được
@@ -975,7 +1021,7 @@ function ShareTab(): React.JSX.Element {
           await save({ share: draft })
           setInfo(await window.ronbooth.share.restart())
           setSaved(
-            `Đã lưu lúc ${new Date().toLocaleTimeString('vi-VN')}. Mã QR từng ảnh sẽ mở ${draft.qrSource === 'drive' ? 'ảnh trên Google Drive' : 'trang tải ảnh trên máy này'}.`
+            `Đã lưu lúc ${new Date().toLocaleTimeString('vi-VN')}. Mã QR từng ảnh sẽ mở ${draft.qrSource === 'drive' ? 'ảnh trên Google Drive' : draft.qrSource === 'web' ? 'trang web tải ảnh' : 'trang tải ảnh trên máy này'}.`
           )
         }}
       >

@@ -95,5 +95,17 @@ Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ả
 - Đổi Gmail gửi mã, mật khẩu và chọn máy chính chỉ làm được khi mở bằng trình duyệt với mật khẩu.
 - Ai vào được Admin trên máy chính đều quản lý được khách, nên đặt PIN riêng cho máy này.
 
+## Trang web tải ảnh cho khách
+Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng email. Khách quét mã QR là mở được trang tải ảnh bằng 4G.
+
+1. Mở `/admin` → **Khách**, bấm **Máy của công ty** cho tài khoản của booth (nếu chưa). Tài khoản khác không đưa ảnh lên NAS được.
+2. Trên booth: Admin → Chia sẻ QR → **Trang web tải ảnh**, chọn số ngày giữ ảnh, bấm **Lưu**. Chỉnh từ xa được ở `/admin` → Booth từ xa → Cài đặt.
+
+- Ảnh nằm trong `data/albums` trên NAS, mỗi lượt chụp một thư mục. Hết hạn thì máy chủ tự xoá.
+- Mỗi lượt có một link ngẫu nhiên, không có trang nào liệt kê. Ai có link thì xem được, nên khách gửi link cho ai là người đó xem được.
+- Booth mất mạng vẫn hiện mã QR, ảnh tự lên khi có mạng lại, kể cả sau khi mở lại app.
+- Xoá ảnh trong Admin của booth thì ảnh trên web cũng bị xoá.
+- Ổ đĩa NAS còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
+
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách) và `private.pem`. Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.

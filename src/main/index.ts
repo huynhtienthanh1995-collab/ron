@@ -25,6 +25,7 @@ import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { dataUrlToBuffer, Store } from './store'
+import { hasExifRotation, WebAlbum } from './web-album'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
@@ -226,6 +227,19 @@ const remote = new RemoteClient({
   run: (cmd, file) => runner.run(cmd, file)
 })
 
+const web = new WebAlbum({
+  store,
+  session: () => license.session(),
+  shrink: (jpeg) => {
+    if (jpeg.length < 1_200_000 || hasExifRotation(jpeg)) return jpeg
+    const img = nativeImage.createFromBuffer(jpeg)
+    if (img.isEmpty()) return jpeg
+    const { width, height } = img.getSize()
+    const k = 2400 / Math.max(width, height)
+    return (k < 1 ? img.resize({ width: Math.round(width * k), quality: 'good' }) : img).toJPEG(88)
+  }
+})
+
 const manager = new ManagerView(() => mainWindow, () => license.session())
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
@@ -421,6 +435,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.sessionAddGif, (_e, eventId: string, sessionId: string, gif: string) => {
     const rec = store.addGif(eventId, sessionId, gif)
+    if (rec) web.changed(rec)
     const ev = rec && store.getEvent(rec.eventId)
     if (ev) void albumJob((folders, originals) => syncSession(rec, ev, folders, originals))
     return rec
@@ -434,9 +449,11 @@ function registerIpc(): void {
     let n = 0
     try {
       for (const id of ids) {
-        if (!store.getSession(eventId, id)) continue
+        const rec = store.getSession(eventId, id)
+        if (!rec) continue
         // Vào Thùng rác chứ không xoá hẳn, lỡ tay còn lấy lại được.
         await shell.trashItem(store.sessionDir(eventId, id))
+        web.removed(rec)
         n++
       }
     } finally {
@@ -569,6 +586,8 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.shareUrlFor, (_e, id: string) => share.urlFor(id))
   ipcMain.handle(IPC.shareDriveLink, (_e, id: string, what?: 'gif') => driveLink(id, what))
+  ipcMain.handle(IPC.shareWebLink, (_e, id: string) => web.link(id))
+  ipcMain.handle(IPC.shareWebStatus, () => web.status())
 
   // Khách gửi ảnh từ điện thoại
   ipcMain.handle(IPC.uploadStart, (e) => {
@@ -669,6 +688,8 @@ app.whenReady().then(async () => {
   void updater.check()
   setInterval(() => void updater.check(), 6 * 60 * 60 * 1000)
   void remote.poke()
+  // Gửi tiếp ảnh còn chờ từ lần mở app trước.
+  void web.run()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

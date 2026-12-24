@@ -33,4 +33,6 @@ const app = createApp({
 })
 const port = Number(env.PORT ?? 8787)
 await listen(app, port)
+app.sweep()
+setInterval(() => app.sweep(), 3600000)
 console.log(`RonBooth license server chạy ở cổng ${port}`)

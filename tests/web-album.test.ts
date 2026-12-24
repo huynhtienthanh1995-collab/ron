@@ -1,0 +1,252 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+// @ts-expect-error file .mjs không có kiểu
+import { createApp, listen } from '../server/app.mjs'
+import type { RemoteSession } from '../src/main/remote'
+import { Store } from '../src/main/store'
+import { hasExifRotation, WebAlbum } from '../src/main/web-album'
+import type { SessionRecord } from '../src/shared/types'
+
+const DAY = 86400000
+const M = 'AAAA-BBBB-CCCC'
+const { privateKey } = crypto.generateKeyPairSync('ed25519')
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
+const jpg = `data:image/jpeg;base64,${JPEG.toString('base64')}`
+const gif = `data:image/gif;base64,${Buffer.from('GIF89a-data').toString('base64')}`
+
+let t = 0
+let free = 1e12
+let dir = ''
+let base = ''
+let code = ''
+let app: { sweep(): void }
+let srv: { close(): void; closeAllConnections(): void; address(): AddressInfo }
+let session: RemoteSession | null
+let store: Store
+let web: WebAlbum
+
+const post = async (p: string, body: object, headers: Record<string, string> = {}): Promise<{ status: number; j: any }> => {
+  const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+  return { status: r.status, j: await r.json() }
+}
+const admin = (body: object): ReturnType<typeof post> => post('/api/admin/update', body, { authorization: 'Bearer admin12345' })
+const login = async (email: string, machineCode: string): Promise<RemoteSession> => {
+  await post('/api/auth/request', { email })
+  const { j } = await post('/api/auth/verify', { email, code, machineCode })
+  return { server: base, email, token: j.token, machineCode }
+}
+const start = async (port = 0): Promise<void> => {
+  const h = createApp({
+    dataDir: path.join(dir, 'server'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free,
+    sendMail: async (_to: string, _s: string, text: string) => void (code = /\b\d{6}\b/.exec(text)![0])
+  })
+  app = h
+  srv = await listen(h, port)
+  base = `http://127.0.0.1:${srv.address().port}`
+}
+const stopServer = (): void => {
+  srv.close()
+  srv.closeAllConnections()
+}
+const newWeb = (): WebAlbum => new WebAlbum({ store, session: () => session, shrink: (b) => b, wait: (ms) => Math.min(ms, 30) })
+const shoot = (over = {}): SessionRecord => store.saveSession({ eventId: store.listEvents()[0].id, templateId: 't', composite: jpg, photos: [jpg, jpg], ...over })
+const idle = async (): Promise<void> => {
+  for (let i = 0; i < 200 && web.status().waiting; i++) await new Promise((r) => setTimeout(r, 10))
+  expect(web.status().waiting).toBe(0)
+}
+const page = async (url: string): Promise<{ status: number; html: string; headers: Headers }> => {
+  const r = await fetch(url)
+  return { status: r.status, html: await r.text(), headers: r.headers }
+}
+
+beforeEach(async () => {
+  t = Date.UTC(2026, 11, 24, 3)
+  free = 1e12
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-web-'))
+  await start()
+  session = await login('booth@ron.vn', M)
+  await admin({ email: 'booth@ron.vn', company: true })
+  store = new Store(path.join(dir, 'booth'))
+  web = newWeb()
+})
+afterEach(() => {
+  web.stop()
+  stopServer()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('Trang web tải ảnh', () => {
+  it('đưa ảnh lên, khách mở trang và tải được, mỗi lượt một mã riêng', async () => {
+    store.saveEvent({ ...store.listEvents()[0], name: 'Cưới <Lan>' })
+    const a = shoot()
+    const { url, note } = await web.link(a.id)
+    expect(note).toBeNull()
+    expect(url).toMatch(/\/a\/[A-Za-z0-9_-]{22}$/)
+    await idle()
+    const p = await page(url!)
+    expect(p.status).toBe(200)
+    expect(p.html).toContain('Cưới &lt;Lan&gt;')
+    expect(p.html).toContain('3 ảnh')
+    expect(p.headers.get('x-robots-tag')).toContain('noindex')
+    const f = await fetch(`${url}/ronbooth.jpg?dl=1`)
+    expect(f.headers.get('content-disposition')).toContain('attachment')
+    expect(Buffer.from(await f.arrayBuffer())).toEqual(JPEG)
+    // Mở lại thì vẫn mã cũ; lượt khác mã khác.
+    expect((await web.link(a.id)).url).toBe(url)
+    expect((await web.link(shoot().id)).url).not.toBe(url)
+  })
+
+  it('GIF tạo xong sau thì tự thêm vào trang, trong lúc đó trang báo đang chờ', async () => {
+    const a = shoot({ gifPending: true })
+    const { url } = await web.link(a.id)
+    // GIF chưa có nên lượt này gửi xong phần ảnh.
+    await idle()
+    expect((await page(url!)).html).toContain('Đang đưa thêm ảnh')
+    web.changed(store.addGif(a.eventId, a.id, gif)!)
+    await idle()
+    const p = await page(url!)
+    expect(p.html).toContain('ronbooth-gif.gif')
+    expect(p.html).not.toContain('Đang đưa thêm ảnh')
+  })
+
+  it('không đọc được file khác, mã lạ thì trang chờ', async () => {
+    const { url } = await web.link(shoot().id)
+    await idle()
+    for (const f of ['meta.json', '..%2f..%2fdb.json', '%2e%2e/%2e%2e/db.json', 'anh-9.jpg']) expect((await fetch(`${url}/${f}`)).status).toBe(404)
+    const other = await page(`${base}/a/${'x'.repeat(22)}`)
+    expect(other.status).toBe(404)
+    expect(other.html).toContain('Ảnh đang được đưa lên')
+    expect((await page(`${base}/a/ngan`)).html).toContain('Link không đúng')
+  })
+
+  it('mất mạng vẫn có mã QR; mở lại app và có mạng thì ảnh tự lên', async () => {
+    const port = Number(new URL(base).port)
+    stopServer()
+    const { url, note } = await web.link(shoot().id)
+    expect(url).toBeTruthy()
+    expect(note).toContain('mạng')
+    expect(web.status().waiting).toBe(1)
+    web.stop()
+    await start(port)
+    web = newWeb()
+    void web.run()
+    await idle()
+    expect((await page(url!)).html).toContain('3 ảnh')
+  })
+
+  it('có mạng lại khi app vẫn chạy: tự gửi, lượt sau không bị lượt trước chặn', async () => {
+    const port = Number(new URL(base).port)
+    stopServer()
+    const a = await web.link(shoot().id)
+    const b = await web.link(shoot().id)
+    await start(port)
+    await idle()
+    for (const x of [a, b]) expect((await page(x.url!)).html).toContain('3 ảnh')
+    expect(web.status().error).toBeUndefined()
+  })
+
+  it('hết hạn thì xoá hẳn ảnh trên máy chủ', async () => {
+    store.setSettings({ share: { ...store.getSettings().share, webDays: 7 } })
+    const { url } = await web.link(shoot().id)
+    await idle()
+    const id = url!.split('/').at(-1)!
+    t += 7 * DAY - 1000
+    expect((await page(url!)).status).toBe(200)
+    t += 2000
+    app.sweep()
+    expect(fs.readdirSync(path.join(dir, 'server/albums', id))).toEqual(['meta.json'])
+    expect((await page(url!)).html).toContain('quá thời gian lưu')
+    expect((await fetch(`${url}/ronbooth.jpg`)).status).toBe(404)
+    t += 200 * DAY
+    app.sweep()
+    expect(fs.readdirSync(path.join(dir, 'server/albums'))).toEqual([])
+  })
+
+  it('xoá ảnh trên booth thì ảnh trên web mất theo và không lên lại', async () => {
+    const a = shoot()
+    const { url } = await web.link(a.id)
+    await idle()
+    web.removed(store.getSession(a.eventId, a.id)!)
+    await idle()
+    expect((await page(url!)).status).toBe(410)
+    const again = await web.link(a.id)
+    expect(again.url).toBeNull()
+    expect((await fetch(`${url}/ronbooth.jpg`)).status).toBe(404)
+  })
+
+  it('chỉ nhận ảnh từ tài khoản của công ty, đúng booth, đúng loại file', async () => {
+    const { url } = await web.link(shoot().id)
+    await idle()
+    const id = url!.split('/').at(-1)!
+    const guest = await login('la@gmail.com', 'DDDD-DDDD-DDDD')
+    const who = { email: guest.email, token: guest.token, machineCode: guest.machineCode }
+    expect((await post('/api/web/album', { ...who, id: 'y'.repeat(22), files: ['ronbooth.jpg'] })).status).toBe(403)
+    // Tài khoản lạ không xoá được, cũng không tạo được rác trên máy chủ.
+    expect((await post('/api/web/remove', { ...who, id })).status).toBe(409)
+    await post('/api/web/remove', { ...who, id: 'z'.repeat(22) })
+    expect(fs.existsSync(path.join(dir, 'server/albums', 'z'.repeat(22)))).toBe(false)
+    expect((await post('/api/web/album', { id, files: ['ronbooth.jpg'] })).status).toBe(401)
+    await admin({ email: guest.email, company: true })
+    expect((await post('/api/web/album', { ...who, id, files: ['ronbooth.jpg'] })).status).toBe(409)
+    expect((await post('/api/web/album', { ...who, id: 'y'.repeat(22), files: ['../../db.json'] })).status).toBe(400)
+    await post('/api/web/album', { ...who, id: 'y'.repeat(22), files: ['ronbooth.jpg'] })
+    const x = { 'x-booth': Buffer.from(JSON.stringify(who)).toString('base64url') }
+    const put = (i: string, n: string, body: string | Uint8Array): Promise<Response> => fetch(`${base}/api/web/file?id=${i}&name=${n}`, { method: 'POST', headers: x, body: body as never })
+    expect((await put('y'.repeat(22), 'ronbooth.jpg', '<html>')).status).toBe(400)
+    expect((await put('y'.repeat(22), 'anh-1.jpg', new Uint8Array(JPEG))).status).toBe(410)
+    expect((await put(id, 'ronbooth.jpg', new Uint8Array(JPEG))).status).toBe(410)
+  })
+
+  it('máy chủ không nhận thì trả lý do để app quay về mã trong Wi‑Fi', async () => {
+    await admin({ email: 'booth@ron.vn', company: false })
+    expect((await web.link(shoot().id)).url).toBeNull()
+    expect(web.status().error).toContain('Máy của công ty')
+    await admin({ email: 'booth@ron.vn', company: true })
+    free = 1e9
+    expect((await web.link(shoot().id)).url).toBeNull()
+    expect(web.status().error).toContain('đầy')
+    session = null
+    expect((await web.link(shoot().id)).url).toBeNull()
+  })
+
+  it('booth rớt mạng giữa lúc gửi ảnh không làm tắt máy chủ', async () => {
+    const { url } = await web.link(shoot().id)
+    await idle()
+    const { email, token, machineCode } = session!
+    const http = await import('node:http')
+    await new Promise<void>((done) => {
+      const r = http.request(`${base}/api/web/file?id=${url!.split('/').at(-1)}&name=ronbooth.jpg`, {
+        method: 'POST',
+        headers: { 'content-length': 100000, 'x-booth': Buffer.from(JSON.stringify({ email, token, machineCode })).toString('base64url') }
+      })
+      r.on('error', () => done())
+      r.write(JPEG)
+      setTimeout(() => r.destroy(new Error('rớt mạng')), 50)
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect((await page(url!)).status).toBe(200)
+  })
+
+  it('nhận ra ảnh có thẻ xoay EXIF', () => {
+    const exif = (o: number): Buffer => {
+      const tiff = Buffer.alloc(26)
+      tiff.write('II', 0, 'latin1')
+      tiff.writeUInt16LE(42, 2)
+      tiff.writeUInt32LE(8, 4)
+      tiff.writeUInt16LE(1, 8)
+      tiff.writeUInt16LE(0x0112, 10)
+      tiff.writeUInt16LE(3, 12)
+      tiff.writeUInt32LE(1, 14)
+      tiff.writeUInt16LE(o, 18)
+      const seg = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 34]), Buffer.from('Exif\0\0', 'latin1'), tiff])
+      return Buffer.concat([Buffer.from([0xff, 0xd8]), seg, Buffer.from([0xff, 0xda, 0, 2])])
+    }
+    expect(hasExifRotation(exif(6))).toBe(true)
+    expect(hasExifRotation(exif(1))).toBe(false)
+    expect(hasExifRotation(JPEG)).toBe(false)
+  })
+})

@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
+import { createAlbums, FILE_MAX } from './albums.mjs'
 import { createLockout, createRemote } from './remote.mjs'
 
 const DAY = 86400000
@@ -59,6 +60,7 @@ export function createApp(opts) {
   const cfg = db.data.config
   const remote = createRemote({ db, now })
   const lockout = createLockout({ now })
+  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), now, freeBytes: opts.freeBytes })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
     const [salt, h] = String(stored).split(':')
@@ -100,7 +102,28 @@ export function createApp(opts) {
     return { email, machine }
   }
 
+  /**
+   * Booth được đưa ảnh lên trang web của khách: chỉ tài khoản của công ty (hoặc có máy chính),
+   * vì ai cũng tự đăng ký dùng thử được mà ổ đĩa là của NAS.
+   */
+  function webBooth(who) {
+    if (who.error) return who
+    const c = db.data.customers[who.email]
+    if (c.company === true || Object.values(c.machines).some((m) => m.manager === true)) return who
+    return { error: [403, { error: 'Tài khoản này chưa được đánh dấu "Máy của công ty" trên trang quản lý, mục Khách.' }] }
+  }
+
   const api = {
+    /** Trang tải ảnh cho khách: mở lượt chụp mới, xoá lượt đã đưa lên. */
+    async 'POST /api/web/album'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? albums.open(who, b)
+    },
+    async 'POST /api/web/remove'(b) {
+      const who = boothOf(b)
+      return who.error ?? albums.remove(who, String(b.id ?? ''), !webBooth(who).error)
+    },
+
     async 'POST /api/auth/request'(b) {
       const email = norm(b.email)
       if (!EMAIL_RE.test(email)) return [400, { error: 'Email không hợp lệ.' }]
@@ -262,6 +285,15 @@ export function createApp(opts) {
     }
   }
   const raw = {
+    async 'POST /api/web/file'(req, _res, url, send) {
+      const who = webBooth(boothHeader(req))
+      if (who.error) return send(...who.error)
+      const [id, name] = ['id', 'name'].map((k) => url.searchParams.get(k) ?? '')
+      if (!albums.accepts(who, id, name)) return send(410, { error: 'Máy chủ không chờ ảnh này.' })
+      const body = await readBody(req, FILE_MAX)
+      if (!body) return send(413, { error: 'Ảnh quá lớn.' })
+      return send(...albums.put(id, name, body))
+    },
     async 'POST /api/remote/data'(req, _res, url, send) {
       const who = boothHeader(req)
       if (who.error) return send(...who.error)
@@ -346,7 +378,7 @@ export function createApp(opts) {
     return want.length > 0 && given.length === want.length && crypto.timingSafeEqual(given, want)
   }
 
-  return async function handle(req, res) {
+  async function handle(req, res) {
     const url = new URL(req.url, 'http://x')
     const send = (status, obj) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
@@ -356,6 +388,7 @@ export function createApp(opts) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(adminPage())
     }
+    if (req.method === 'GET' && url.pathname.startsWith('/a/')) return albums.serve(url, res)
     if (req.method === 'GET' && url.pathname === '/api/health') return send(200, { ok: true })
 
     // Bản cập nhật mới nhất cho một nền tảng (manifest kèm chữ ký; app tự kiểm chữ ký).
@@ -445,9 +478,20 @@ export function createApp(opts) {
       send(500, { error: 'Lỗi máy chủ: ' + (e?.message ?? e) })
     }
   }
+  /** Xoá ảnh khách đã hết hạn. */
+  handle.sweep = () => albums.sweep()
+  return handle
 }
 
 export function listen(handler, port) {
-  const srv = http.createServer((req, res) => void handler(req, res))
+  // Booth rớt mạng giữa lúc gửi ảnh, ổ đĩa lỗi...: chỉ hỏng yêu cầu đó, không được làm tắt cả máy chủ.
+  const srv = http.createServer((req, res) => {
+    Promise.resolve(handler(req, res)).catch((e) => {
+      if (!req.destroyed) console.error(e)
+      if (res.headersSent) return res.destroy()
+      res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ error: 'Lỗi máy chủ.' }))
+    })
+  })
   return new Promise((resolve) => srv.listen(port, () => resolve(srv)))
 }

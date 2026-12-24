@@ -7,13 +7,13 @@ export function ShareButtons({
   ev,
   qr,
   share,
-  viaDrive
+  online
 }: {
   rec: SessionRecord | null
   ev: BoothEvent | null
   qr: string | null
   share: ShareInfo | null
-  viaDrive: boolean
+  online: boolean
 }): React.JSX.Element {
   const [isMac, setIsMac] = useState(false)
   const [zaloOpen, setZaloOpen] = useState(false)
@@ -46,7 +46,7 @@ export function ShareButtons({
                 Nhấn giữ ảnh, chọn <b>Chia sẻ</b> để gửi cho bạn bè, hoặc <b>Lưu</b> về máy
               </li>
             </ol>
-            {!viaDrive && share?.wifiName && (
+            {!online && share?.wifiName && (
               <p className="wifi">
                 Nhớ kết nối Wi‑Fi <b>{share.wifiName}</b> trước khi quét
               </p>

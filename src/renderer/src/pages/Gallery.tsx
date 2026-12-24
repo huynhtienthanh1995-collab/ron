@@ -178,7 +178,7 @@ function Detail({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [qrNote, setQrNote] = useState<string | null>(null);
-  const [viaDrive, setViaDrive] = useState(false);
+  const [online, setOnline] = useState(false);
   const [gif, setGif] = useState<string | null>(null);
   const [gifCode, setGifCode] = useState<string | null>(null);
 
@@ -196,7 +196,7 @@ function Detail({
       setShare(await window.ronbooth.share.info());
       const r = await sessionQr(rec.id, 400, setQrNote);
       setQr(r.qr);
-      setViaDrive(r.viaDrive);
+      setOnline(r.online);
     })();
   }, [ev.id, rec.id]);
 
@@ -260,7 +260,7 @@ function Detail({
               <>
                 <img className="qr" src={qr} alt="QR" />
                 <p>Quét mã để tải ảnh về điện thoại</p>
-                {!viaDrive && share?.wifiName && (
+                {!online && share?.wifiName && (
                   <p className="wifi">
                     Kết nối Wi‑Fi <b>{share.wifiName}</b>
                     {share.wifiPassword ? (
@@ -305,7 +305,7 @@ function Detail({
               ev={ev}
               qr={qr}
               share={share}
-              viaDrive={viaDrive}
+              online={online}
             />
             {msg && <p>{msg}</p>}
             <button className="ghost" onClick={onClose}>

@@ -12,7 +12,9 @@ import type {
   SessionSaveInput,
   Settings,
   ShareInfo,
-  Template
+  Template,
+  WebAlbumStatus,
+  WebLink
 } from './types'
 
 /** API mà preload đưa ra cho giao diện qua window.ronbooth. */
@@ -104,6 +106,9 @@ export interface RonBoothApi {
     urlFor(sessionId: string): Promise<string | null>
     /** Link Google Drive của ảnh lượt chụp (chờ chép và đồng bộ xong, tối đa ~1 phút), null nếu không lấy được. */
     driveLink(sessionId: string, what?: 'gif'): Promise<string | null>
+    /** Link trang web tải ảnh (khách dùng 4G), ảnh được đưa lên ở nền. */
+    webLink(sessionId: string): Promise<WebLink>
+    webStatus(): Promise<WebAlbumStatus>
     /** Mac: mở menu chia sẻ (AirDrop) với ảnh của lượt chụp. */
     airdrop(input: { sessionId: string; eventId: string }): Promise<boolean>
   }
@@ -219,6 +224,8 @@ export const IPC = {
   shareRestart: 'share:restart',
   shareUrlFor: 'share:url-for',
   shareDriveLink: 'share:drive-link',
+  shareWebLink: 'share:web-link',
+  shareWebStatus: 'share:web-status',
   uploadStart: 'upload:start',
   uploadStop: 'upload:stop',
   uploadPhoto: 'upload:photo',
