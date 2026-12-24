@@ -249,7 +249,11 @@ const EVENT_FIELDS = [
   [0, 'Phông xanh', 'head'],
   ['gs.enabled', 'Bật phông xanh', 'check'], ['gs.color', 'Màu cần xoá', 'color'], ['gs.tolerance', 'Độ nhạy (0-100)', 'number', [0, 100]], ['gs.smoothness', 'Độ mịn viền (0-100)', 'number', [0, 100]], ['gs.pick', 'Chọn ảnh nền', 'select', [['guest', 'Khách tự chọn'], ['cycle', 'Tự đổi mỗi lượt']]]
 ]
-const EVENT_DEFAULT = { reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false }
+const WELCOME_FIELDS = [
+  [0, 'Hình nền màn hình chờ (chọn hình ở phần Ảnh kèm sự kiện)', 'head'],
+  ['welcomeDim', 'Làm tối hình (%, 0 = tắt)', 'number', [0, 80]], ['welcomeHideText', 'Ẩn tên sự kiện và lời chào khi hình đã có chữ', 'check']
+]
+const EVENT_DEFAULT = { welcomeDim: 40, welcomeHideText: false, reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false }
 
 function eventsPanel(getBooth) {
   const p = panel(getBooth)
@@ -275,7 +279,8 @@ function eventsPanel(getBooth) {
   }
   function edit(x) {
     const ev = x.event, gs = ev.greenScreen
-    const f = form(EVENT_FIELDS, { ...EVENT_DEFAULT, ...ev, 'gs.enabled': gs.enabled, 'gs.color': gs.color, 'gs.tolerance': gs.tolerance, 'gs.smoothness': gs.smoothness, 'gs.pick': gs.pick })
+    // Booth bản cũ chưa có hình nền màn chờ.
+    const f = form(x.welcome === undefined ? EVENT_FIELDS : [...EVENT_FIELDS, ...WELCOME_FIELDS], { ...EVENT_DEFAULT, ...ev, 'gs.enabled': gs.enabled, 'gs.color': gs.color, 'gs.tolerance': gs.tolerance, 'gs.smoothness': gs.smoothness, 'gs.pick': gs.pick })
     const w = el1('<div style="display:flex;flex-direction:column;gap:14px"></div>')
     const read = () => {
       const v = f.read(), g = {}
@@ -294,7 +299,7 @@ function eventsPanel(getBooth) {
         return 'Đã gửi ' + files.length + ' ảnh.'
       })
     }
-    for (const [use, label, has, accept, many] of [['cheese', 'Ảnh PNG thay chữ lúc chụp', x.cheese, 'image/png'], ['motion', 'Ảnh phủ cho GIF, Boomerang', x.motion, 'image/png'], ['background', 'Ảnh nền phông xanh: ' + x.backgrounds + ' ảnh', x.backgrounds, 'image/png,image/jpeg', true]]) {
+    for (const [use, label, has, accept, many] of [...(x.welcome === undefined ? [] : [['welcome', 'Hình nền màn hình chờ', x.welcome, 'image/png,image/jpeg']]), ['cheese', 'Ảnh PNG thay chữ lúc chụp', x.cheese, 'image/png'], ['motion', 'Ảnh phủ cho GIF, Boomerang', x.motion, 'image/png'], ['background', 'Ảnh nền phông xanh: ' + x.backgrounds + ' ảnh', x.backgrounds, 'image/png,image/jpeg', true]]) {
       const r = el1('<div class="row" style="padding:6px 0"><span>' + esc(label) + (use === 'background' ? '' : has ? ': <span class="good">đã có</span>' : ': chưa có') + '</span><button data-a>' + (has && !many ? 'Đổi ảnh' : 'Thêm ảnh') + '</button>' + (has ? '<button data-d>' + (many ? 'Bỏ hết' : 'Bỏ ảnh') + '</button>' : '') + '</div>')
       r.querySelector('[data-a]').onclick = add(use, accept, many)
       if (has) r.querySelector('[data-d]').onclick = () => confirm('Bỏ ảnh này khỏi sự kiện?') && drop(many ? 'backgrounds' : use)

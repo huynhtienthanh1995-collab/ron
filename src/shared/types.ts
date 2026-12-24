@@ -45,6 +45,12 @@ export interface BoothEvent {
   name: string
   /** Dòng phụ hiện trên màn chào, vd. "Lễ cưới Minh & Lan". */
   welcomeText: string
+  /** Hình nền màn chờ (JPG/PNG trong thư mục dữ liệu). Không có = nền màu chủ đạo. */
+  welcomeImagePath?: string
+  /** Làm tối hình nền màn chờ, 0..80 (%), mặc định WELCOME_DIM. */
+  welcomeDim?: number
+  /** Có hình nền thì ẩn tên sự kiện và lời chào (hình đã có sẵn chữ). */
+  welcomeHideText?: boolean
   date: string
   templateIds: string[]
   countdownSec: number

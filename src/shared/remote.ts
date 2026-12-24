@@ -30,7 +30,7 @@ export type RemoteCommand =
   | { type: 'event.get'; event: string }
   /** `event` trống = tạo mới; `copyOf` = nhân bản. `value` được kiểm tra lại bằng editEvent. */
   | { type: 'event.save'; event: string; copyOf: string; value: unknown }
-  | { type: 'event.image'; event: string; use: 'cheese' | 'motion' | 'background'; file: string }
+  | { type: 'event.image'; event: string; use: 'welcome' | 'cheese' | 'motion' | 'background'; file: string }
   | { type: 'event.resetPrint'; event: string }
   | { type: 'event.remove'; event: string }
   | { type: 'template.get'; template: string }
@@ -175,7 +175,7 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
     case 'event.save':
       return isNewOrId(a.event) && isNewOrId(a.copyOf ?? '') ? { type, event: a.event, copyOf: (a.copyOf as string) ?? '', value: a.value } : null
     case 'event.image': {
-      const use = (['cheese', 'motion', 'background'] as const).find((u) => u === a.use)
+      const use = (['welcome', 'cheese', 'motion', 'background'] as const).find((u) => u === a.use)
       return isId(a.event) && isId(a.file) && use ? { type, event: a.event, file: a.file, use } : null
     }
     case 'template.get':

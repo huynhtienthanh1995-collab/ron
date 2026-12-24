@@ -268,7 +268,7 @@ export class RemoteRunner {
 
   private async eventImage(cmd: Extract<RemoteCommand, { type: 'event.image' }>, img: Buffer): Promise<string> {
     const ev = this.event(cmd.event)
-    const jpg = cmd.use === 'background' && img.subarray(0, 3).toString('hex') === 'ffd8ff'
+    const jpg = (cmd.use === 'background' || cmd.use === 'welcome') && img.subarray(0, 3).toString('hex') === 'ffd8ff'
     if (!jpg) checkPng(img)
     if (cmd.use === 'background' && (ev.greenScreen?.backgrounds.length ?? 0) >= 20) throw new Error('Tối đa 20 ảnh nền.')
     const file = path.join(this.c.store.dataDir, 'overlays', `${Date.now()}-tu-xa.${jpg ? 'jpg' : 'png'}`)
@@ -280,7 +280,13 @@ export class RemoteRunner {
     }
     const gs = { ...GREEN_DEFAULT, ...ev.greenScreen }
     const add =
-      cmd.use === 'cheese' ? { cheeseImagePath: file } : cmd.use === 'motion' ? { motionOverlayPath: file } : { greenScreen: { ...gs, backgrounds: [...gs.backgrounds, file] } }
+      cmd.use === 'welcome'
+        ? { welcomeImagePath: file }
+        : cmd.use === 'cheese'
+          ? { cheeseImagePath: file }
+          : cmd.use === 'motion'
+            ? { motionOverlayPath: file }
+            : { greenScreen: { ...gs, backgrounds: [...gs.backgrounds, file] } }
     this.c.saveEvent({ ...ev, ...add })
     this.changed()
     return `Đã thêm ảnh vào sự kiện "${ev.name}".`
@@ -378,9 +384,9 @@ export class RemoteRunner {
         return `Sự kiện "${ev.name}" dùng ${templateIds.length} khung, áp dụng từ lượt chụp sau.`
       }
       case 'event.get': {
-        const { cheeseImagePath, motionOverlayPath, greenScreen, ...ev } = this.event(cmd.event)
+        const { welcomeImagePath, cheeseImagePath, motionOverlayPath, greenScreen, ...ev } = this.event(cmd.event)
         const { backgrounds, ...gs } = { ...GREEN_DEFAULT, ...greenScreen }
-        return { message: '', data: { event: { ...ev, greenScreen: gs }, cheese: !!cheeseImagePath, motion: !!motionOverlayPath, backgrounds: backgrounds.length } }
+        return { message: '', data: { event: { ...ev, greenScreen: gs }, welcome: !!welcomeImagePath, cheese: !!cheeseImagePath, motion: !!motionOverlayPath, backgrounds: backgrounds.length } }
       }
       case 'event.save': {
         const fresh = { id: newEvent().id, printCount: 0, createdAt: Date.now() }

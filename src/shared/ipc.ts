@@ -51,6 +51,8 @@ export interface RonBoothApi {
     readOverlay(path: string): Promise<string | null>
     /** Chọn nhiều ảnh nền (JPG/PNG) cho phông xanh, chép vào thư mục dữ liệu; trả về đường dẫn mới. */
     pickBackgrounds(): Promise<string[]>
+    /** Chọn hình nền màn chờ (JPG/PNG), chép vào thư mục dữ liệu; null nếu bấm huỷ. */
+    pickWelcome(): Promise<string | null>
   }
   camera: {
     status(): Promise<CameraStatus>
@@ -215,6 +217,7 @@ export const IPC = {
   sessionGif: 'session:gif',
   shareAirdrop: 'share:airdrop',
   templatesPickBackgrounds: 'templates:pick-backgrounds',
+  templatesPickWelcome: 'templates:pick-welcome',
   sessionExportCsv: 'session:export-csv',
   sessionList: 'session:list',
   sessionRemove: 'session:remove',

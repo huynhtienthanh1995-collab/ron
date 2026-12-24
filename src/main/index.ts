@@ -413,6 +413,21 @@ function registerIpc(): void {
     })
   })
 
+  ipcMain.handle(IPC.templatesPickWelcome, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Chọn hình nền màn hình chờ',
+      filters: [{ name: 'Ảnh', extensions: ['jpg', 'jpeg', 'png'] }],
+      properties: ['openFile']
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    if (nativeImage.createFromPath(r.filePaths[0]).isEmpty()) throw new Error('Không đọc được ảnh này.')
+    const dir = path.join(store.dataDir, 'overlays')
+    fs.mkdirSync(dir, { recursive: true })
+    const dst = path.join(dir, `${Date.now()}-${path.basename(r.filePaths[0])}`)
+    fs.copyFileSync(r.filePaths[0], dst)
+    return dst
+  })
+
   // Máy ảnh
   ipcMain.handle(IPC.cameraStatus, () => camera.status())
   ipcMain.handle(IPC.cameraConnect, () => camera.connect())
