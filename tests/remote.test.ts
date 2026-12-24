@@ -277,6 +277,11 @@ describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
     const r = editEvent(ev, { name: 'Tiệc', copies: 2, printCount: 0, id: 'x', cheeseImagePath: 'C:/secret.png', templateIds: [] })
     expect(r).toMatchObject({ id: 'ev-1', name: 'Tiệc', copies: 2, printCount: 7, cheeseImagePath: '/a.png', templateIds: ['t'] })
     expect(editEvent(ev, { drop: ['cheese'] }).cheeseImagePath).toBeUndefined()
+    const bg = { ...ev, welcomeImagePath: '/nen.jpg' }
+    expect(editEvent(bg, { welcomeDim: 20, welcomeHideText: true, welcomeImagePath: 'C:/secret.png' })).toMatchObject({ welcomeDim: 20, welcomeHideText: true, welcomeImagePath: '/nen.jpg' })
+    expect(editEvent(bg, { drop: ['welcome'] }).welcomeImagePath).toBeUndefined()
+    expect(() => editEvent(bg, { welcomeDim: 100 })).toThrow('welcomeDim')
+    expect(parseCommand({ type: 'event.image', args: { event: 'ev-1', file: 'f1', use: 'welcome' } })).toMatchObject({ use: 'welcome' })
     expect(() => editEvent(ev, { copies: 500 })).toThrow('copies')
     expect(() => editEvent(ev, { name: '  ' })).toThrow('tên')
     expect(() => editEvent(ev, { albumUrl: 'javascript:alert(1)' })).toThrow('Link')

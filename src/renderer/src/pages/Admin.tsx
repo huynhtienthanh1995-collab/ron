@@ -8,6 +8,7 @@ import { PrintAdjustBox } from '../components/PrintAdjust'
 import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
+import { WelcomeImageEditor } from '../components/WelcomeImage'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
@@ -252,6 +253,7 @@ function EventsTab(): React.JSX.Element {
             <input type="number" min={0} value={edit.printLimit} onChange={(e) => set('printLimit', Number(e.target.value))} />
           </label>
         </div>
+        <WelcomeImageEditor value={edit} onChange={(p) => setEdit((e) => e && { ...e, ...p })} />
         <label className="check">
           <input type="checkbox" checked={!!edit.phoneUpload} onChange={(e) => set('phoneUpload', e.target.checked)} />
           Cho khách in ảnh từ điện thoại (nút &quot;In ảnh từ điện thoại&quot; trên màn chào, khách quét mã QR để gửi ảnh; cần bật chia sẻ QR)

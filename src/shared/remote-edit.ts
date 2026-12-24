@@ -34,6 +34,8 @@ function pick(raw: unknown, spec: Record<string, Check>): Record<string, unknown
 const EVENT = {
   name: text(150),
   welcomeText: text(300),
+  welcomeDim: num(0, 80),
+  welcomeHideText: bool,
   date,
   countdownSec: num(1, 10),
   copies: num(1, 10),
@@ -62,6 +64,9 @@ const EVENT = {
 const GREEN = { enabled: bool, color, tolerance: num(0, 100), smoothness: num(0, 100), pick: oneOf('guest', 'cycle') }
 export const GREEN_DEFAULT: GreenScreen = { enabled: false, color: '#3cb043', tolerance: 40, smoothness: 30, backgrounds: [], pick: 'guest' }
 
+/** Độ tối mặc định của hình nền màn chờ, đủ đọc chữ trắng trên ảnh sáng. */
+export const WELCOME_DIM = 40
+
 /** Áp phần sửa vào sự kiện. Ảnh kèm theo chỉ bỏ được ở đây (`drop`), thêm thì qua lệnh tải ảnh. */
 export function editEvent(ev: BoothEvent, raw: unknown): BoothEvent {
   const r = obj(raw)
@@ -74,6 +79,7 @@ export function editEvent(ev: BoothEvent, raw: unknown): BoothEvent {
   }
   if ('greenScreen' in r) out.greenScreen = { ...GREEN_DEFAULT, ...ev.greenScreen, ...pick(r.greenScreen, GREEN) }
   const drop = Array.isArray(r.drop) ? r.drop : []
+  if (drop.includes('welcome')) out.welcomeImagePath = undefined
   if (drop.includes('cheese')) out.cheeseImagePath = undefined
   if (drop.includes('motion')) out.motionOverlayPath = undefined
   if (drop.includes('backgrounds') && out.greenScreen) out.greenScreen = { ...out.greenScreen, backgrounds: [] }
