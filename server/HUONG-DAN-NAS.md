@@ -61,7 +61,7 @@ Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở
 - Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows, nút xoay chế độ và zoom của máy ảnh, thư mục lưu album.
 
 ## Hình trực tiếp từ booth
-Booth cần bản 0.1.12 trở lên. Trên booth: Admin → Hệ thống → **Cho xem hình trực tiếp**, nhập PIN. Sau đó mở `/admin` → **Hình trực tiếp**.
+Booth cần bản 0.1.13 trở lên. Trên booth: Admin → Hệ thống → **Cho xem hình trực tiếp**, nhập PIN. Sau đó mở `/admin` → **Hình trực tiếp**.
 
 - Khoảng 5 hình/giây, còn 3 hình/giây khi khách đang chụp. Mỗi booth tốn chừng 1 đến 2 Mbps tải lên khi có người xem, không ai xem thì không gửi.
 - Máy chủ chỉ giữ khung hình mới nhất trong bộ nhớ, không ghi lại. Mỗi lần xem có ghi vào nhật ký thao tác.

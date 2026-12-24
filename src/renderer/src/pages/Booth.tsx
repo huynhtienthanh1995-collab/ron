@@ -53,6 +53,10 @@ export default function Booth(): React.JSX.Element {
   // Khách bấm Huỷ hoặc rời màn hình: dừng vòng chụp.
   const aborted = useRef(false)
   useEffect(() => () => void (aborted.current = true), [])
+  // Canh dáng: chụp theo khung thì khách xem live view thoải mái, chạm màn hình mới bắt đầu đếm ngược.
+  const [started, setStarted] = useState(false)
+  const posing = step === 'shoot' && !motion && !started
+  const poseSince = useRef(0)
   const [cheese, setCheese] = useState(false)
   // Ảnh vừa chụp, hiện to trong vài giây cho khách xem.
   const [justShot, setJustShot] = useState<string | null>(null)
@@ -78,7 +82,7 @@ export default function Booth(): React.JSX.Element {
   )
 
   const home = useCallback(() => nav('/'), [nav])
-  useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot')
+  useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot' || posing)
 
   useEffect(() => {
     void (async () => {
@@ -135,7 +139,6 @@ export default function Booth(): React.JSX.Element {
     const order = only !== null ? [only] : tpl.slots.map((_, i) => i)
     const stop = (): boolean => aborted.current
     try {
-      await sleep(800)
       for (const i of order) {
         setCurSlot(i)
         for (let n = ev?.countdownSec ?? 3; n > 0; n--) {
@@ -264,9 +267,23 @@ export default function Booth(): React.JSX.Element {
   }, [motion, ev, filter, settings])
 
   useEffect(() => {
-    if (step === 'shoot' && settings) void (motion ? runMotion() : runShoot())
+    if (step === 'shoot' && settings && (motion || started)) void (motion ? runMotion() : runShoot())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, settings, runShoot])
+  }, [step, settings, runShoot, started])
+
+  // Mỗi lần vào màn chụp (kể cả chụp lại) đều canh dáng trước, hình xem trước cắt theo ô sắp chụp.
+  useEffect(() => {
+    if (step !== 'shoot') return setStarted(false)
+    poseSince.current = Date.now()
+    setCurSlot(redo ?? 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
+
+  const startShoot = (): void => {
+    // Khách chạm đúp lúc chọn khung thì lần chạm thứ hai không được tính là bắt đầu chụp.
+    if (Date.now() - poseSince.current < 600) return
+    setStarted(true)
+  }
 
   // Khách đổi ảnh nền phông xanh ở màn xem lại.
   const pickBg = async (i: number): Promise<void> => {
@@ -406,10 +423,15 @@ export default function Booth(): React.JSX.Element {
             settings={settings}
             className="big"
             filter={filterCss(filter)}
-            hidden={ev?.shootLiveView === false}
+            hidden={ev?.shootLiveView === false && !posing}
             aspect={slotAspect}
             chroma={liveChroma}
           />
+          {posing && (
+            <button className="pose" onClick={startShoot}>
+              <span>Canh dáng xong, chạm màn hình để chụp</span>
+            </button>
+          )}
           {justShot && (
             <div className="just-shot">
               <img src={justShot} alt="" style={{ filter: filterCss(filter) }} />
@@ -582,6 +604,7 @@ export default function Booth(): React.JSX.Element {
               disabled={busy}
               onClick={() => {
                 setRedo(null)
+                setPhotos([])
                 setComposite(null)
                 setStep(phone ? 'upload' : 'shoot')
               }}
