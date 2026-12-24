@@ -8,7 +8,7 @@ import type {
 } from "@shared/types";
 import AlbumQr from "../components/AlbumQr";
 import { useIdle } from "../lib/useIdle";
-import { sessionQr } from "../lib/qr";
+import { gifQr, sessionQr } from "../lib/qr";
 import { ShareButtons } from "../components/ShareButtons";
 import PinPad from "../components/PinPad";
 
@@ -179,6 +179,16 @@ function Detail({
   const [msg, setMsg] = useState<string | null>(null);
   const [qrNote, setQrNote] = useState<string | null>(null);
   const [viaDrive, setViaDrive] = useState(false);
+  const [gif, setGif] = useState<string | null>(null);
+  const [gifCode, setGifCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    void window.ronbooth.session.gif(ev.id, rec.id).then(async (g) => {
+      setGif(g);
+      if (g && settings.share.qrSource === "drive")
+        setGifCode(await gifQr(rec.id, 400));
+    });
+  }, [ev.id, rec.id, settings.share.qrSource]);
 
   useEffect(() => {
     void (async () => {
@@ -225,11 +235,24 @@ function Detail({
       )}
       <div className="gallery-detail" onClick={onClose}>
         <div className="gallery-card" onClick={(e) => e.stopPropagation()}>
-          {img ? (
-            <img className="preview" src={img} alt="" />
-          ) : (
-            <div className="preview ph" />
-          )}
+          <div className={gif ? "pics" : undefined}>
+            {img ? (
+              <img className="preview" src={img} alt="" />
+            ) : (
+              <div className="preview ph" />
+            )}
+            {gif && (
+              <div className="gif-side">
+                <img src={gif} alt="Ảnh GIF" />
+                {gifCode && (
+                  <>
+                    <img className="qr" src={gifCode} alt="QR ảnh GIF" />
+                    <p>Quét mã này để tải ảnh GIF</p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
           <div className="actions">
             <h2>Ảnh lúc {timeOf(rec.createdAt)}</h2>
             {qrNote && <p className="hint">{qrNote}</p>}

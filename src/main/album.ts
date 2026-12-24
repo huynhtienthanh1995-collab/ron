@@ -22,8 +22,9 @@ export function albumFiles(rec: SessionRecord, originals = true): { src: string;
   const print = rec.compositeFile.endsWith('.gif')
     ? { src: rec.compositeFile, name: `${rec.id}-${rec.kind === 'boomerang' ? 'boomerang' : 'gif'}.gif` }
     : { src: rec.compositeFile, name: `${rec.id}-in.jpg` }
-  if (!originals) return [print]
-  return [print, ...rec.photoFiles.map((src, i) => ({ src, name: `${rec.id}-${i + 1}${path.extname(src) || '.jpg'}` }))]
+  const gif = rec.gifFile ? [{ src: rec.gifFile, name: `${rec.id}-gif.gif` }] : []
+  if (!originals) return [print, ...gif]
+  return [print, ...gif, ...rec.photoFiles.map((src, i) => ({ src, name: `${rec.id}-${i + 1}${path.extname(src) || '.jpg'}` }))]
 }
 
 export interface SyncResult {

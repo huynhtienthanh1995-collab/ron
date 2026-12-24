@@ -40,6 +40,24 @@ describe('Store', () => {
     expect(s.addPrints(ev.id, 2)?.printCount).toBe(2)
   })
 
+  it('GIF từ khung thêm vào sau, không đè số tờ đã in trong lúc tạo', () => {
+    const s = mk()
+    const ev = s.listEvents()[0]
+    const gif = 'data:image/gif;base64,' + Buffer.from('GIF89a').toString('base64')
+    const rec = s.saveSession({ eventId: ev.id, templateId: 't', composite: JPEG, photos: [JPEG, JPEG], gifPending: true })
+    expect(rec.gifPending).toBe(true)
+    s.patchSession(ev.id, rec.id, (r) => ({ printed: r.printed + 2 }))
+    const done = s.addGif(ev.id, rec.id, gif)
+    expect(done).toMatchObject({ printed: 2, compositeFile: rec.compositeFile })
+    s.patchSession(ev.id, rec.id, (r) => ({ printed: r.printed + 1 }))
+    const last = s.getSession(ev.id, rec.id)!
+    expect(last.printed).toBe(3)
+    expect(last.gifPending).toBeUndefined()
+    expect(fs.readFileSync(last.gifFile!, 'utf8')).toBe('GIF89a')
+    expect(() => s.addGif(ev.id, rec.id, JPEG)).toThrow()
+    expect(s.addGif(ev.id, 'da-xoa', gif)).toBeNull()
+  })
+
   it('safeName chặn đường dẫn lạ', () => {
     expect(safeName('../../etc')).toBe('______etc')
   })

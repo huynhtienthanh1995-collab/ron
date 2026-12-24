@@ -99,6 +99,8 @@ export interface BoothEvent {
   gifMode?: boolean
   /** Chế độ Boomerang (clip ngắn chạy tới rồi lui) trên màn chào. */
   boomerangMode?: boolean
+  /** Chụp theo khung có từ 2 ảnh: ghép thêm các ảnh đó thành một ảnh GIF gửi khách (mặc định bật). */
+  frameGif?: boolean
   /** Ảnh PNG trong suốt phủ lên từng khung hình của GIF/Boomerang (logo, tên sự kiện). */
   motionOverlayPath?: string
 }
@@ -192,6 +194,9 @@ export interface GreenScreen {
   pick: 'guest' | 'cycle'
 }
 
+/** Tên file GIF ghép từ các ảnh của khung, trong thư mục lượt chụp. */
+export const GIF_NAME = 'ronbooth-gif.gif'
+
 export type SessionKind = 'photo' | 'gif' | 'boomerang'
 
 export interface SessionSaveInput {
@@ -202,6 +207,8 @@ export interface SessionSaveInput {
   photos: string[]
   source?: 'booth' | 'phone'
   kind?: SessionKind
+  /** Lượt ảnh in sẽ có thêm GIF, gửi sau bằng session.addGif. */
+  gifPending?: boolean
 }
 
 export interface SessionRecord {
@@ -216,6 +223,10 @@ export interface SessionRecord {
   source?: 'booth' | 'phone'
   /** Loại lượt: ảnh in (mặc định), GIF hoặc Boomerang. Với ảnh động, compositeFile là file .gif. */
   kind?: SessionKind
+  /** GIF ghép từ các ảnh của khung (chỉ lượt ảnh in). Tạo ở nền nên có sau khi lưu lượt chụp vài giây. */
+  gifFile?: string
+  /** GIF đang được tạo. */
+  gifPending?: boolean
 }
 
 export interface CameraStatus {

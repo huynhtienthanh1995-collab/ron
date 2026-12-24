@@ -375,6 +375,10 @@ function EventsTab(): React.JSX.Element {
         <fieldset>
           <legend>Ảnh động</legend>
           <label className="check">
+            <input type="checkbox" checked={edit.frameGif !== false} onChange={(e) => set('frameGif', e.target.checked)} />
+            Khung có từ 2 ảnh: tạo thêm ảnh GIF từ các ảnh vừa chụp, khách tải cùng ảnh in
+          </label>
+          <label className="check">
             <input type="checkbox" checked={!!edit.gifMode} onChange={(e) => set('gifMode', e.target.checked)} />
             Nút &quot;Ảnh GIF&quot; trên màn chào (chụp 4 tấm nối thành ảnh động)
           </label>
@@ -1083,7 +1087,10 @@ function GalleryTab(): React.JSX.Element {
                 <SessionThumb rec={s} />
               </td>
               <td>{new Date(s.createdAt).toLocaleString('vi-VN')}</td>
-              <td>{s.photoFiles.length}</td>
+              <td>
+                {s.photoFiles.length}
+                {s.gifFile ? ' + GIF' : ''}
+              </td>
               <td>{s.printed}</td>
               <td>
                 <code>{s.id}</code>

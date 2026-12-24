@@ -70,10 +70,14 @@ export interface RonBoothApi {
     /** Đưa các lượt chụp vào Thùng rác (lấy lại được). Trả về số lượt đã xoá. */
     remove(eventId: string, sessionIds: string[]): Promise<number>
     save(input: SessionSaveInput): Promise<SessionRecord>
+    /** Thêm GIF (data URL) ghép từ các ảnh của khung vào lượt đã lưu; null nếu lượt đã bị xoá. */
+    addGif(eventId: string, sessionId: string, gif: string): Promise<SessionRecord | null>
     list(eventId: string): Promise<SessionRecord[]>
     openFolder(eventId: string): Promise<void>
     /** Ảnh in của một lượt, thu nhỏ còn cạnh rộng `width` px, dạng data URL (null nếu không có). */
     image(eventId: string, sessionId: string, width: number): Promise<string | null>
+    /** GIF ghép từ các ảnh của khung, null nếu lượt không có. */
+    gif(eventId: string, sessionId: string): Promise<string | null>
     /** Lưu file CSV báo cáo (hỏi nơi lưu). Trả về đường dẫn đã lưu, null nếu huỷ. */
     exportCsv(fileName: string, csv: string): Promise<string | null>
   }
@@ -99,7 +103,7 @@ export interface RonBoothApi {
     restart(): Promise<ShareInfo>
     urlFor(sessionId: string): Promise<string | null>
     /** Link Google Drive của ảnh lượt chụp (chờ chép và đồng bộ xong, tối đa ~1 phút), null nếu không lấy được. */
-    driveLink(sessionId: string): Promise<string | null>
+    driveLink(sessionId: string, what?: 'gif'): Promise<string | null>
     /** Mac: mở menu chia sẻ (AirDrop) với ảnh của lượt chụp. */
     airdrop(input: { sessionId: string; eventId: string }): Promise<boolean>
   }
@@ -193,6 +197,8 @@ export const IPC = {
   cameraFrame: 'camera:frame',
   cameraAuto: 'camera:auto',
   sessionSave: 'session:save',
+  sessionAddGif: 'session:add-gif',
+  sessionGif: 'session:gif',
   shareAirdrop: 'share:airdrop',
   templatesPickBackgrounds: 'templates:pick-backgrounds',
   sessionExportCsv: 'session:export-csv',

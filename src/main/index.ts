@@ -51,21 +51,22 @@ function albumStatus(): AlbumStatus {
 const driveLinks = new Map<string, string>()
 
 /**
- * Link Google Drive của ảnh chính một lượt chụp: chờ app chép ảnh vào thư mục Google Drive,
+ * Link Google Drive của ảnh chính (hoặc GIF ghép từ khung) của một lượt chụp: chờ app chép ảnh vào thư mục Google Drive,
  * rồi chờ Google Drive cho máy tính tải lên và gắn mã file. Ảnh xem được nếu thư mục cha đã chia sẻ
  * "Bất kỳ ai có đường liên kết".
  */
-async function driveLink(sessionId: string): Promise<string | null> {
-  const hit = driveLinks.get(sessionId)
+async function driveLink(sessionId: string, what?: 'gif'): Promise<string | null> {
+  const key = `${sessionId}/${what ?? ''}`
+  const hit = driveLinks.get(key)
   if (hit) return hit
   const rec = store.findSession(sessionId)
   const ev = rec && store.getEvent(rec.eventId)
-  if (!rec || !ev) return null
+  if (!rec || !ev || (what === 'gif' && !rec.gifFile)) return null
   const { folders, originals } = store.getSettings().album
   const roots = folders.filter((f) => f && isGoogleDrivePath(f))
   if (!roots.length) return null
   await albumBusy
-  const name = albumFiles(rec, originals)[0].name
+  const name = albumFiles(rec, originals).find((f) => f.src === (what === 'gif' ? rec.gifFile : rec.compositeFile))!.name
   const files = roots.map((r) => path.join(r, folderName(ev), name))
   if (!files.some((f) => fs.existsSync(f))) await albumJob((fs2, orig) => syncSession(rec, ev, fs2, orig))
   for (const f of files) {
@@ -73,7 +74,7 @@ async function driveLink(sessionId: string): Promise<string | null> {
     const id = await readDriveId(f, 60000)
     if (id) {
       const url = driveFileUrl(id)
-      driveLinks.set(sessionId, url)
+      driveLinks.set(key, url)
       return url
     }
   }
@@ -409,6 +410,16 @@ function registerIpc(): void {
     if (ev) void albumJob((folders, originals) => syncSession(rec, ev, folders, originals))
     return rec
   })
+  ipcMain.handle(IPC.sessionAddGif, (_e, eventId: string, sessionId: string, gif: string) => {
+    const rec = store.addGif(eventId, sessionId, gif)
+    const ev = rec && store.getEvent(rec.eventId)
+    if (ev) void albumJob((folders, originals) => syncSession(rec, ev, folders, originals))
+    return rec
+  })
+  ipcMain.handle(IPC.sessionGif, (_e, eventId: string, sessionId: string) => {
+    const f = store.getSession(eventId, sessionId)?.gifFile
+    return f && fs.existsSync(f) ? `data:image/gif;base64,${fs.readFileSync(f).toString('base64')}` : null
+  })
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
   ipcMain.handle(IPC.sessionRemove, async (_e, eventId: string, ids: string[]) => {
     let n = 0
@@ -496,7 +507,7 @@ function registerIpc(): void {
       })
       if (paper === '2x6') logCut(ownPrinter || dest.name, r)
       const updated = store.addPrints(ev.id, copies)
-      store.updateSession({ ...rec, printed: rec.printed + copies })
+      store.patchSession(ev.id, rec.id, (r) => ({ printed: r.printed + copies }))
       return { ok: true, printCount: updated?.printCount }
     } catch (e) {
       noteError(`In lỗi: ${(e as Error).message}`)
@@ -509,7 +520,8 @@ function registerIpc(): void {
     if (process.platform !== 'darwin' || !mainWindow) return false
     const rec = store.getSession(input.eventId, input.sessionId)
     if (!rec || !fs.existsSync(rec.compositeFile)) return false
-    new ShareMenu({ filePaths: [rec.compositeFile] }).popup({ window: mainWindow })
+    const files = [rec.compositeFile, rec.gifFile].filter((f): f is string => !!f && fs.existsSync(f))
+    new ShareMenu({ filePaths: files }).popup({ window: mainWindow })
     return true
   })
   ipcMain.handle(IPC.printerDriverPage, (_e, id: string) => {
@@ -547,7 +559,7 @@ function registerIpc(): void {
     return share.info(s.share.wifiName, s.share.wifiPassword)
   })
   ipcMain.handle(IPC.shareUrlFor, (_e, id: string) => share.urlFor(id))
-  ipcMain.handle(IPC.shareDriveLink, (_e, id: string) => driveLink(id))
+  ipcMain.handle(IPC.shareDriveLink, (_e, id: string, what?: 'gif') => driveLink(id, what))
 
   // Khách gửi ảnh từ điện thoại
   ipcMain.handle(IPC.uploadStart, (e) => {

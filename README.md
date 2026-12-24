@@ -8,6 +8,7 @@ Phần mềm photobooth chạy trên Windows và macOS, dành cho dịch vụ ch
 - **Khung ảnh**: khổ 4x6 dọc/ngang và dải 2x6 (in 2 dải trên giấy 4x6 rồi cắt đôi). Chỉnh vị trí ô ảnh, màu nền, ảnh khung PNG phủ trên, chọn máy in riêng cho từng khung. Có xem trước trực tiếp.
 - **Luồng chụp cho khách**: màn chào → chọn khung → live view canh dáng, chạm màn hình để bắt đầu → đếm ngược + chớp sáng → xem lại (chụp lại / in / chỉ lấy ảnh) → mã QR tải ảnh. Tự quay về màn chào khi không ai thao tác.
 - **Máy ảnh**: Canon, Sony qua USB (SDK chính hãng) và Lumix, Nikon, Fuji qua USB (gphoto2), đều có live view (chương trình điều khiển C++ trên SDK chính hãng, xem `native/README.md`), hoặc webcam / thẻ HDMI capture.
+- **GIF từ khung**: khung có từ 2 ảnh thì app tự ghép các ảnh đó thành một GIF ở nền (không làm chậm in), khách tải qua mã QR hoặc album. Tắt được theo từng sự kiện.
 - **In**: in thẳng không hiện hộp thoại, khổ 4x6, 300 dpi, đếm số tờ đã in theo sự kiện.
 - **Chia sẻ QR**: app tự mở một trang web nhỏ trong mạng Wi‑Fi tại sự kiện, khách quét QR là tải được ảnh in và từng ảnh lẻ, không cần internet.
 - **Quản lý trong app**: máy được đặt làm máy chính mở được trang quản lý ngay trong Admin (xem `server/HUONG-DAN-NAS.md`).

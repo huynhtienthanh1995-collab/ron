@@ -55,6 +55,7 @@ const EVENT = {
   zalo: bool,
   airdrop: bool,
   gifMode: bool,
+  frameGif: bool,
   boomerangMode: bool
 }
 const GREEN = { enabled: bool, color, tolerance: num(0, 100), smoothness: num(0, 100), pick: oneOf('guest', 'cycle') }

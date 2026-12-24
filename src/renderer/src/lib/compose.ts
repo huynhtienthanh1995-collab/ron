@@ -23,6 +23,33 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
+/** Cắt ảnh vừa ô rồi áp phông xanh, bộ lọc màu và làm mịn da. */
+export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Look): HTMLCanvasElement {
+  const c = coverCrop(img.naturalWidth, img.naturalHeight, w, h)
+  const css = filterCss(look.filter)
+  let work = document.createElement('canvas')
+  work.width = Math.max(1, Math.round(w))
+  work.height = Math.max(1, Math.round(h))
+  const wctx = work.getContext('2d', { willReadFrequently: true })!
+  wctx.imageSmoothingQuality = 'high'
+  wctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, work.width, work.height)
+  if (look.chroma) {
+    keyCanvas(work, look.chroma)
+    work = overBackground(work, look.chroma.bg)
+  }
+  if (css !== 'none') {
+    const f = document.createElement('canvas')
+    f.width = work.width
+    f.height = work.height
+    const fctx = f.getContext('2d', { willReadFrequently: true })!
+    fctx.filter = css
+    fctx.drawImage(work, 0, 0)
+    work = f
+  }
+  if (look.beauty) smoothSkin(work, look.beauty)
+  return work
+}
+
 /** Vẽ một "trang thiết kế" (4x6 hoặc một dải 2x6) gồm ảnh, overlay và chú thích. */
 async function drawDesign(
   ctx: CanvasRenderingContext2D,
@@ -57,9 +84,8 @@ async function drawDesign(
       ctx.fillText(String(i + 1), r.x + r.w / 2, r.y + r.h / 2)
       return
     }
-    const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
-    const css = filterCss(look.filter)
-    if (!look.beauty && css === 'none' && !look.chroma) {
+    if (!look.beauty && filterCss(look.filter) === 'none' && !look.chroma) {
+      const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
       ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
       return
     }
@@ -67,27 +93,7 @@ async function drawDesign(
     const key = `${i}`
     let done = cache.get(key)
     if (!done) {
-      let work = document.createElement('canvas')
-      work.width = Math.max(1, Math.round(r.w))
-      work.height = Math.max(1, Math.round(r.h))
-      const wctx = work.getContext('2d', { willReadFrequently: true })!
-      wctx.imageSmoothingQuality = 'high'
-      wctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, work.width, work.height)
-      if (look.chroma) {
-        keyCanvas(work, look.chroma)
-        work = overBackground(work, look.chroma.bg)
-      }
-      if (css !== 'none') {
-        const f = document.createElement('canvas')
-        f.width = work.width
-        f.height = work.height
-        const fctx = f.getContext('2d', { willReadFrequently: true })!
-        fctx.filter = css
-        fctx.drawImage(work, 0, 0)
-        work = f
-      }
-      if (look.beauty) smoothSkin(work, look.beauty)
-      done = work
+      done = dressPhoto(img, r.w, r.h, look)
       cache.set(key, done)
     }
     ctx.drawImage(done, r.x, r.y, r.w, r.h)
