@@ -24,6 +24,16 @@ Trong **Quản trị → Máy in**, mỗi khổ có mục **Căn chỉnh khi in*
 tách hai dải ra khỏi đường cắt. Chỉnh trên hình xem trước rồi bấm **In thử khung này**. Viền mỏng đều thì thu nhỏ khung (thử 96%),
 lệch một bên thì dời, chỉ thiếu viền ở giữa thì tách hai dải. Căn chỉnh chỉ áp cho tờ in, ảnh trong album và mã QR giữ nguyên.
 
+## In báo khổ A4
+
+Máy in ảnh DNP không in được A4, nên cần thêm một máy in A4 thường (phun màu hoặc laser):
+
+1. Cài driver máy in A4 (máy Brother: bấm **Trang tải driver** ở dòng Brother cuối trang Máy in), rồi chọn máy ở ô **Máy in khổ A4** trong **Quản trị → Máy in**, bấm **In thử**.
+2. **Khung ảnh → Tạo khung**, chọn khổ **A4**. Ảnh khung PNG làm cỡ 2480x3508 px (dọc) hoặc 3508x2480 px (ngang); chọn ảnh xong app tự nhận khổ A4 và tự đặt ô ảnh.
+3. Máy in thường chừa lề trắng khoảng 3-5 mm, viền khung sát mép sẽ mất. Thu nhỏ khung trong **Căn chỉnh khi in** (thử 95%), hoặc chọn khổ giấy "A4 không viền" (borderless) nếu driver có.
+
+Để trống ô Máy in khổ A4 thì khung A4 in ra máy in chính. Nếu máy đó không có khổ A4, app báo lỗi chứ không in ra giấy 4x6.
+
 ## Trên Mac
 
 Trên Mac, RonBooth in qua hệ thống in CUPS của macOS (lệnh `lp`), nên chọn được khổ giấy riêng của driver cho từng khung:

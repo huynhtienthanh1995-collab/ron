@@ -39,6 +39,15 @@ export const PRINTER_DRIVERS: PrinterDriverInfo[] = [
     match: ['selphy', 'cp1500', 'cp1300'],
     url: 'https://vn.canon/vi/support',
     note: 'Trên Mac thường không cần cài driver: cắm USB rồi thêm máy in trong Cài đặt máy in.'
+  },
+  {
+    id: 'brother',
+    brand: 'Brother',
+    models: 'máy in A4 để in báo: DCP-T, MFC-T, HL-T…',
+    match: ['brother'],
+    // Driver khác nhau theo đời máy nên mở trang tìm theo tên máy (Brother Việt Nam).
+    url: 'https://support.brother.com/g/b/productsearch.aspx?c=vn&lang=en&content=dl',
+    note: 'Gõ tên máy in trên nhãn máy (vd. DCP-T520W), chọn hệ điều hành, tải "Full Driver & Software Package" hoặc "Printer Driver". Cài xong chọn máy ở ô Máy in khổ A4.'
   }
 ]
 

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
 import type { BrowserWindow } from 'electron'
 import type { Orientation } from '@shared/types'
-import { listWinPapers, printWindows, type CutState } from './print-win'
+import { paperOf } from '@shared/layout'
+import { listWinPapers, NO_A4, printWindows, type CutState } from './print-win'
 
 export interface PrintJob {
   imageFile: string
@@ -18,6 +19,8 @@ export interface PrintJob {
   devmode?: string
 }
 
+const isA4 = (job: PrintJob): boolean => !!job.inches && paperOf(job.inches, job.strip) === 'A4'
+
 /**
  * In ảnh thẳng ra máy in (không hiện hộp thoại).
  * Với dải 2x6, ảnh đã được ghép 2 dải cạnh nhau trên khổ 4x6; việc cắt đôi do driver DNP đảm nhận
@@ -32,8 +35,14 @@ export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDe
       inches: job.inches ?? [4, 6],
       copies: job.copies,
       strip: job.strip,
+      ...(isA4(job) ? { mustFit: true } : {}),
       devmode: job.devmode
     })
+  }
+  const a4 = isA4(job) && !job.cupsPageSize
+  if (a4 && process.platform === 'darwin') {
+    const sizes = await listPageSizes(job.printerName)
+    if (sizes.length && !sizes.some((z) => /^a4(?![0-9])|_a4_|^w595h842/i.test(z.value))) throw new Error(NO_A4)
   }
   await printWithLp(job)
   return {}
@@ -61,6 +70,7 @@ export function lpArgs(job: PrintJob): string[] {
   args.push('-n', String(Math.max(1, job.copies)))
   args.push('-o', 'fit-to-page')
   if (job.cupsPageSize) args.push('-o', `PageSize=${job.cupsPageSize}`)
+  else if (isA4(job)) args.push('-o', 'media=A4')
   if (job.orientation === 'landscape') args.push('-o', 'landscape')
   args.push('--', job.imageFile)
   return args

@@ -197,7 +197,7 @@ describe('hỗ trợ từ xa', () => {
   it('chỉ nhận lệnh trong danh sách, tham số được kiểm tra ở cả hai đầu', async () => {
     await poll({ enabled: true, status: status() })
     expect((await command('shell', { cmd: 'dir' })).status).toBe(400)
-    expect((await command('printer.select', { paper: 'A4', name: 'x' })).status).toBe(400)
+    expect((await command('printer.select', { paper: 'A3', name: 'x' })).status).toBe(400)
     expect(parseCommand({ type: 'shell', args: {} })).toBeNull()
     expect(parseCommand({ type: 'printer.adjust', args: { paper: '2x6', adjust: { scale: 500, x: -99, y: 1, gap: 2 } } })).toEqual({
       type: 'printer.adjust',
@@ -281,6 +281,8 @@ describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
     expect(() => editTemplate(tpl, { slots: [] })).toThrow()
     expect(() => editTemplate(tpl, { slots: [{ x: 0.9, y: 0, w: 0.5, h: 0.5 }] })).toThrow()
     expect(editTemplate(tpl, { paper: '2x6', orientation: 'landscape' }).orientation).toBe('portrait')
+    expect(editTemplate(tpl, { paper: 'A4', orientation: 'landscape' })).toMatchObject({ paper: 'A4', orientation: 'landscape' })
+    expect(parseCommand({ type: 'printer.test', args: { paper: 'A4' } })).toEqual({ type: 'printer.test', paper: 'A4' })
     expect(editTemplate(tpl, { dropOverlay: true }).overlayPath).toBeUndefined()
   })
 

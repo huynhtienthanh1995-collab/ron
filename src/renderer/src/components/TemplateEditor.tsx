@@ -82,6 +82,7 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
               <option value="2x6">Dải 2x6 (in đôi, cắt giữa)</option>
               <option value="5x7">5x7 (13x18 cm)</option>
               <option value="6x8">6x8 (15x20 cm)</option>
+              <option value="A4">A4 (21x29,7 cm, in báo)</option>
             </select>
           </label>
           {t.paper !== '2x6' && (

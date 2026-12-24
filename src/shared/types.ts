@@ -14,8 +14,9 @@ export interface Slot {
  * Khổ in:
  * - '4x6': một ảnh 4x6 inch (1200x1800 px @300dpi khi dọc).
  * - '2x6': dải 2x6 inch, in hai dải cạnh nhau trên giấy 4x6 rồi máy DNP cắt đôi.
+ * - 'A4': 210x297 mm, để in báo trên máy in A4 (máy in ảnh DNP không có khổ này).
  */
-export type PaperKind = '4x6' | '2x6' | '5x7' | '6x8'
+export type PaperKind = '4x6' | '2x6' | '5x7' | '6x8' | 'A4'
 export type Orientation = 'portrait' | 'landscape'
 
 export interface Template {
@@ -140,8 +141,8 @@ export interface Settings {
      * Trống = khung dải in ra máy in chính.
      */
     strip?: PrinterChoice
-    /** Máy in cho khổ 5x7 và 6x8 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
-    sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice }
+    /** Máy in cho khổ 5x7, 6x8 và A4 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
+    sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice; A4?: PrinterChoice }
     /** Căn chỉnh khung khi in, riêng cho từng khổ. */
     adjust?: Partial<Record<PaperKind, PrintAdjust>>
   }

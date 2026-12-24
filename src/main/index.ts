@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { AlbumStatus, BoothEvent, PaperKind, Settings, Template } from '@shared/types'
-import { paperInches, validateSlots } from '@shared/layout'
+import type { AlbumStatus, BoothEvent, Settings, Template } from '@shared/types'
+import { paperInches, paperOf, validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
@@ -13,7 +13,7 @@ import type { CameraPropKey } from '@shared/camera-props'
 import { ManagerView } from './manager-view'
 import { LiveStream } from './live-stream'
 import { RemoteClient } from './remote'
-import { noteError, RemoteRunner } from './remote-run'
+import { noteError, printerTarget, RemoteRunner } from './remote-run'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
@@ -158,7 +158,7 @@ async function testPrint(
     if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
     fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
     const size = inches ?? [4, 6]
-    const paper = strip ? '2x6' : (`${size[0]}x${size[1]}` as PaperKind)
+    const paper = paperOf(size, strip)
     const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
     const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
     if (strip) logCut(printerName || s.printer.name, r)
@@ -476,11 +476,7 @@ function registerIpc(): void {
     const tpl = store.getTemplate(rec.templateId)
     // Khung dải 2x6 ra máy in thứ 2 (cắt đôi) nếu đã cài; khung riêng của từng khung vẫn được ưu tiên.
     const paper = tpl?.paper ?? '4x6'
-    const alt = paper === '2x6' ? s.printer.strip : paper === '5x7' || paper === '6x8' ? s.printer.sizes?.[paper] : undefined
-    const dest =
-      alt?.name || alt?.cupsPageSize
-        ? { name: alt.name || s.printer.name, size: alt.cupsPageSize, devmode: alt.devmode }
-        : { name: s.printer.name, size: s.printer.cupsPageSize, devmode: paper === '2x6' ? undefined : s.printer.devmode }
+    const dest = printerTarget(s.printer, paper)
     const ownPrinter = input.printerName || tpl?.printerName
     try {
       const r = await printImage({
@@ -488,7 +484,7 @@ function registerIpc(): void {
         orientation: tpl?.orientation ?? 'portrait',
         copies,
         printerName: ownPrinter || dest.name,
-        cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size),
+        cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.cupsPageSize),
         inches: paperInches(paper),
         strip: paper === '2x6',
         // Cài đặt driver chỉ đúng cho máy in đã lưu.

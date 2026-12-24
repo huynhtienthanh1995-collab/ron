@@ -14,7 +14,7 @@ nav.tabs{display:flex;gap:8px;padding:12px 24px 0}nav.tabs button.on{background:
 `
 
 export const boothsJs = String.raw`
-const PAPER = { '4x6': ['Máy in chính', 'Khung 4x6'], '2x6': ['Máy in thứ 2', 'Khung dải 2x6 (cắt đôi)'], '5x7': ['Máy in khổ 5x7', 'Khung 5x7'], '6x8': ['Máy in khổ 6x8', 'Khung 6x8'] }
+const PAPER = { '4x6': ['Máy in chính', 'Khung 4x6'], '2x6': ['Máy in thứ 2', 'Khung dải 2x6 (cắt đôi)'], '5x7': ['Máy in khổ 5x7', 'Khung 5x7'], '6x8': ['Máy in khổ 6x8', 'Khung 6x8'], A4: ['Máy in khổ A4', 'Khung A4 (in báo)'] }
 const CAM = { webcam: 'Webcam / thẻ HDMI', canon: 'Canon qua USB', sony: 'Sony qua USB', gphoto2: 'gphoto2 (Mac)' }
 const CMD = {
   'printer.enable': a => a.enabled ? 'Bật in ảnh' : 'Tắt in ảnh',

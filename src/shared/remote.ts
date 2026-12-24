@@ -5,8 +5,8 @@ import type { BoothEvent, CameraDriverKind, PaperKind, Template } from './types'
 // Hỗ trợ từ xa: booth tự gọi về máy chủ RonBooth để gửi tình trạng và lấy lệnh.
 // Chỉ những lệnh liệt kê ở đây mới chạy được; mọi tham số đều kiểm tra lại trên booth.
 
-/** Bốn ô máy in trong Admin, gọi theo khổ khung: 4x6 là máy in chính, 2x6 là máy in thứ 2. */
-export const PAPERS: PaperKind[] = ['4x6', '2x6', '5x7', '6x8']
+/** Các ô máy in trong Admin, gọi theo khổ khung: 4x6 là máy in chính, 2x6 là máy in thứ 2. */
+export const PAPERS: PaperKind[] = ['4x6', '2x6', '5x7', '6x8', 'A4']
 const DRIVERS: CameraDriverKind[] = ['webcam', 'canon', 'sony', 'gphoto2']
 
 export type RemoteCommand =
