@@ -1,0 +1,28 @@
+{
+ "id": "test-1-dry",
+ "dryRun": true,
+ "server": {
+  "commit": "3370626d72b81f948af67ccc498de54a6a2602ab",
+  "files": {
+   "Dockerfile": "c155028100108ad4740c4a3ef8c311921a044627a9042baa686dffab89e6a497",
+   "admin-booths.mjs": "689b671c97174aea954cab5b3b4bc12c0c415b0c661d10d1e7e16b4f83291921",
+   "admin-bulk.mjs": "5099e85d389dd71c96a09d514b55c7d1c6d262eefce244c65931b563ace66ad4",
+   "admin-editor.mjs": "7ad2e4b1e88ede258c2a3fa7f03576ae19f94d72e05cd99597d1f7f764f02b00",
+   "admin-live.mjs": "e5b1e4b574f0e7c7db26883d6bc4cf4671521e42d36b5c9354bd2551b35a9fbb",
+   "admin-page.mjs": "db0fdd21759447f350636b8bb139ed34bf7c19b6bd1f561d553a7d778d57b1fd",
+   "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
+   "admin-web.mjs": "5374a04f55662e636c4837f6ce98135e34a3e689385298e62982f00bf2b70e4c",
+   "album-page.mjs": "b661c5d509176e0aefa4f71d698186769a3018824334c945e81c30886696b19e",
+   "albums.mjs": "b0b37e910b53c1de718e0c4172b754ea42b1c56fe760e0c1a4cdcfebccc9acb2",
+   "app.mjs": "539db9086a75dd61505cac1469ae3d8a3b57570d8f22b241654d8c2630d787b6",
+   "guest-files.mjs": "5b57f8902772b42438bc7a7517e822de0cbc210520c93b76f890306a7b331272",
+   "inbox.mjs": "b20f684321513bbeb2b7a350574cf609760553b162e7566aa8ec90b72efff123",
+   "index.mjs": "c1ce8c00632d989f3ca20fcfb2d759d1b1e6a0b800faf2fe69aa0347898f3b59",
+   "package-lock.json": "daed91fe340d08933b05bf873bcebe26e1c79a9208733236c020ba752ac715cd",
+   "package.json": "919476b24f2ef4d17fa3b37dbd4adbdcfec370b8f9c30f9e54633396db2df318",
+   "remote.mjs": "44f37cd992f1e527c1ae2519701b43a1426af0a6594f5e3a52de433f24927e41",
+   "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
+   "zip.mjs": "c57e97d9d8d258be35dffc8131bf00fd161f78d05189a486c06ca822a9deff58"
+  }
+ }
+}
