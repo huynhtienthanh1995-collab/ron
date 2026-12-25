@@ -1,9 +1,9 @@
 {
- "id": "2026-12-25-0.1.24",
+ "id": "2026-12-25-0.1.25",
  "win": {
-  "version": "0.1.24",
-  "commit": "a128eafe7f0c08e60904e40bc0f2883408e073d1",
-  "appAsarSha256": "d86801f3c95e39230aaeeec4f13b14853dfd56dad08743f76d344e89e34be74a",
-  "notes": "Ảnh ghép khung nét hơn: 4x6 và dải 2x6 xuất ở 2400x3600"
+  "version": "0.1.25",
+  "commit": "386aba83299611489007b14e9da1083bad1c01bb",
+  "appAsarSha256": "29bd52a348beb5ad89727cdf1aff333a729a5840a46b8122a831904f9e0f2b00",
+  "notes": "In mã QR tải ảnh lên góc tờ ảnh, bật và chỉnh theo từng khung"
  }
 }
