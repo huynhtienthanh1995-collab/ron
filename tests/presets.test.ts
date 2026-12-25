@@ -6,6 +6,9 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // @ts-expect-error file .mjs không có kiểu
 import { createApp, listen } from '../server/app.mjs'
+// @ts-expect-error file .mjs không có kiểu
+import { DEFAULT_ACCENT, deepen, INK_VERSION, inkOn } from '../server/accent.mjs'
+import { accentVars, inkOn as appInk } from '../src/shared/accent'
 import { RemoteClient, type RemoteSession } from '../src/main/remote'
 import type { RemoteCommand, RemoteReply, RemoteStatus } from '../src/shared/remote'
 
@@ -44,7 +47,7 @@ const stop = (): void => {
 }
 
 class FakeBooth {
-  events = [{ id: 'e1', name: 'Tiệc cưới', date: '2026-12-24', templateIds: ['t0'], welcome: '', text: '' }]
+  events = [{ id: 'e1', name: 'Tiệc cưới', date: '2026-12-24', templateIds: ['t0'], welcome: '', text: '', color: '#e8505b' }]
   templates = [{ id: 't0', name: 'Khung cũ', png: 0 }]
   current = 'e1'
   version = '0.1.22'
@@ -97,6 +100,7 @@ class FakeBooth {
         if (v.name) Object.assign(e, { name: v.name, date: v.date })
         if (v.drop?.includes('welcome')) e.welcome = ''
         if (v.welcomeText) e.text = v.welcomeText
+        if (v.accentColor) e.color = v.accentColor
         return { message: 'Đã lưu.', data: { id: e.id } }
       }
       case 'event.image':
@@ -258,6 +262,34 @@ describe('đặt sẵn cho nhiều booth', { timeout: 15000 }, () => {
     await state(b, 'done')
     expect(b.ev.welcome).toBe('png3')
     expect(b.got).toEqual(['event.list', 'event.image', 'event.save'])
+  })
+
+  it('màu chủ đạo: đúng màu trên app mới, app cũ được làm đậm để chữ trắng đọc được', async () => {
+    const b = await FakeBooth.make('AAAA-AAAA-AAAA')
+    b.version = INK_VERSION
+    await b.online()
+    expect((await preset(b, { accent: 'red;x' })).status).toBe(400)
+    await preset(b, { accent: '#FFD400' })
+    await state(b, 'done')
+    expect(b.ev.color).toBe('#ffd400')
+    expect(b.got).toEqual(['event.list', 'event.save'])
+    b.offline()
+    b.version = '0.1.10'
+    b.level = 2
+    await preset(b, { accent: '#ffd400' })
+    await b.online()
+    await state(b, 'done')
+    expect(b.ev.color).toBe(deepen('#ffd400'))
+    expect(b.ev.color).not.toBe('#ffd400')
+  })
+
+  it('chữ trên nút: app và máy chủ tính giống nhau, màu đậm giữ nguyên', () => {
+    for (const c of ['#ffffff', '#ffd400', '#e8505b', '#000000', '#7fd1ae', '#1e88ff', '#f25500']) {
+      expect(inkOn(c)).toBe(appInk(c))
+      expect(inkOn(deepen(c))).toBe('#fff')
+      if (inkOn(c) === '#fff') expect(deepen(c)).toBe(c)
+    }
+    expect(accentVars(undefined)).toEqual({ '--accent': DEFAULT_ACCENT, '--ink': '#fff' })
   })
 
   it('khung hỏng: báo lỗi, sự kiện đang chạy giữ nguyên, thử lại được', async () => {

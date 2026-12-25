@@ -1,5 +1,6 @@
 // Mục "Đặt nhiều booth" của trang quản lý: đặt khung và màn hình chờ một lần rồi gửi tới các booth đã chọn.
 // Chạy trong trình duyệt, dùng chung api(), el1(), chooseFile() với admin-editor.mjs. Máy chủ giữ và gửi tới booth, xem presets.mjs.
+import { DEFAULT_ACCENT, INK_VERSION, inkOn } from './accent.mjs'
 import { WELCOME_VERSION } from './presets.mjs'
 
 export const bulkCss = `
@@ -9,11 +10,14 @@ export const bulkCss = `
 .bulk .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.bulk .pic{background:#141418;border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
 .bulk .pic img{width:100%;height:150px;object-fit:contain;background:#8d93a5;border-radius:6px}.bulk .pic .wel{background:#000}
 .bulk .bt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}.bulk .bt:first-child{border-top:0}.bulk .bt .res{grid-column:2/-1;overflow-wrap:anywhere}
-.bulk .mini{padding:2px 9px;font-size:12px;margin-left:4px}.bulk input[type=text],.bulk input[type=date]{width:100%}.bulk .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.bulk .two label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.bulk input[type=color]{padding:2px;width:60px;height:38px}.bulk .demo{padding:8px 22px;border-radius:999px;font-weight:600}.bulk .mini{padding:2px 9px;font-size:12px;margin-left:4px}.bulk input[type=text],.bulk input[type=date]{width:100%}.bulk .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.bulk .two label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 `
 
 export const bulkJs = String.raw`
 const WELCOME_VERSION = '${WELCOME_VERSION}'
+${inkOn}
+const INK_VERSION = '${INK_VERSION}', DEFAULT_ACCENT = '${DEFAULT_ACCENT}'
+const hasInk = b => String(b.status.version).localeCompare(INK_VERSION, 'en', { numeric: true }) >= 0
 const hasWelcome = b => String(b.status.version).localeCompare(WELCOME_VERSION, 'en', { numeric: true }) >= 0
 /** Giữ lại khi chuyển mục, để không mất file đã chọn. */
 let bulkMain = null
@@ -47,7 +51,7 @@ async function readPic(file) {
 }
 
 function bulkPage() {
-  const main = el1('<main><div class="bulk"><div class="small">Chọn khung và hình nền một lần, rồi áp dụng cho các booth đã đánh dấu. Booth đang mất kết nối sẽ tự áp dụng khi có mạng lại. Khung đang có trên booth không bị xoá. Booth có khách đang chụp thì đợi khách chụp xong.</div>'
+  const main = el1('<main><div class="bulk"><div class="small">Chọn khung, hình nền và màu một lần, rồi áp dụng cho các booth đã đánh dấu. Booth đang mất kết nối sẽ tự áp dụng khi có mạng lại. Khung đang có trên booth không bị xoá. Booth có khách đang chụp thì đợi khách chụp xong.</div>'
     + '<section><h3>1. Sự kiện</h3><label class="ck"><input type="radio" name="bev" value="current" checked><span>Sửa sự kiện đang chạy ở từng booth</span></label>'
     + '<label class="ck"><input type="radio" name="bev" value="new"><span>Tạo sự kiện mới và chuyển các booth sang đó<br><span class="small">Các cài đặt khác chép từ sự kiện đang chạy của booth. Booth đã có sự kiện cùng tên và ngày thì dùng lại sự kiện đó.</span></span></label>'
     + '<div class="two" data-new hidden><label>Tên sự kiện<input type="text" data-name maxlength="150"></label><label>Ngày<input type="date" data-date></label></div></section>'
@@ -59,7 +63,9 @@ function bulkPage() {
     + '<div data-welset class="col" hidden><div class="small">Hình phủ kín màn hình, phần dư bị cắt. Có booth màn ngang và booth màn dọc thì chọn cả hai hình, rồi chọn hướng màn hình ở từng booth bên dưới.</div><div class="pics" data-welpics></div>'
     + '<div class="two"><label>Làm tối hình (%, 0 = tắt)<input type="number" data-dim min="0" max="80" value="40"></label></div><label class="ck"><input type="checkbox" data-hide><span>Ẩn tên sự kiện và lời chào khi hình đã có chữ</span></label></div>'
     + '<div class="two"><label>Lời chào (để trống = giữ nguyên)<input type="text" data-text maxlength="300"></label></div></section>'
-    + '<section><div class="row"><h3 style="flex:1">4. Booth</h3><button data-all>Chọn tất cả</button></div><div data-list class="small">Đang tải…</div>'
+    + '<section><h3>4. Màu chủ đạo</h3><div class="row"><select data-col aria-label="Màu chủ đạo"><option value="keep">Giữ nguyên màu</option><option value="set">Đổi màu</option><option value="default">Về màu mặc định</option></select><input type="color" data-color aria-label="Chọn màu" value="' + DEFAULT_ACCENT + '" hidden><span class="demo" data-demo hidden>Chạm để bắt đầu</span></div>'
+    + '<div class="small">Dùng cho nút và điểm nhấn trên màn hình khách, cả trang web tải ảnh của các lượt chụp sau. Màu đi theo sự kiện, nên sự kiện tạo mới tại booth vẫn dùng màu mặc định.</div></section>'
+    + '<section><div class="row"><h3 style="flex:1">5. Booth</h3><button data-all>Chọn tất cả</button></div><div data-list class="small">Đang tải…</div>'
     + '<div class="two"><label>Booth chưa có mạng thì chờ đến hết ngày<input type="date" data-until></label></div><div class="small">Quá ngày này thì bỏ, để booth không bị đổi nhầm ở sự kiện khác. Khi sửa sự kiện đang chạy, booth đã chuyển sang sự kiện khác cũng không bị đổi.</div>'
     + '<div class="row"><button class="pri" data-go>Áp dụng</button><span class="small" data-msg role="status"></span></div></section></div></main>')
   const q = s => main.querySelector(s), pick = n => q('input[name=' + n + ']:checked').value
@@ -122,6 +128,15 @@ function bulkPage() {
   setUntil()
   q('[data-wel]').onchange = q('[data-dim]').onchange = drawPics
 
+  const color = () => ({ keep: '', set: q('[data-color]').value, default: DEFAULT_ACCENT })[q('[data-col]').value]
+  const drawColor = () => {
+    const c = color(), d = q('[data-demo]')
+    q('[data-color]').hidden = q('[data-col]').value !== 'set'
+    d.hidden = !c
+    if (c) { d.style.background = c; d.style.color = inkOn(c) }
+    drawRows()
+  }
+  q('[data-col]').onchange = q('[data-color]').oninput = drawColor
   const wantsWelcome = () => q('[data-wel]').value !== 'keep'
   const twoPics = () => q('[data-wel]').value === 'set' && wel.wide && wel.tall
   function drawRows() {
@@ -148,7 +163,7 @@ function bulkPage() {
       r.el.querySelector('select').hidden = !twoPics()
       r.el.querySelector('select').disabled = running
       r.el.querySelector('[data-n]').innerHTML = '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span> <b>' + esc(b.status.name || b.machine) + '</b> <span class="small">' + esc(b.owner || b.email) + (b.status.event ? ' · ' + esc(b.status.event) : '') + ' · v' + esc(b.status.version)
-        + (b.status.busy ? ' · Khách đang chụp' : '') + '</span>' + (old ? ' <span class="small warn">' + (old === WELCOME_VERSION ? 'Hình nền' : 'Khung và hình nền') + ' chỉ đổi được khi app lên bản ' + old + '.</span>' : '')
+        + (b.status.busy ? ' · Khách đang chụp' : '') + '</span>' + (old ? ' <span class="small warn">' + (old === WELCOME_VERSION ? 'Hình nền' : 'Khung và hình nền') + ' chỉ đổi được khi app lên bản ' + old + '.</span>' : '') + (color() && inkOn(color()) !== '#fff' && !hasInk(b) ? ' <span class="small warn">App cũ hơn ' + INK_VERSION + ' chỉ có chữ trắng, nên màu nhạt sẽ được làm đậm hơn cho dễ đọc.</span>' : '')
       const p = b.preset, out = r.el.querySelector('.res'), sig = JSON.stringify(p)
       if (sig === r.sig) continue
       r.sig = sig
@@ -193,12 +208,12 @@ function bulkPage() {
   q('[data-go]').onclick = async () => {
     const list = [...rows.values()].filter(r => r.el.querySelector('input').checked)
     const w = q('[data-wel]').value, dim = q('[data-dim]'), name = q('[data-name]').value.trim(), date = q('[data-date]').value, until = q('[data-until]').value
-    const job = { event: pick('bev') === 'new' ? { name, date } : null, only: pick('bfr') === 'only', replace: q('[data-replace]').checked, welcome: w, dim: Number(dim.value), hide: q('[data-hide]').checked, text: q('[data-text]').value.trim() }
+    const job = { event: pick('bev') === 'new' ? { name, date } : null, only: pick('bfr') === 'only', replace: q('[data-replace]').checked, welcome: w, dim: Number(dim.value), hide: q('[data-hide]').checked, text: q('[data-text]').value.trim(), accent: color() }
     const pics = { frames: [...frames], ...(w === 'set' ? wel : {}) }
     if (job.event && (!name || !date)) return say('Nhập tên và ngày của sự kiện mới.', 'bad')
     if (w === 'set' && !wel.wide && !wel.tall) return say('Chọn hình nền cho màn hình chờ.', 'bad')
     if (w === 'set' && (dim.value === '' || !dim.checkValidity())) return say('Độ tối của hình nền từ 0 đến 80, số nguyên.', 'bad')
-    if (!job.event && !frames.length && w === 'keep' && !job.text) return say('Chưa có gì để áp dụng: chọn khung hoặc đổi màn hình chờ.', 'bad')
+    if (!job.event && !frames.length && w === 'keep' && !job.text && !job.accent) return say('Chưa có gì để áp dụng: chọn khung, màu hoặc đổi màn hình chờ.', 'bad')
     if (!list.length) return say('Đánh dấu ít nhất một booth.', 'bad')
     if (twoPics() && list.some(r => !r.el.querySelector('select').value)) return say('Chọn hướng màn hình cho từng booth đã đánh dấu.', 'bad')
     if (!until || until < today(0)) return say('Chọn ngày hết hạn chờ từ hôm nay trở đi.', 'bad')

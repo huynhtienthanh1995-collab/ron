@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
+import { accentVars } from '@shared/accent'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink } from '@shared/types'
 import LiveView, { type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
@@ -433,7 +434,7 @@ export default function Booth(): React.JSX.Element {
   })()
 
   return (
-    <div className="screen booth" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }}>
+    <div className="screen booth" style={accentVars(ev?.accentColor) as React.CSSProperties}>
       {step === 'template' && (
         <section className="step">
           <h2>Chọn khung ảnh</h2>

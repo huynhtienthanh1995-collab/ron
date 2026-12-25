@@ -3,6 +3,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { deepen, INK_VERSION } from './accent.mjs'
 
 /** Bản app đầu tiên có hình nền màn hình chờ. */
 export const WELCOME_VERSION = '0.1.22'
@@ -52,7 +53,7 @@ export function createPresets({ db, dir, now, room, remote }) {
   }
 
   const needsApp = (p, st) => !(st?.level >= 2) || (p.mainDone && !atLeast(st.version, WELCOME_VERSION)) || (onlyWelcome(p.job) && !atLeast(st.version, WELCOME_VERSION))
-  const onlyWelcome = (j) => j.welcome !== 'keep' && !j.event && !j.frames.length && !j.text
+  const onlyWelcome = (j) => j.welcome !== 'keep' && !j.event && !j.frames.length && !j.text && !j.accent
 
   /** Gửi một lệnh rồi chờ booth trả lời. Khách đang chụp thì đợi khách xong. */
   async function ask(p, type, args = {}) {
@@ -170,7 +171,14 @@ export function createPresets({ db, dir, now, room, remote }) {
     }
     const welcome = job.welcome !== 'keep' && atLeast(version, WELCOME_VERSION)
     if (welcome) await sendWelcome(p)
-    if (job.text) await ask(p, 'event.save', { event: target.id, value: { welcomeText: job.text } })
+    const value = {
+      ...(job.text ? { welcomeText: job.text } : {}),
+      ...(job.accent ? { accentColor: atLeast(version, INK_VERSION) ? job.accent : deepen(job.accent) } : {})
+    }
+    if (Object.keys(value).length) {
+      step(p, 'Đang lưu màu và lời chào…')
+      await ask(p, 'event.save', { event: target.id, value })
+    }
     if (target.id !== d.current) {
       step(p, 'Đang chuyển sự kiện…')
       await ask(p, 'event.select', { event: target.id })
@@ -216,9 +224,11 @@ export function createPresets({ db, dir, now, room, remote }) {
       tall: j.tall || '',
       dim: j.dim,
       hide: j.hide === true,
-      text: str(j.text, 300)
+      text: str(j.text, 300),
+      accent: str(j.accent, 20).toLowerCase()
     }
     if (job.event && (!job.event.name || Number.isNaN(endOfDay(job.event.date)))) throw new Error('Nhập tên và ngày của sự kiện mới.')
+    if (job.accent && !/^#[0-9a-f]{6}$/.test(job.accent)) throw new Error('Màu chủ đạo không hợp lệ.')
     if (job.frames.length > 20) throw new Error('Tối đa 20 khung một lần.')
     if (job.frames.some((f) => !f.name)) throw new Error('Khung cần có tên.')
     if (job.welcome === 'set') {
@@ -227,7 +237,7 @@ export function createPresets({ db, dir, now, room, remote }) {
     }
     const files = [...job.frames.map((f) => f.file), ...(job.welcome === 'set' ? [job.wide, job.tall].filter(Boolean) : [])]
     if (!files.every(goodFile)) throw new Error('Ảnh trên máy chủ không còn, bấm Áp dụng lại.')
-    if (!job.event && !job.frames.length && job.welcome === 'keep' && !job.text) throw new Error('Chưa có gì để áp dụng: chọn khung hoặc đổi màn hình chờ.')
+    if (!job.event && !job.frames.length && job.welcome === 'keep' && !job.text && !job.accent) throw new Error('Chưa có gì để áp dụng: chọn khung, màu hoặc đổi màn hình chờ.')
     return job
   }
 
@@ -240,8 +250,8 @@ export function createPresets({ db, dir, now, room, remote }) {
     if (!b.online) return `Đang chờ booth có mạng để ${p.mainDone ? 'đổi hình nền' : p.tries ? 'làm tiếp' : 'áp dụng'}.${until}`
     return b.status.busy ? 'Đang đợi khách chụp xong…' : 'Đang chờ tới lượt…'
   }
-  const what = ({ event, frames, welcome, text: hello }) =>
-    [event ? `sự kiện mới "${event.name}"` : 'sự kiện đang chạy', frames.length && `${frames.length} khung`, welcome === 'set' && 'hình nền', welcome === 'default' && 'nền mặc định', hello && 'lời chào'].filter(Boolean).join(', ')
+  const what = ({ event, frames, welcome, text: hello, accent }) =>
+    [event ? `sự kiện mới "${event.name}"` : 'sự kiện đang chạy', frames.length && `${frames.length} khung`, welcome === 'set' && 'hình nền', welcome === 'default' && 'nền mặc định', hello && 'lời chào', accent && `màu ${accent}`].filter(Boolean).join(', ')
 
   const find = (email, machine) => all[keyOf(email, machine)]
 

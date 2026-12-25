@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { TrialBadge } from '../components/License'
 import { useNavigate } from 'react-router-dom'
 import type { BoothEvent } from '@shared/types'
+import { accentVars } from '@shared/accent'
 import { useWelcomeImage, WelcomeImage } from '../components/WelcomeImage'
 import PinPad from '../components/PinPad'
 
@@ -39,7 +40,7 @@ export default function Welcome(): React.JSX.Element {
   const hideText = !!bg && !!ev?.welcomeHideText
 
   return (
-    <div className={`welcome${bg ? ' has-img' : ''}${hideText ? ' no-text' : ''}`} style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }} onPointerUp={start}>
+    <div className={`welcome${bg ? ' has-img' : ''}${hideText ? ' no-text' : ''}`} style={accentVars(ev?.accentColor) as React.CSSProperties} onPointerUp={start}>
       {bg && <WelcomeImage src={bg} dim={ev?.welcomeDim} />}
       <div className="corner" onPointerUp={cornerTap} />
       <button

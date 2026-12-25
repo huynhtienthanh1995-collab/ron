@@ -1,5 +1,6 @@
 :root {
   --accent: #e8505b;
+  --ink: #fff;
   --bg: #0d0d0f;
   --panel: #18181c;
   --line: #2a2a31;
@@ -17,7 +18,7 @@ button {
 }
 button:hover { filter: brightness(1.15); }
 button:disabled { opacity: 0.5; cursor: default; }
-button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+button.primary { background: var(--accent); color: var(--ink); font-weight: 600; }
 button.ghost { background: transparent; border: 1px solid var(--line); }
 button.danger { background: #5a1f24; }
 button.link { background: none; color: var(--muted); }
@@ -38,7 +39,7 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .welcome .brand { letter-spacing: 0.4em; text-transform: uppercase; color: var(--muted); font-size: 14px; }
 .welcome h1 { font-size: clamp(40px, 7vw, 96px); margin: 16px 0 8px; }
 .welcome .sub { font-size: clamp(18px, 2.4vw, 30px); color: #ddd; margin: 0 0 60px; }
-.welcome .tap { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 480px; height: 84px; padding: 0 32px; border-radius: 999px; background: var(--accent); font-size: 28px; font-weight: 600; }
+.welcome .tap { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 480px; height: 84px; padding: 0 32px; border-radius: 999px; background: var(--accent); color: var(--ink); font-size: 28px; font-weight: 600; }
 .welcome .warn { color: #ffb4b4; margin-top: 24px; }
 /* Hình nền màn chờ: phủ kín, lớp tối nằm giữa hình và chữ. */
 .welcome-img, .welcome-img > * { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -48,7 +49,7 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .welcome.has-img .welcome-inner { position: relative; }
 .welcome.has-img .brand, .welcome.has-img h1, .welcome.has-img .sub, .welcome.has-img .warn { color: #fff; text-shadow: 0 2px 6px #000b, 0 4px 28px #000b; }
 .welcome.has-img .phone-btn { background: #0009; }
-.welcome.has-img .phone-btn:hover, .welcome.has-img .phone-btn:active { background: var(--accent); }
+.welcome.has-img .phone-btn:hover, .welcome.has-img .phone-btn:active { background: var(--accent); color: var(--ink); }
 .welcome.has-img .admin-lock { background: #0009; opacity: 0.6; }
 .welcome.no-text { align-items: flex-end; padding-bottom: 7vh; }
 .welcome-preview { position: relative; height: 240px; max-width: 100%; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; align-self: flex-start; }
@@ -154,7 +155,7 @@ tr.current td { background: #1f1f26; }
 
 /* In ảnh từ điện thoại */
 .welcome .phone-btn { margin: 22px auto 0; display: flex; box-sizing: border-box; width: 480px; height: 84px; align-items: center; justify-content: center; gap: 12px; padding: 0 32px; border-radius: 999px; border: 2px solid var(--accent); background: #ffffff12; color: #fff; font: inherit; font-size: 28px; font-weight: 600; cursor: pointer; position: relative; z-index: 4; box-shadow: 0 8px 30px #0006; backdrop-filter: blur(6px); transition: background 0.2s, transform 0.2s; }
-.welcome .phone-btn:hover, .welcome .phone-btn:active { background: var(--accent); transform: scale(1.03); }
+.welcome .phone-btn:hover, .welcome .phone-btn:active { background: var(--accent); color: var(--ink); transform: scale(1.03); }
 .welcome .phone-btn svg { flex: none; }
 .step.upload { display: flex; align-items: center; justify-content: center; gap: 48px; }
 .upload-qr .qr { width: 360px; height: 360px; background: #fff; padding: 12px; border-radius: 16px; }
@@ -264,7 +265,7 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .cheese img { max-width: 70%; max-height: 70%; animation: cheese-pop 0.35s ease-out; }
 @keyframes cheese-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .shoot-cancel { position: absolute; top: 24px; left: 24px; z-index: 8; background: #000a; border: 1px solid #fff4; font-size: 22px; padding: 12px 22px; border-radius: 999px; }
-.mode-tag { position: absolute; top: 44px; right: 24px; z-index: 8; background: var(--accent); color: #fff; font-weight: 700; font-size: 22px; padding: 10px 20px; border-radius: 999px; }
+.mode-tag { position: absolute; top: 44px; right: 24px; z-index: 8; background: var(--accent); color: var(--ink); font-weight: 700; font-size: 22px; padding: 10px 20px; border-radius: 999px; }
 
 /* Chọn bộ lọc ở màn xem lại */
 .filter-pick { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; max-width: 100%; }

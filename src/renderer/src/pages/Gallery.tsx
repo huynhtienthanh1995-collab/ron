@@ -1,3 +1,4 @@
+import { accentVars } from "@shared/accent";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
@@ -70,7 +71,7 @@ export default function Gallery(): React.JSX.Element {
   return (
     <div
       className="screen gallery"
-      style={{ ["--accent" as string]: ev?.accentColor ?? "#e8505b" }}
+      style={accentVars(ev?.accentColor) as React.CSSProperties}
     >
       <header className="gallery-head">
         <h2>Ảnh đã chụp</h2>
