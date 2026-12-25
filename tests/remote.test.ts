@@ -295,6 +295,12 @@ describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
     expect(editTemplate(tpl, { paper: '2x6', orientation: 'landscape' }).orientation).toBe('portrait')
     expect(editTemplate(tpl, { paper: 'A4', orientation: 'landscape' })).toMatchObject({ paper: 'A4', orientation: 'landscape' })
     expect(parseCommand({ type: 'printer.test', args: { paper: 'A4' } })).toEqual({ type: 'printer.test', paper: 'A4' })
+    const qr = { x: 0.6, y: 0.9, mm: 15.5 }
+    expect(editTemplate(tpl, { qr }).qr).toEqual(qr)
+    expect(editTemplate({ ...tpl, qr }, { name: 'B' }).qr).toEqual(qr)
+    expect(editTemplate({ ...tpl, qr }, { qr: null }).qr).toBeUndefined()
+    expect(() => editTemplate(tpl, { qr: { ...qr, mm: 5 } })).toThrow()
+    expect(() => editTemplate(tpl, { qr: { x: 0.6, mm: 15 } })).toThrow('mã QR')
     expect(editTemplate(tpl, { dropOverlay: true }).overlayPath).toBeUndefined()
   })
 

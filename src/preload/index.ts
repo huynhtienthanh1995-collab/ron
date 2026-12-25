@@ -81,6 +81,7 @@ const api: RonBoothApi = {
     urlFor: (id) => inv(IPC.shareUrlFor, id),
     driveLink: (id, what) => inv(IPC.shareDriveLink, id, what),
     webLink: (id) => inv(IPC.shareWebLink, id),
+    reserveWeb: () => inv(IPC.shareReserveWeb),
     webStatus: () => inv(IPC.shareWebStatus),
     albumLink: (id) => inv(IPC.shareAlbumLink, id),
     albumPassword: (id, password) => inv(IPC.shareAlbumPassword, id, password),

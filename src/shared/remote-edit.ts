@@ -1,6 +1,6 @@
 import { FILTERS } from './filters'
-import { validateSlots } from './layout'
-import type { BoothEvent, GreenScreen, Settings, Slot, Template } from './types'
+import { QR_MM, validateSlots } from './layout'
+import type { BoothEvent, GreenScreen, PrintQr, Settings, Slot, Template } from './types'
 
 // Làm sạch phần sửa từ trang quản lý trước khi lưu trên booth: chỉ nhận trường quen, đúng kiểu, trong khoảng cho phép.
 
@@ -97,6 +97,12 @@ const TEMPLATE = {
   cupsPageSize: optional(200)
 }
 
+function editQr(raw: unknown): PrintQr {
+  const q = pick(raw, { x: num(0, 1, false), y: num(0, 1, false), mm: num(QR_MM.min, QR_MM.max, false) })
+  if (Object.keys(q).length !== 3) throw new Error('Vị trí mã QR không hợp lệ.')
+  return q as unknown as PrintQr
+}
+
 /** Áp phần sửa vào khung. Ô ảnh gồm x, y, w, h theo tỉ lệ 0..1. */
 export function editTemplate(t: Template, raw: unknown): Template {
   const r = obj(raw)
@@ -114,6 +120,8 @@ export function editTemplate(t: Template, raw: unknown): Template {
   }
   const err = validateSlots(out.slots)
   if (err) throw new Error(err)
+  // null là tắt mã QR in trên ảnh.
+  if ('qr' in r) out.qr = r.qr === null ? undefined : editQr(r.qr)
   if (r.dropOverlay === true) out.overlayPath = undefined
   return out
 }

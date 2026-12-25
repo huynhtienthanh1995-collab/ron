@@ -221,7 +221,7 @@ export class RemoteRunner {
       templates.push({ id: t.id, name: t.name, paper: paperLabel(t.paper, t.orientation), slots: t.slots.length, preview })
     }
     const events = store.listEvents().map((e) => ({ id: e.id, name: e.name, date: e.date, templateIds: e.templateIds }))
-    return { message: '', data: { current: current?.id ?? '', events, templates } }
+    return { message: '', data: { current: current?.id ?? '', events, templates, qr: { web: store.getSettings().share.enabled && store.getSettings().share.qrSource === 'web' } } }
   }
 
   /** Lưu PNG mới, tự dò khổ in và ô ảnh. File lạ hoặc không có chỗ trong suốt thì từ chối, giữ nguyên khung cũ. */

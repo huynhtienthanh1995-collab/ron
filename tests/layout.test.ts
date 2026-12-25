@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coverCrop, defaultTemplates, designSize, gridSlots, photoRect, printSize, slotToRect, validateSlots } from '@shared/layout'
+import { coverCrop, defaultQr, defaultTemplates, designSize, gridSlots, photoRect, printSize, QR_MM, qrHitsPhoto, qrRect, slotToRect, validateSlots } from '@shared/layout'
 
 describe('layout', () => {
   it('kích thước khổ in @300dpi', () => {
@@ -82,5 +82,22 @@ describe('vùng ảnh dưới ảnh khung', () => {
   })
   it('có ảnh khung thì nới đều bốn phía', () => {
     expect(photoRect(slot, 1200, 1800, true)).toEqual({ x: 109, y: 349, w: 502, h: 562 })
+  })
+})
+
+describe('mã QR in trên ảnh', () => {
+  it('đúng cỡ mm và luôn nằm trọn trong trang', () => {
+    expect(qrRect({ x: 0, y: 0, mm: 25.4 }, '4x6', 'portrait')).toEqual({ x: 0, y: 0, w: 300, h: 300 })
+    expect(qrRect({ x: 1, y: 1, mm: 25.4 }, '2x6', 'portrait')).toEqual({ x: 300, y: 1500, w: 300, h: 300 })
+    expect(qrRect({ x: 0, y: 0, mm: 1 }, '4x6', 'portrait').w).toBe(Math.round((QR_MM.min / 25.4) * 300))
+  })
+
+  it('chỗ mặc định tránh ô ảnh', () => {
+    const base = { paper: '4x6' as const, orientation: 'portrait' as const }
+    const low = { ...base, slots: [{ x: 0.5, y: 0.3, w: 0.5, h: 0.7 }] }
+    const q = defaultQr(low)
+    expect(q.x).toBeLessThan(0.5)
+    expect(qrHitsPhoto(q, low)).toBe(false)
+    for (const t of defaultTemplates()) expect(qrRect(defaultQr(t), t.paper, t.orientation).w).toBe(189)
   })
 })

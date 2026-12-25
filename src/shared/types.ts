@@ -19,6 +19,15 @@ export interface Slot {
 export type PaperKind = '4x6' | '2x6' | '5x7' | '6x8' | 'A4'
 export type Orientation = 'portrait' | 'landscape'
 
+/** Mã QR tải ảnh in trên tờ ảnh. */
+export interface PrintQr {
+  /** Góc trên bên trái, tỉ lệ 0..1 của trang thiết kế. */
+  x: number
+  y: number
+  /** Cạnh của ô trắng chứa mã, tính bằng mm trên giấy để biết chắc quét được. */
+  mm: number
+}
+
 export interface Template {
   id: string
   name: string
@@ -31,6 +40,8 @@ export interface Template {
   slots: Slot[]
   /** Vẽ tên sự kiện và ngày ở dải chân khung khi không có overlay. */
   showCaption: boolean
+  /** In mã QR mở trang tải ảnh của đúng lượt chụp (chỉ khi mã QR mở trang web). Trống = không in. */
+  qr?: PrintQr
   /** Tên máy in riêng cho khung này (vd. bản sao máy DNP đã bật cắt 2 inch). Trống = máy in mặc định. */
   printerName?: string
   /**
@@ -236,6 +247,8 @@ export interface SessionSaveInput {
   kind?: SessionKind
   /** Lượt ảnh in sẽ có thêm GIF, gửi sau bằng session.addGif. */
   gifPending?: boolean
+  /** Mã trang web đã in thành QR trên ảnh, lấy từ share.reserveWeb. */
+  webId?: string
 }
 
 export interface SessionRecord {
@@ -264,6 +277,12 @@ export interface WebLink {
   note: string | null
   /** Album sự kiện: đã đặt mật khẩu để tải tất cả ảnh. */
   download?: boolean
+}
+
+/** Mã trang web giữ trước cho lượt đang chụp, để in thành QR trên ảnh trước khi lưu. */
+export interface WebReserve {
+  webId: string
+  url: string
 }
 
 export interface WebAlbumStatus {

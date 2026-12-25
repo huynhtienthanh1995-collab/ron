@@ -15,7 +15,8 @@ import type {
   Template,
   UploadLink,
   WebAlbumStatus,
-  WebLink
+  WebLink,
+  WebReserve
 } from './types'
 
 /** API mà preload đưa ra cho giao diện qua window.ronbooth. */
@@ -111,6 +112,8 @@ export interface RonBoothApi {
     driveLink(sessionId: string, what?: 'gif'): Promise<string | null>
     /** Link trang web tải ảnh (khách dùng 4G), ảnh được đưa lên ở nền. */
     webLink(sessionId: string): Promise<WebLink>
+    /** Giữ trước mã trang web để in QR lên ảnh, có cả khi mất mạng. null nếu mã QR không mở trang web hoặc máy chủ không nhận. */
+    reserveWeb(): Promise<WebReserve | null>
     webStatus(): Promise<WebAlbumStatus>
     /** Link album cả sự kiện cho khách: trang web khi mã QR mở trang web, không thì link Drive hoặc link tự dán. */
     albumLink(eventId: string): Promise<WebLink & { web: boolean }>
@@ -237,6 +240,7 @@ export const IPC = {
   shareUrlFor: 'share:url-for',
   shareDriveLink: 'share:drive-link',
   shareWebLink: 'share:web-link',
+  shareReserveWeb: 'share:reserve-web',
   shareWebStatus: 'share:web-status',
   shareAlbumLink: 'share:album-link',
   shareAlbumPassword: 'share:album-password',

@@ -14,6 +14,7 @@ export const editorCss = `
 .booth .stage>img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .booth .hole{position:absolute;background:#8d93a5}.booth .slot{position:absolute;border:2px solid var(--acc);cursor:move;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;text-shadow:0 0 4px #000}
 .booth .slot.on{box-shadow:0 0 0 2px #fff}.booth .slot i{position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;background:var(--acc);cursor:nwse-resize}
+.booth .qr{position:absolute;aspect-ratio:1;cursor:move;outline:2px solid #fff;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Cpath d='M1 1h3v3H1zM7 1h3v3H7zM1 7h3v3H1zM5 2h1v2H5zM5 5h2v1H5zM8 5h1v2H8zM6 7h1v1H6zM8 8h2v2H8zM5 9h2v1H5z'/%3E%3C/svg%3E") center/contain no-repeat}.booth .qr i{position:absolute;right:-2px;bottom:-2px;width:16px;height:16px;background:var(--acc);cursor:nwse-resize}
 .booth .slots{width:100%;background:none}.booth .slots td,.booth .slots th{padding:4px 6px 4px 0;border:0}.booth .slots input{width:100%;min-width:58px}
 .booth .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}.booth .thumbs button{padding:6px;display:flex;flex-direction:column;gap:4px;font-size:12px}.booth .thumbs img{width:100%;height:150px;object-fit:contain}
 .view{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:9;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}.view img{flex:1;min-height:0;max-width:100%;object-fit:contain}.view .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
@@ -24,6 +25,8 @@ export const editorCss = `
 export const editorJs = String.raw`
 const PROP = { mode: 'Chế độ chụp', iso: 'ISO', av: 'Khẩu độ', tv: 'Tốc độ màn trập', ev: 'Bù sáng', wb: 'Cân bằng trắng', kelvin: 'Nhiệt độ màu (K)', tint: 'Tint (xanh lá ↔ hồng)' }
 const PAPERS = [['4x6', '4x6 (10x15 cm)'], ['2x6', 'Dải 2x6 (cắt đôi)'], ['5x7', '5x7 (13x18 cm)'], ['6x8', '6x8 (15x20 cm)'], ['A4', 'A4 (21x29,7 cm, in báo)']]
+/** Cạnh ngắn, cạnh dài (mm) của trang thiết kế, để tính cỡ mã QR in trên giấy. */
+const PAGE_MM = { '4x6': [101.6, 152.4], '2x6': [50.8, 152.4], '5x7': [127, 177.8], '6x8': [152.4, 203.2], A4: [210, 297] }
 const RATIO = { '4x6': 4 / 6, '2x6': 2 / 6, '5x7': 5 / 7, '6x8': 6 / 8, A4: 210 / 297 }
 
 async function api(method, url, body) {
@@ -151,7 +154,7 @@ function framesPanel(getBooth) {
   /** Sửa một khung: kéo ô ảnh trên hình hoặc gõ số %. */
   function edit(t, overlaySrc, sizes) {
     t = { ...t, slots: t.slots.map(s => ({ ...s })) }
-    let on = 0, dropOverlay = false
+    let on = 0, dropOverlay = false, qr = t.qr ? { ...t.qr } : null
     const b = getBooth(), printers = b.status.printerNames
     // Booth bản cũ chưa có khổ A4.
     const papers = PAPERS.filter(x => x[0] !== 'A4' || b.status.printers.some(y => y.paper === 'A4'))
@@ -163,12 +166,37 @@ function framesPanel(getBooth) {
     const w = el1('<div class="edit"><div><div class="stage"></div><p class="small">Kéo ô để dời, kéo góc cam để đổi cỡ.' + (t.paper === '2x6' ? ' Hình là một dải.' : '') + '</p></div><div style="display:flex;flex-direction:column;gap:14px;min-width:0"><div data-form></div>'
       + '<div style="overflow-x:auto"><table class="slots"><thead><tr><th>Ô</th><th>Trái %</th><th>Trên %</th><th>Rộng %</th><th>Cao %</th><th></th></tr></thead><tbody></tbody></table></div>'
       + '<div class="acts"><button data-add>+ Thêm ô</button>' + [[1, 1], [1, 2], [1, 3], [1, 4], [2, 2], [2, 3]].map(g => '<button data-grid="' + g + '">' + (g[0] === 1 ? g[1] + ' ảnh' : 'Lưới ' + g[0] + 'x' + g[1]) + '</button>').join('') + (overlaySrc && t.id ? '<button data-detect>Tự dò lại ô ảnh</button><button data-drop>Bỏ ảnh khung</button>' : '') + '</div>'
+      + (d.qr ? '<div class="form"><label class="ck"><input type="checkbox" data-qr' + (qr ? ' checked' : '') + '> In mã QR tải ảnh lên tờ ảnh (mỗi lượt chụp một mã). Kéo mã trên hình để dời, kéo góc cam để đổi cỡ.</label><label data-mmbox><span></span><input type="range" min="12" max="40" step="0.5" data-mm></label></div><p class="small" data-qrnote></p>' : '')
       + '<div class="row"><button class="pri" data-ok>Lưu khung</button><button data-back>Quay lại</button></div></div></div>')
     const stage = w.querySelector('.stage'), tb = w.querySelector('tbody')
     w.querySelector('[data-form]').append(f)
     const val = k => f.querySelector('[data-f="' + k + '"]').value
     const round = v => Math.round(v * 1000) / 1000
     const clamp = (v, a, z) => Math.min(Math.max(v, a), z)
+    const pageMm = () => { const [a, z] = PAGE_MM[val('paper')]; return val('paper') !== '2x6' && val('orientation') === 'landscape' ? [z, a] : [a, z] }
+    const hits = q => { const [W, H] = pageMm(); return t.slots.some(s => q.x < s.x + s.w && s.x < q.x + q.mm / W && q.y < s.y + s.h && s.y < q.y + q.mm / H) }
+    /** Góc đầu tiên không đè lên ảnh khách, cách mép 4 mm. */
+    const firstQr = () => {
+      const [W, H] = pageMm(), mm = 16, x = [(W - mm - 4) / W, 4 / W], y = [(H - mm - 4) / H, 4 / H]
+      const all = [[x[0], y[0]], [x[1], y[0]], [x[0], y[1]], [x[1], y[1]]].map(c => ({ x: c[0], y: c[1], mm }))
+      return all.find(q => !hits(q)) || all[0]
+    }
+    const paintQr = () => {
+      const old = stage.querySelector('.qr')
+      if (old) old.remove()
+      if (!d.qr) return
+      w.querySelector('[data-mmbox]').hidden = !qr
+      const note = w.querySelector('[data-qrnote]')
+      note.textContent = ''
+      if (!qr) return
+      const [W, H] = pageMm()
+      qr.x = clamp(qr.x, 0, 1 - qr.mm / W); qr.y = clamp(qr.y, 0, 1 - qr.mm / H)
+      stage.append(el1('<div class="qr" style="left:' + qr.x * 100 + '%;top:' + qr.y * 100 + '%;width:' + qr.mm / W * 100 + '%"><i></i></div>'))
+      w.querySelector('[data-mm]').value = qr.mm
+      w.querySelector('[data-mmbox] span').textContent = 'Cỡ mã: ' + qr.mm + ' mm'
+      note.textContent = [qr.mm < 14 && 'Mã nhỏ hơn 14 mm, một số điện thoại cũ có thể khó quét.', hits(qr) && 'Mã đang đè lên ô ảnh, có thể che khách.',
+        !d.qr.web && 'Mã chỉ được in khi mã QR của booth mở tới trang web tải ảnh (mục Cài đặt).'].filter(Boolean).join(' ')
+    }
     const paint = table => {
       const strip = val('paper') === '2x6', r = RATIO[val('paper')]
       f.querySelector('[data-f="orientation"]').disabled = strip
@@ -177,10 +205,24 @@ function framesPanel(getBooth) {
       const pos = s => 'left:' + s.x * 100 + '%;top:' + s.y * 100 + '%;width:' + s.w * 100 + '%;height:' + s.h * 100 + '%'
       stage.innerHTML = t.slots.map(s => '<div class="hole" style="' + pos(s) + '"></div>').join('') + (overlaySrc && !dropOverlay ? '<img alt="" src="' + picture(overlaySrc) + '">' : '')
         + t.slots.map((s, i) => '<div class="slot' + (i === on ? ' on' : '') + '" data-i="' + i + '" style="' + pos(s) + '">' + (i + 1) + '<i></i></div>').join('')
+      paintQr()
       if (table === false) return
       tb.innerHTML = t.slots.map((s, i) => '<tr><td>' + (i + 1) + '</td>' + ['x', 'y', 'w', 'h'].map(k => '<td><input type="number" step="0.1" min="0" max="100" aria-label="Ô ' + (i + 1) + ' ' + k + '" data-i="' + i + '" data-k="' + k + '" value="' + Math.round(s[k] * 1000) / 10 + '"></td>').join('') + '<td><button data-del="' + i + '" aria-label="Xoá ô ' + (i + 1) + '">✕</button></td></tr>').join('')
     }
+    const dragQr = e => {
+      e.preventDefault()
+      const from = { ...qr }, r = stage.getBoundingClientRect(), size = e.target.tagName === 'I', x0 = e.clientX, y0 = e.clientY, [W, H] = pageMm()
+      stage.setPointerCapture(e.pointerId)
+      stage.onpointermove = m => {
+        const dx = (m.clientX - x0) / r.width, dy = (m.clientY - y0) / r.height
+        if (size) qr.mm = Math.round(clamp(from.mm + Math.max(dx * W, dy * H), 12, Math.max(12, Math.min(40, (1 - from.x) * W, (1 - from.y) * H))) * 2) / 2
+        else { qr.x = clamp(from.x + dx, 0, 1 - qr.mm / W); qr.y = clamp(from.y + dy, 0, 1 - qr.mm / H) }
+        paintQr()
+      }
+      stage.onpointerup = stage.onpointercancel = () => { stage.onpointermove = null }
+    }
     stage.onpointerdown = e => {
+      if (e.target.closest('.qr')) return dragQr(e)
       const h = e.target.closest('.slot')
       if (!h) return
       e.preventDefault()
@@ -210,6 +252,10 @@ function framesPanel(getBooth) {
       t.slots.splice(Number(i), 1); on = 0; paint()
     }
     f.oninput = e => { if (e.target.dataset.f === 'printerName') f.querySelector('[data-f="cupsPageSize"]').innerHTML = options([['', 'Mặc định của driver']], ''); paint(false) }
+    if (d.qr) {
+      w.querySelector('[data-qr]').onchange = e => { qr = e.target.checked ? firstQr() : null; paintQr() }
+      w.querySelector('[data-mm]').oninput = e => { qr.mm = Number(e.target.value); paintQr() }
+    }
     w.querySelector('[data-add]').onclick = () => { t.slots.push({ x: .3, y: .3, w: .4, h: .3 }); on = t.slots.length - 1; paint() }
     w.querySelectorAll('[data-grid]').forEach(x => x.onclick = () => {
       const [c, n] = x.dataset.grid.split(',').map(Number), m = .05, g = .02, cw = (1 - 2 * m - g * (c - 1)) / c, ch = (1 - 2 * m - .12 - g * (n - 1)) / n
@@ -222,7 +268,7 @@ function framesPanel(getBooth) {
     w.querySelector('[data-back]').onclick = () => { p.say(''); draw() }
     w.querySelector('[data-ok]').onclick = () => p.run('Đang lưu khung…', async () => {
       const v = f.read()
-      const r = await ask(getBooth(), 'template.save', { template: t.id, value: { ...v, slots: t.slots, dropOverlay } })
+      const r = await ask(getBooth(), 'template.save', { template: t.id, value: { ...v, slots: t.slots, dropOverlay, ...(d.qr ? { qr } : {}) } })
       await load()
       return r.message
     })
