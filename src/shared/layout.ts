@@ -37,6 +37,19 @@ export function printSize(paper: PaperKind, orientation: Orientation): { width: 
   return designSize(paper, orientation)
 }
 
+/** Cạnh dài tối đa (px) của ảnh ghép lưu lại. */
+const COMPOSE_LONG = 3600
+
+/**
+ * Hệ số phóng khi ghép ảnh để lưu, in và gửi khách: gấp đôi 300 dpi để các ô nhỏ còn đủ chi tiết khi khách phóng to.
+ * Khổ lớn được giới hạn theo cạnh dài để file không quá nặng; A4 đã đủ lớn nên giữ nguyên, tránh phóng lẻ làm mềm khung.
+ */
+export function composeScale(paper: PaperKind, orientation: Orientation): number {
+  const { width, height } = printSize(paper, orientation)
+  const k = COMPOSE_LONG / Math.max(width, height)
+  return k < 1.25 ? 1 : Math.min(2, k)
+}
+
 export interface Rect {
   x: number
   y: number
