@@ -72,7 +72,14 @@ async function showCompanies(main) {
     on('[data-max]', () => number('Số máy tối đa của ' + c.name, c.maxMachines, 'maxMachines'))
     on('[data-quota]', () => number('Dung lượng ảnh trên web của ' + c.name + ' (GB, 0 = không cho đưa ảnh lên)', c.quotaGb, 'quotaGb'))
     on('[data-name]', async () => { const v = await askText('Tên công ty', c.name); if (v !== null) set({ name: v }) })
-    on('[data-addacc]', async () => { const v = await askText('Email booth dùng để đăng nhập. Người quản trị của ' + c.name + ' sẽ thấy mọi booth, ảnh và album của email này, kể cả ảnh cũ.', ''); if (v) set({ addAccount: v }) })
+    on('[data-addacc]', async () => { const v = await askText('Email booth dùng để đăng nhập. Người quản trị của ' + c.name + ' sẽ thấy mọi booth và ảnh của email này từ bây giờ.', '')
+      if (!v) return
+      let r
+      try { r = await call('POST', '/api/admin/company-update', { id: c.id, addAccount: v }) } catch { return }
+      if (!r.oldAlbums) return redo()
+      const old = await askChoice(v + ' đã có ' + r.oldAlbums + ' album cũ trên web. Cho ' + c.name + ' xem các album đó không? Nếu máy này từng là của bạn hoặc của khách khác thì chọn Không. Ảnh còn nằm trong máy booth thì họ vẫn xem được, nên hãy xoá sự kiện cũ trên máy trước khi giao.', [['no', 'Không, chỉ album mới'], ['yes', 'Cho xem cả album cũ'], ['', 'Huỷ, chưa thêm']])
+      if (old) set({ addAccount: v, withOld: old === 'yes' })
+    })
     on('[data-rmacc]', (x) => confirm('Bỏ ' + x.dataset.rmacc + ' khỏi ' + c.name + '? Công ty thôi thấy booth và ảnh của tài khoản này, tài khoản quay về hạn riêng.') && set({ removeAccount: x.dataset.rmacc }))
     on('[data-addadm]', async () => { const v = await askText('Email người quản trị mới của ' + c.name, ''); if (v) adm({ action: 'add', email: v }) })
     on('[data-reset]', (x) => confirm('Cấp mật khẩu tạm mới cho ' + x.dataset.reset + '? Mật khẩu cũ hết dùng ngay.') && adm({ action: 'reset', email: x.dataset.reset }))

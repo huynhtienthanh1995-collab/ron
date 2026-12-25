@@ -340,7 +340,8 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       const old = ID_RE.test(oldId) && oldId !== id ? readEvent(oldId) : null
       if (old && !old.gone && mine(old, who)) {
         const e = readEvent(id)
-        writeEvent(id, { ...e, ...(old.dl && !e.dl ? { dl: old.dl } : {}), items: [...old.items, ...e.items.filter((x) => !old.items.some((y) => y.id === x.id))] })
+        // Giữ ngày tạo của album cũ: đổi link không làm album cũ thành album mới.
+        writeEvent(id, { ...e, createdAt: Math.min(e.createdAt, old.createdAt ?? 0), ...(old.dl && !e.dl ? { dl: old.dl } : {}), items: [...old.items, ...e.items.filter((x) => !old.items.some((y) => y.id === x.id))] })
         writeEvent(oldId, { email: old.email, machine: old.machine, gone: 'replaced', goneAt: now() })
         for (const { id: s } of old.items) {
           const m = read(s)

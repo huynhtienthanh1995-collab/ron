@@ -298,6 +298,55 @@ describe('chủ phần mềm quản lý công ty', () => {
     expect((await owner('/api/admin/company-update', { id: A.id, addAccount: 'ron@ron.vn' })).status).toBe(409)
   })
 
+  it('album và nhật ký có từ trước khi vào công ty thì ẩn, trừ khi chủ phần mềm cho xem', async () => {
+    const used = await booth('daco@ron.vn', 'DDDD-1')
+    await owner('/api/admin/update', { email: used.email, company: true })
+    await poll(used)
+    const { event } = await shoot(used, 'Khách riêng của Ron')
+    await owner('/api/admin/booth-command', { ...at(used), type: 'camera.reconnect' })
+    await owner('/api/admin/update', { email: used.email, company: false })
+    t += 1000
+    const add = { id: A.id, addAccount: used.email }
+    expect((await owner('/api/admin/company-update', add)).j).toEqual({ ok: false, oldAlbums: 1 })
+    expect((await call('GET', '/api/admin/booths', undefined, A.auth)).j.booths).toHaveLength(1)
+    await owner('/api/admin/company-update', { ...add, withOld: false })
+    const titles = async (): Promise<string[]> => (await call('GET', '/api/admin/web-events', undefined, A.auth)).j.events.map((e: any) => e.title)
+    expect(await titles()).toEqual([])
+    expect((await call('POST', '/api/admin/web-password', { id: event, password: 'doimatkhau' }, A.auth)).status).toBe(404)
+    expect((await call('GET', '/api/admin/booths', undefined, A.auth)).j.booths.find((b: any) => b.email === used.email).log).toEqual([])
+    // Đổi link album cũ không biến nó thành album mới.
+    const moved = newId()
+    await call('POST', '/api/web/event', { ...used, id: moved, old: event, title: 'Khách riêng của Ron' })
+    expect(await titles()).toEqual([])
+    await shoot(used, 'Tiệc mới')
+    expect(await titles()).toEqual(['Tiệc mới'])
+    await owner('/api/admin/company-update', { id: A.id, removeAccount: used.email })
+    expect(await titles()).toEqual([])
+    await owner('/api/admin/company-update', { ...add, withOld: true })
+    expect(await titles()).toHaveLength(2)
+  })
+
+  it('gỡ máy cũ thì công ty vẫn thấy album của máy đó, nhưng không điều khiển được nữa', async () => {
+    await shoot(boothA, 'Cưới A')
+    await owner('/api/admin/update', { email: 'booth@a.vn', removeMachine: 'AAAA-1' })
+    expect((await call('GET', '/api/admin/web-events', undefined, A.auth)).j.events).toHaveLength(1)
+    expect((await call('POST', '/api/admin/booth-command', { ...at(boothA), type: 'live.start' }, A.auth)).status).toBe(404)
+  })
+
+  it('khoá công ty giữa lúc yêu cầu đang gửi dở thì yêu cầu đó bị chặn', async () => {
+    const http = await import('node:http')
+    const body = JSON.stringify({ ...at(boothA), type: 'camera.reconnect' })
+    const done = new Promise<number>((ok) => {
+      const r = http.request(`${base}/api/admin/booth-command`, { method: 'POST', headers: { authorization: A.auth, 'content-length': body.length } }, (x) => { x.resume(); ok(x.statusCode!) })
+      r.write(body.slice(0, 10))
+      setTimeout(async () => {
+        await owner('/api/admin/company-update', { id: A.id, disabled: true })
+        r.end(body.slice(10))
+      }, 100)
+    })
+    expect(await done).toBe(401)
+  })
+
   it('máy chính không tạo công ty hay cấp lại mật khẩu được', async () => {
     await owner('/api/admin/update', { email: 'ron@ron.vn', machine: 'RRRR-1', manager: true })
     const app_ = (p: string, body: object): Promise<Res> => call('POST', p, body, '', xBooth(boothRon))

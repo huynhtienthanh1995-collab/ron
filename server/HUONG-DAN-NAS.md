@@ -120,6 +120,8 @@ Mở `/admin` bằng trình duyệt → **Công ty mua**.
 - Hết dung lượng: chỉ công ty đó ngừng đưa ảnh lên, booth quay về mã QR trong Wi-Fi.
 - Bạn vẫn xem được ảnh của công ty mua từ `/admin`. Mỗi lần mở album hoặc hình trực tiếp có ghi vào nhật ký mà công ty đó xem được. Mở thẳng thư mục bằng File Station thì không ghi.
 - Ảnh khách gửi từ điện thoại của họ nằm riêng trong `data/khach-gui/Công ty mua/<tên công ty>/`.
+- Thêm tài khoản đã có album thì trang hỏi có cho công ty xem album cũ không. Chọn không thì họ chỉ thấy album tạo từ lúc thêm; sự kiện đang chạy dở có album từ trước nên cũng ẩn. Album cũ vẫn tính vào dung lượng.
+- Ảnh còn trong máy booth thì ai điều khiển booth đó đều xem được. Bán hoặc chuyển máy đã dùng thì xoá sự kiện và ảnh cũ trên máy trước.
 - Tài khoản đã thuộc một công ty thì không chuyển sang công ty khác được, vì ảnh cũ đi theo tài khoản.
 - Nhật ký nằm trong `data/nhat-ky-cong-ty`.
 

@@ -24,8 +24,8 @@ const str = (v, n) => String(v ?? '').trim().slice(0, n)
 /** Mật khẩu tạm: bỏ các chữ dễ đọc nhầm. */
 const tempPassword = () => Array.from({ length: 14 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[crypto.randomInt(31)]).join('')
 
-/** opts: db, dir (nhật ký), now(), hashPw(), pwOk(), used(org) số byte ảnh đang lưu, trialDays, left(email, machines) khi tài khoản rời công ty. */
-export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, left }) {
+/** opts: db, dir (nhật ký), now(), hashPw(), pwOk(), used(org) số byte ảnh đang lưu, trialDays, left(email, machines) khi tài khoản rời công ty, oldAlbums(email) số album đang có trên web. */
+export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, left, oldAlbums }) {
   const orgs = (db.data.orgs ??= {})
   const customers = db.data.customers
   const byId = (id) => (typeof id === 'string' && Object.hasOwn(orgs, id) ? orgs[id] : null)
@@ -76,9 +76,17 @@ export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, l
       org,
       email,
       must: admin.must === true,
-      ownsEmail: (e) => typeof e === 'string' && Object.hasOwn(customers, e) && customers[e].org === org.id,
+      ownsEmail: (e) => admin.role === 'admin' && typeof e === 'string' && Object.hasOwn(customers, e) && customers[e].org === org.id,
+      /** Việc cũ của tài khoản, trước khi vào công ty, thì không cho thấy, trừ khi chủ phần mềm đã chọn cho xem. */
+      since(e, t) {
+        return this.ownsEmail(e) && t >= (customers[e].orgSince ?? 0)
+      },
+      /** Album sự kiện: tính theo tài khoản, nên máy đã gỡ thì album của máy đó vẫn thấy. */
+      seesAlbum(a) {
+        return this.since(a.email, a.createdAt)
+      },
       sees(e, machine) {
-        return admin.role === 'admin' && this.ownsEmail(e) && typeof machine === 'string' && Object.hasOwn(customers[e].machines, machine)
+        return this.ownsEmail(e) && typeof machine === 'string' && Object.hasOwn(customers[e].machines, machine)
       }
     }
   }
@@ -118,7 +126,7 @@ export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, l
     return { email, password }
   }
 
-  function addAccount(org, raw) {
+  function addAccount(org, raw, withOld) {
     const email = norm(raw)
     if (!EMAIL_RE.test(email) || email.length > 200) return 'Email booth không hợp lệ.'
     const c = Object.hasOwn(customers, email) ? customers[email] : null
@@ -129,7 +137,7 @@ export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, l
     if (c?.company || Object.values(c?.machines ?? {}).some((m) => m.manager)) return 'Đây là máy của công ty bạn hoặc máy chính. Bỏ dấu đó ở mục Khách trước.'
     const size = new Set([...machineCodes(org), ...Object.keys(c?.machines ?? {})]).size
     if (size > org.maxMachines) return `Công ty chỉ được ${org.maxMachines} máy, thêm tài khoản này là ${size} máy. Tăng số máy trước.`
-    if (c) c.org = org.id
+    if (c) Object.assign(c, { org: org.id, orgSince: withOld ? 0 : now() })
     else customers[email] = { email, createdAt: now(), trialEnd: now() + trialDays * DAY, maxMachines: 1, machines: {}, org: org.id }
     return ''
   }
@@ -169,17 +177,17 @@ export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, l
       return null
     },
     login(rawEmail, password) {
-      const email = norm(rawEmail)
+      const email = norm(rawEmail).slice(0, 200)
       const found = findAdmin(email)
       const w = wrong.get(email)
       if (w && now() - w.at >= WRONG_LOCK) wrong.delete(email)
       else if (w?.n >= WRONG_MAX) return [429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' }]
       const ok = pwOk(String(password ?? '').slice(0, 200), found?.admin.pw ?? nobody)
       if (!found || !ok) {
-        if (found) {
-          wrong.set(email, { n: (wrong.get(email)?.n ?? 0) + 1, at: now() })
-          log(found.org, email, 'Đăng nhập sai mật khẩu')
-        }
+        // Đếm cả email không có tài khoản, để lúc bị khoá cũng không lộ email nào có thật.
+        if (wrong.size > 1000) for (const [k, x] of wrong) if (now() - x.at >= WRONG_LOCK) wrong.delete(k)
+        wrong.set(email, { n: (wrong.get(email)?.n ?? 0) + 1, at: now() })
+        if (found) log(found.org, email, 'Đăng nhập sai mật khẩu')
         return [401, { error: 'Sai email hoặc mật khẩu.' }]
       }
       wrong.delete(email)
@@ -229,7 +237,7 @@ export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, l
       log(org, 'owner', `Tạo công ty, quản trị ${a.email}`)
       return [200, { id, email: a.email, password: a.password }]
     },
-    /** b: id, và một trong: name, licenseDays, permanent, revoke, disabled, maxMachines, quotaGb, addAccount, removeAccount */
+    /** b: id, và một trong: name, licenseDays, permanent, revoke, disabled, maxMachines, quotaGb, addAccount (kèm withOld: cho xem cả album cũ), removeAccount */
     update(b) {
       const org = byId(b.id)
       if (!org) return [404, { error: 'Không có công ty này.' }]
@@ -276,7 +284,11 @@ export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, l
         return done(`Đổi tên thành ${name}`)
       }
       if (b.addAccount !== undefined) {
-        const error = addAccount(org, b.addAccount)
+        const email = norm(b.addAccount)
+        const count = typeof b.withOld !== 'boolean' && Object.hasOwn(customers, email) ? oldAlbums(email) : 0
+        // Tài khoản đã có album: chưa thêm vội, hỏi chủ phần mềm có cho công ty xem album cũ không.
+        if (count && !customers[email].org) return [200, { ok: false, oldAlbums: count }]
+        const error = addAccount(org, email, b.withOld === true)
         return error ? [409, { error }] : done(`Thêm tài khoản booth ${norm(b.addAccount)}`)
       }
       if (b.removeAccount !== undefined) {
@@ -284,6 +296,7 @@ export function createCompanies({ db, dir, now, hashPw, pwOk, used, trialDays, l
         if (orgOf(email) !== org) return [404, { error: 'Công ty không có tài khoản này.' }]
         const c = customers[email]
         delete c.org
+        delete c.orgSince
         c.lastOrg = org.id
         left(email, Object.keys(c.machines))
         return done(`Bỏ tài khoản booth ${email}`)

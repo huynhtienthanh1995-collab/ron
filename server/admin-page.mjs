@@ -8,7 +8,7 @@ import { statsCss, statsJs } from './admin-stats.mjs'
 import { webCss, webJs } from './admin-web.mjs'
 
 /** `company`: trang /cong-ty cho người quản trị của công ty mua, cùng giao diện nhưng chỉ có các mục họ được dùng. Quyền do máy chủ kiểm tra. */
-export const adminPage = (company = false) => `<!doctype html>
+export const adminPage = (company = false, nonce = '') => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RonBooth · ${company ? 'Quản lý booth' : 'Quản lý khách'}</title>
 <style>
@@ -28,7 +28,7 @@ code{font-size:12px}
 .ask{background:var(--panel);color:#eee;border:1px solid var(--line);border-radius:14px;padding:20px;width:min(380px,90vw)}.ask::backdrop{background:rgba(0,0,0,.6)}.ask form,.ask label{display:flex;flex-direction:column;gap:12px}
 ${boothsCss}${editorCss}${liveCss}${statsCss}${webCss}${bulkCss}${companiesCss}</style></head><body>
 <div id="app"></div>
-<script>
+<script nonce="${nonce}">
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d }
 // Tên, email, tên máy in... do máy khách gửi lên: luôn đổi ký tự HTML trước khi đưa vào trang.
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
@@ -36,6 +36,15 @@ const fmt = (t) => t ? new Date(t).toLocaleDateString('vi-VN') : ''
 const COMPANY = ${company}, PW_KEY = COMPANY ? 'cty' : 'pw'
 let pw = sessionStorage.getItem(PW_KEY) || ''
 const auth = () => (COMPANY ? 'Company ' : 'Bearer ') + pw
+/** Hỏi một câu có nhiều lựa chọn [giá trị, chữ]. Bấm Esc thì trả về ''. */
+function askChoice(text, list) {
+  return new Promise((done) => {
+    const d = $('<dialog class="ask"><form method="dialog"><div>' + esc(text) + '</div><div class="acts">' + list.map(([v, l]) => '<button value="' + esc(v) + '">' + esc(l) + '</button>').join('') + '</div></form></dialog>').firstChild
+    d.onclose = () => { d.remove(); done(d.returnValue) }
+    document.body.append(d)
+    d.showModal()
+  })
+}
 /** Trang đang mở trong app RonBooth của máy chính: app tự gắn phiên đăng nhập, không cần mật khẩu. */
 let viaApp = false
 /** Hỏi một dòng chữ (app RonBooth không có hộp prompt của trình duyệt). Bấm Huỷ thì trả về null. */

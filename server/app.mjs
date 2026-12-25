@@ -86,6 +86,7 @@ export function createApp(opts) {
     db, now, hashPw, pwOk, trialDays,
     dir: path.join(opts.dataDir, 'nhat-ky-cong-ty'),
     used: (org) => companies.emails(org).reduce((s, e) => s + albums.used(e), guestFiles.used(org.folder)),
+    oldAlbums: (email) => albums.events().filter((e) => e.email === email).length,
     left: (email, machines) => machines.forEach((m) => presets.cancel(email, m))
   })
   const overQuota = (email) => {
@@ -277,7 +278,13 @@ export function createApp(opts) {
     async 'GET /api/admin/booths'(_b, viaApp, _req, scope) {
       const r = remote.list(viaApp || null)
       const mine = (b) => !scope || scope.sees(b.email, b.machine)
-      return [200, { ...r, idle: r.idle.filter(mine), booths: r.booths.filter(mine).map((b) => ({ ...b, org: companies.orgOf(b.email)?.name ?? '', preset: presets.view(b) })) }]
+      return [200, { ...r, idle: r.idle.filter(mine), booths: r.booths.filter(mine).map((b) => {
+        const preset = presets.view(b)
+        const all = { ...b, org: companies.orgOf(b.email)?.name ?? '', preset }
+        if (!scope) return all
+        // Nhật ký trước khi vào công ty, và mã máy chính của chủ phần mềm, không phải của họ.
+        return { ...all, log: b.log.filter((c) => scope.since(b.email, c.at)).map(({ by: _by, ...c }) => c), preset: preset && scope.since(b.email, preset.at) ? preset : null }
+      }) }]
     },
     /** Đặt khung, màn hình chờ cho nhiều booth; booth mất mạng thì áp dụng khi có mạng lại. */
     async 'POST /api/admin/presets'(b, _viaApp, _req, scope) {
@@ -303,7 +310,7 @@ export function createApp(opts) {
       const name = (e) => db.data.booths?.[`${e.email}|${e.machine}`]?.status?.name || e.email
       const disk = scope ? { used: companies.view(scope.org).used, quota: scope.org.quotaGb * 1e9 } : albums.disk()
       const org = (e) => (scope ? '' : companies.orgOf(e.email)?.name ?? '')
-      return [200, { ...disk, guestUrl: cfg.guestUrl ?? '', events: albums.events().filter((e) => !scope || scope.sees(e.email, e.machine)).map((e) => ({ id: e.id, org: org(e), title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
+      return [200, { ...disk, guestUrl: cfg.guestUrl ?? '', events: albums.events().filter((e) => !scope || scope.seesAlbum(e)).map((e) => ({ id: e.id, org: org(e), title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
     },
     async 'POST /api/admin/web-password'(b) {
       return albums.password(null, String(b.id ?? ''), String(b.password ?? ''))
@@ -588,7 +595,7 @@ export function createApp(opts) {
     'POST /api/admin/booth-command': one,
     'POST /api/admin/web-password': (s, b) => {
       const e = albums.events().find((x) => x.id === b.id)
-      return Boolean(e) && s.sees(e.email, e.machine)
+      return Boolean(e) && s.seesAlbum(e)
     },
     'GET /api/admin/booth-live': (s, _b, url) => s.sees(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? ''),
     'POST /api/admin/booth-file': (s, _b, url) => s.sees(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? ''),
@@ -634,6 +641,19 @@ export function createApp(opts) {
     return want.length > 0 && given.length === want.length && crypto.timingSafeEqual(given, want)
   }
 
+  /** Trang quản lý hiện nội dung do booth của người khác gửi lên: chỉ chạy đúng đoạn mã của trang, chữ lạ có lọt vào cũng không chạy được. */
+  function adminHtml(res, company) {
+    const nonce = crypto.randomBytes(12).toString('base64')
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': `default-src 'none'; img-src 'self' data: blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+    })
+    res.end(adminPage(company, nonce))
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x')
     const send = (status, obj) => {
@@ -658,12 +678,10 @@ export function createApp(opts) {
       return send(...(await albums.unlock(unlock[1], password)))
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      return res.end(adminPage())
+      return adminHtml(res, false)
     }
     if (req.method === 'GET' && url.pathname === '/cong-ty') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' })
-      return res.end(adminPage(true))
+      return adminHtml(res, true)
     }
     if (req.method === 'GET' && /^\/e\/[^/]+\/zip$/.test(url.pathname)) return albums.zip(url.pathname.split('/')[2], url, res)
     if (req.method === 'GET' && url.pathname.startsWith('/e/')) return albums.serveEvent(url, res)
@@ -759,6 +777,8 @@ export function createApp(opts) {
       }
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { error: 'JSON sai.' })
+    // Đọc thân có thể lâu: trong lúc đó công ty có thể vừa bị khoá hoặc mật khẩu vừa được cấp lại.
+    if (scope && !companies.session(companyToken(req))) return send(401, { error: 'Phiên đăng nhập đã hết, hãy đăng nhập lại.' })
     if (!allowed(body)) return send(...NOT_YOURS)
     if (viaApp && needsPassword(url.pathname, body)) return send(403, { error: 'Việc này cần mật khẩu: mở trang quản lý bằng trình duyệt.' })
     try {
