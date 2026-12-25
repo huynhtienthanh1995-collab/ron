@@ -65,8 +65,11 @@ Mở `/admin` → **Đặt nhiều booth**. Chọn sự kiện, ảnh khung PNG,
 
 - Khung cần booth bản 0.1.10 trở lên, hình nền màn hình chờ cần bản 0.1.22 trở lên. Không phải cập nhật app nếu booth đã ở bản này.
 - Khung đang có trên booth không bị xoá. Chỉ thay ảnh khung trùng tên khi đánh dấu mục đó.
-- Booth mất kết nối thì chưa chọn được. Khi có mạng lại, đánh dấu booth đó và bấm Áp dụng lần nữa.
-- Đừng đóng trang khi đang gửi. Chuyển sang mục khác trong trang quản lý thì vẫn chạy tiếp.
+- Booth mất kết nối vẫn đánh dấu được, khi có mạng lại thì tự áp dụng. Bấm Áp dụng xong là đóng trang được. Khởi động lại máy chủ cũng không mất.
+- Đặt lại cho một booth thì cài đặt mới thay cái đang chờ. Mỗi booth có nút **Huỷ**, và **Thử lại** khi bị lỗi.
+- Quá ngày hết hạn chờ thì tự bỏ. Khi chọn sửa sự kiện đang chạy, booth đã chuyển sang sự kiện khác thì không đổi.
+- Khách đang chụp thì đợi khách chụp xong. App bản cũ: làm phần làm được, hình nền chờ tới khi app được cập nhật.
+- Ảnh đang chờ nằm trong `data/dat-san`, tự dọn khi không còn booth nào cần.
 
 ## Hình trực tiếp từ booth
 Booth cần bản 0.1.13 trở lên. Trên booth: Admin → Hệ thống → **Cho xem hình trực tiếp**, nhập PIN. Sau đó mở `/admin` → **Hình trực tiếp**.

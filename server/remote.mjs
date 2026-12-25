@@ -109,7 +109,8 @@ export function cleanCommand(type, a = {}) {
 const WEB_VERSION = '0.1.17'
 const atLeast = (v, min) => String(v).localeCompare(min, 'en', { numeric: true }) >= 0
 
-export function createRemote({ db, now }) {
+/** seen(email, machine, status), off(email, machine): báo khi booth gọi về, khi booth tắt hỗ trợ từ xa. */
+export function createRemote({ db, now, seen = () => {}, off = () => {} }) {
   const booths = (db.data.booths ??= {})
   const keyOf = (email, machine) => `${email}|${machine}`
   // Máy chủ vừa khởi động lại: tham số của lệnh đang chờ đã mất, nên huỷ chứ không giao lệnh rỗng.
@@ -206,6 +207,7 @@ export function createRemote({ db, now }) {
       const key = keyOf(email, machine)
       if (booths[key]?.enabled) {
         booths[key].enabled = false
+        off(email, machine)
         db.save()
       }
       if (!hasMain(email)) return { main: false, commands: [] }
@@ -249,6 +251,7 @@ export function createRemote({ db, now }) {
         if (booths[key]) {
           booths[key].enabled = false
           for (const c of commands(booths[key])) if (c.state === 'queued') Object.assign(c, { state: 'expired', message: 'Booth đã tắt hỗ trợ từ xa.' })
+          off(email, machine)
           db.save()
         }
         return { commands: [] }
@@ -262,6 +265,7 @@ export function createRemote({ db, now }) {
       delete b.idle
       if (take(b, body.results)) dirty = true
       expire(b)
+      seen(email, machine, b.status)
       const ready = commands(b).filter((c) => c.state === 'queued').sort((x, y) => x.at - y.at)
       for (const c of ready) Object.assign(c, { state: 'sent', sentAt: now() })
       if (dirty || ready.some((c) => b.log.includes(c))) {
@@ -299,6 +303,12 @@ export function createRemote({ db, now }) {
     },
 
     command,
+
+    /** Tình trạng gần nhất của một booth đang bật hỗ trợ từ xa. */
+    peek(email, machine) {
+      const b = booths[keyOf(email, machine)]
+      return b?.enabled ? { online: now() - b.seen < ONLINE_MS, status: b.status } : null
+    },
 
     /** Gửi lệnh dùng trang web tải ảnh tới mọi booth; `allowed`: tài khoản được đưa ảnh lên. Trả về kết quả từng booth, `skip` là lý do bỏ qua. */
     webAll(allowed) {

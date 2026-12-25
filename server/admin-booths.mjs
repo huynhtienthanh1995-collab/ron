@@ -57,6 +57,7 @@ function summaryHtml(b) {
   if (b.online && !s.camera.connected) warn.push('Chưa có máy ảnh')
   if (b.online && !s.printEnabled) warn.push('Đang tắt in')
   if (b.online && s.printLimit > 0 && s.printCount >= s.printLimit) warn.push('Hết lượt in')
+  if (b.preset && ['waiting', 'running'].includes(b.preset.state)) warn.push('Có cài đặt đang chờ')
   return '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span><b>' + esc(s.name || b.machine) + '</b>'
     + '<span class="small grow">' + esc(b.owner || b.email) + (s.event ? ' · ' + esc(s.event) : '') + '</span>'
     + warn.map(w => '<span class="tag trial">' + w + '</span>').join('')

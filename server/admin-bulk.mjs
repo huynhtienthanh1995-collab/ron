@@ -1,5 +1,7 @@
 // Mục "Đặt nhiều booth" của trang quản lý: đặt khung và màn hình chờ một lần rồi gửi tới các booth đã chọn.
-// Chạy trong trình duyệt, dùng chung ask(), upload(), form(), chooseFile() với admin-editor.mjs. Chỉ dùng các lệnh booth đã có sẵn.
+// Chạy trong trình duyệt, dùng chung api(), el1(), chooseFile() với admin-editor.mjs. Máy chủ giữ và gửi tới booth, xem presets.mjs.
+import { WELCOME_VERSION } from './presets.mjs'
+
 export const bulkCss = `
 .bulk{display:flex;flex-direction:column;gap:14px;max-width:1080px}.bulk section{background:var(--panel);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
 .bulk .col{display:flex;flex-direction:column;gap:12px}.bulk h3{margin:0;font-size:15px}.bulk .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.bulk label.ck{display:flex;gap:8px;align-items:flex-start}.bulk label.ck input{margin-top:4px}
@@ -7,16 +9,13 @@ export const bulkCss = `
 .bulk .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.bulk .pic{background:#141418;border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
 .bulk .pic img{width:100%;height:150px;object-fit:contain;background:#8d93a5;border-radius:6px}.bulk .pic .wel{background:#000}
 .bulk .bt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}.bulk .bt:first-child{border-top:0}.bulk .bt .res{grid-column:2/-1;overflow-wrap:anywhere}
-.bulk input[type=text],.bulk input[type=date]{width:100%}.bulk .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.bulk .two label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.bulk .mini{padding:2px 9px;font-size:12px;margin-left:4px}.bulk input[type=text],.bulk input[type=date]{width:100%}.bulk .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.bulk .two label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 `
 
 export const bulkJs = String.raw`
-/** Bản app đầu tiên có hình nền màn hình chờ. */
-const WELCOME_VERSION = '0.1.22'
+const WELCOME_VERSION = '${WELCOME_VERSION}'
 const hasWelcome = b => String(b.status.version).localeCompare(WELCOME_VERSION, 'en', { numeric: true }) >= 0
-/** Số booth làm cùng lúc: mỗi booth đang giữ một file trong bộ nhớ máy chủ. */
-const BULK_AT_ONCE = 3
-/** Giữ lại khi chuyển mục, để không mất file đã chọn và kết quả đang chạy. */
+/** Giữ lại khi chuyển mục, để không mất file đã chọn. */
 let bulkMain = null
 
 function loadBulk() {
@@ -48,7 +47,7 @@ async function readPic(file) {
 }
 
 function bulkPage() {
-  const main = el1('<main><div class="bulk"><div class="small">Chọn khung và hình nền một lần, rồi áp dụng cho các booth đã đánh dấu. Khung đang có trên booth không bị xoá. Khách đang chụp vẫn chụp tiếp như cũ, lượt sau mới đổi.</div>'
+  const main = el1('<main><div class="bulk"><div class="small">Chọn khung và hình nền một lần, rồi áp dụng cho các booth đã đánh dấu. Booth đang mất kết nối sẽ tự áp dụng khi có mạng lại. Khung đang có trên booth không bị xoá. Booth có khách đang chụp thì đợi khách chụp xong.</div>'
     + '<section><h3>1. Sự kiện</h3><label class="ck"><input type="radio" name="bev" value="current" checked><span>Sửa sự kiện đang chạy ở từng booth</span></label>'
     + '<label class="ck"><input type="radio" name="bev" value="new"><span>Tạo sự kiện mới và chuyển các booth sang đó<br><span class="small">Các cài đặt khác chép từ sự kiện đang chạy của booth. Booth đã có sự kiện cùng tên và ngày thì dùng lại sự kiện đó.</span></span></label>'
     + '<div class="two" data-new hidden><label>Tên sự kiện<input type="text" data-name maxlength="150"></label><label>Ngày<input type="date" data-date></label></div></section>'
@@ -61,17 +60,23 @@ function bulkPage() {
     + '<div class="two"><label>Làm tối hình (%, 0 = tắt)<input type="number" data-dim min="0" max="80" value="40"></label></div><label class="ck"><input type="checkbox" data-hide><span>Ẩn tên sự kiện và lời chào khi hình đã có chữ</span></label></div>'
     + '<div class="two"><label>Lời chào (để trống = giữ nguyên)<input type="text" data-text maxlength="300"></label></div></section>'
     + '<section><div class="row"><h3 style="flex:1">4. Booth</h3><button data-all>Chọn tất cả</button></div><div data-list class="small">Đang tải…</div>'
+    + '<div class="two"><label>Booth chưa có mạng thì chờ đến hết ngày<input type="date" data-until></label></div><div class="small">Quá ngày này thì bỏ, để booth không bị đổi nhầm ở sự kiện khác. Khi sửa sự kiện đang chạy, booth đã chuyển sang sự kiện khác cũng không bị đổi.</div>'
     + '<div class="row"><button class="pri" data-go>Áp dụng</button><span class="small" data-msg role="status"></span></div></section></div></main>')
   const q = s => main.querySelector(s), pick = n => q('input[name=' + n + ']:checked').value
   const keyOf = b => b.email + '|' + b.machine
   let frames = [], wel = { wide: null, tall: null }, booths = [], running = false
   const rows = new Map()
-  /** Khung đã gửi xong tới từng booth trong lần mở trang này, để bấm lại không thêm trùng. Khoá: booth → Map(file → mã khung). */
-  const sent = new Map()
-  /** Khung của sự kiện đang chạy trước khi gửi, giữ tới khi trả lại xong. Khoá: booth → { event, templates }. */
-  const before = new Map()
   const say = (t, cls) => { const m = q('[data-msg]'); m.textContent = t; m.className = 'small ' + (cls || '') }
-  q('[data-date]').value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+  /** Ngày hôm nay cộng thêm n ngày, theo giờ Việt Nam. */
+  const today = n => new Date(Date.now() + (7 + n * 24) * 3600000).toISOString().slice(0, 10)
+  // Hạn chờ: sự kiện mới thì đến hết ngày sự kiện, còn lại 2 ngày; người dùng đã chọn thì giữ nguyên.
+  let picked = false
+  const until = q('[data-until]')
+  const setUntil = () => { if (!picked) { const d = q('[data-date]').value; until.value = pick('bev') === 'new' && d >= today(0) ? d : today(2) } }
+  until.min = today(0)
+  until.oninput = () => { picked = Boolean(until.value) }
+  q('[data-date]').value = today(0)
+  q('[data-date]').onchange = setUntil
 
   const free = p => p && URL.revokeObjectURL(p.src)
   function drawPics() {
@@ -113,10 +118,10 @@ function bulkPage() {
     say(bad.join(' '), 'bad')
     drawPics()
   }
-  main.querySelectorAll('input[name=bev]').forEach(i => i.onchange = () => { q('[data-new]').hidden = pick('bev') !== 'new' })
+  main.querySelectorAll('input[name=bev]').forEach(i => i.onchange = () => { q('[data-new]').hidden = pick('bev') !== 'new'; setUntil() })
+  setUntil()
   q('[data-wel]').onchange = q('[data-dim]').onchange = drawPics
 
-  const cannot = b => !b.online ? 'Đang mất kết nối.' : !(b.status.level >= 2) ? 'Cần cập nhật app trước.' : ''
   const wantsWelcome = () => q('[data-wel]').value !== 'keep'
   const twoPics = () => q('[data-wel]').value === 'set' && wel.wide && wel.tall
   function drawRows() {
@@ -130,23 +135,36 @@ function bulkPage() {
       seen.add(key)
       let r = rows.get(key)
       if (!r) {
-        r = { el: el1('<div class="bt"><input type="checkbox"><div data-n></div><select aria-label="Hướng màn hình" hidden><option value="">Hướng màn hình?</option><option value="wide">Màn ngang</option><option value="tall">Màn dọc</option></select><div class="res small" role="status"></div></div>'), busy: false }
+        r = { el: el1('<div class="bt"><input type="checkbox"><div data-n></div><select aria-label="Hướng màn hình" hidden><option value="">Hướng màn hình?</option><option value="wide">Màn ngang</option><option value="tall">Màn dọc</option></select><div class="res small" role="status"></div></div>') }
         const sel = r.el.querySelector('select')
         try { sel.value = localStorage.getItem('huong|' + key) || '' } catch {}
         sel.onchange = () => { try { localStorage.setItem('huong|' + key, sel.value) } catch {} }
         rows.set(key, r); box.append(r.el)
       }
       r.b = b
-      const no = cannot(b), ck = r.el.querySelector('input')
-      ck.disabled = running || Boolean(no)
-      if (no && !running) ck.checked = false
+      const ck = r.el.querySelector('input'), old = !(b.status.level >= 2) ? '0.1.10' : wantsWelcome() && !hasWelcome(b) ? WELCOME_VERSION : ''
+      ck.disabled = running
       ck.setAttribute('aria-label', b.status.name || b.machine)
       r.el.querySelector('select').hidden = !twoPics()
       r.el.querySelector('select').disabled = running
       r.el.querySelector('[data-n]').innerHTML = '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span> <b>' + esc(b.status.name || b.machine) + '</b> <span class="small">' + esc(b.owner || b.email) + (b.status.event ? ' · ' + esc(b.status.event) : '') + ' · v' + esc(b.status.version)
-        + (b.status.busy ? ' · Khách đang chụp' : '') + '</span>' + (no ? ' <span class="small warn">' + no + '</span>' : wantsWelcome() && !hasWelcome(b) ? ' <span class="small warn">Bản cũ hơn ' + WELCOME_VERSION + ', chưa đổi được hình nền.</span>' : '')
+        + (b.status.busy ? ' · Khách đang chụp' : '') + '</span>' + (old ? ' <span class="small warn">' + (old === WELCOME_VERSION ? 'Hình nền' : 'Khung và hình nền') + ' chỉ đổi được khi app lên bản ' + old + '.</span>' : '')
+      const p = b.preset, out = r.el.querySelector('.res'), sig = JSON.stringify(p)
+      if (sig === r.sig) continue
+      r.sig = sig
+      out.replaceChildren()
+      if (!p) continue
+      const live = p.state === 'waiting' || p.state === 'running'
+      out.append(el1('<span class="' + ({ done: 'good', failed: 'bad', expired: 'bad' }[p.state] || (live ? 'warn' : '')) + '">' + esc(p.text) + '</span>'), el1('<span> · ' + when(p.at) + ' · ' + esc(p.what) + ' </span>'))
+      const act = (label, url) => {
+        const x = el1('<button class="mini">' + label + '</button>')
+        x.onclick = async () => { x.disabled = true; try { await api('POST', url, { email: b.email, machine: b.machine }) } catch (e) { say(e.message, 'bad') } load() }
+        out.append(x)
+      }
+      if (live) act('Huỷ', '/api/admin/preset-cancel')
+      if (p.retry) act('Thử lại', '/api/admin/preset-retry')
     }
-    for (const [key, r] of rows) if (!seen.has(key) && !r.busy) { r.el.remove(); rows.delete(key) }
+    for (const [key, r] of rows) if (!seen.has(key)) { r.el.remove(); rows.delete(key) }
   }
   async function load() {
     let list
@@ -159,110 +177,44 @@ function bulkPage() {
     all.forEach(i => { i.checked = on })
   }
 
-  /** Làm trọn một booth. Chuẩn bị xong hết mới chuyển sự kiện, nên lỗi giữa chừng thì khách vẫn thấy sự kiện cũ. */
-  async function apply(r, job, step) {
-    const get = () => r.b, key = keyOf(r.b), notes = []
-    step('Đang xem khung và sự kiện trên booth…')
-    let d = (await ask(get(), 'event.list')).data
-    // Lần trước đứt giữa chừng: trả lại khung của sự kiện đang chạy trước đã.
-    const restore = async () => {
-      const o = before.get(key)
-      if (!o) return
-      if (o.templates.length && d.events.some(e => e.id === o.event)) await ask(get(), 'event.templates', { event: o.event, templates: o.templates })
-      before.delete(key)
+  /** Tải ảnh lên máy chủ một lần, rồi máy chủ tự gửi tới từng booth. */
+  async function apply(list, job, pics, until) {
+    const files = [...pics.frames, pics.wide, pics.tall].filter(Boolean), ids = new Map()
+    for (const [i, p] of files.entries()) {
+      say('Đang tải ảnh lên máy chủ ' + (i + 1) + '/' + files.length + '…')
+      ids.set(p, (await api('POST', '/api/admin/preset-file', p.file)).id)
     }
-    if (before.has(key)) { await restore(); d = (await ask(get(), 'event.list')).data }
-    const running_ = d.events.find(e => e.id === d.current)
-    let target = running_
-    if (job.event) {
-      target = d.events.find(e => e.name === job.event.name && e.date === job.event.date)
-      if (!target) {
-        step('Đang tạo sự kiện…')
-        // Bỏ link album của sự kiện cũ, kẻo khách mới mở nhầm album của khách trước.
-        const { data } = await ask(get(), 'event.save', { event: '', copyOf: running_ ? running_.id : '', value: { ...job.event, albumUrl: '' } })
-        target = { id: data.id, name: job.event.name, templateIds: running_ ? running_.templateIds : d.templates.map(t => t.id) }
-      }
-    }
-    if (!target) throw new Error('Booth chưa chọn sự kiện đang chạy.')
-    const info = (await ask(get(), 'event.get', { event: target.id })).data
-    const welcome = job.welcome && info.welcome !== undefined
-    if (job.welcome && !welcome) {
-      if (!job.frames.length && !job.event && !job.text) throw new Error('Booth cần bản ' + WELCOME_VERSION + ' trở lên để đổi hình nền. Bấm "Cập nhật app" ở mục Booth từ xa.')
-      notes.push('chưa đổi hình nền vì booth cần bản ' + WELCOME_VERSION + ' trở lên')
-    }
-
-    if (job.frames.length) {
-      if (!sent.has(key)) sent.set(key, new Map())
-      const have = sent.get(key), ids = [], keep = target.templateIds
-      // Booth tự thêm khung mới vào sự kiện đang chạy, nên nhớ lại để trả về như cũ.
-      if (running_) before.set(key, { event: running_.id, templates: running_.templateIds })
-      try {
-        for (const [i, f] of job.frames.entries()) {
-          step('Đang gửi khung ' + (i + 1) + '/' + job.frames.length + '…')
-          let id = have.get(f.file)
-          if (!id || !d.templates.some(t => t.id === id)) {
-            const old = job.replace && d.templates.find(t => t.name === f.name)
-            await ask(get(), 'template.overlay', { template: old ? old.id : '', name: f.name, file: await upload(get(), f.file) })
-            const had = new Set(d.templates.map(t => t.id))
-            d = (await ask(get(), 'event.list')).data
-            id = old ? old.id : (d.templates.find(t => !had.has(t.id)) || {}).id
-            if (!id) throw new Error('Không thấy khung "' + f.name + '" trên booth sau khi gửi.')
-            have.set(f.file, id)
-          }
-          ids.push(id)
-        }
-      } catch (e) {
-        await restore().catch(() => {})
-        throw e
-      }
-      step('Đang chọn khung cho sự kiện…')
-      if (target !== running_) await restore()
-      await ask(get(), 'event.templates', { event: target.id, templates: job.only ? ids : [...new Set([...keep, ...ids])] })
-      before.delete(key)
-      notes.unshift(d.templates.filter(t => ids.includes(t.id)).map(t => t.name + ' (' + t.paper + ', ' + t.slots + ' ảnh)').join(', '))
-    }
-    if (welcome && job.pics) {
-      step('Đang gửi hình nền…')
-      const pic = job.pics.wide && job.pics.tall ? job.pics[r.el.querySelector('select').value] : job.pics.wide || job.pics.tall
-      await ask(get(), 'event.image', { event: target.id, use: 'welcome', file: await upload(get(), pic.file) })
-    }
-    const value = { ...(welcome ? (job.pics ? { welcomeDim: job.dim, welcomeHideText: job.hide } : { drop: ['welcome'] }) : {}), ...(job.text ? { welcomeText: job.text } : {}) }
-    if (Object.keys(value).length) { step('Đang lưu màn hình chờ…'); await ask(get(), 'event.save', { event: target.id, value }) }
-    if (target.id !== d.current) { step('Đang chuyển sự kiện…'); await ask(get(), 'event.select', { event: target.id }) }
-    return 'Xong, sự kiện "' + target.name + '"' + (notes.length ? ': ' + notes.join('; ') : '') + '.'
+    job.frames = pics.frames.map(p => ({ file: ids.get(p), name: p.name }))
+    job.wide = ids.get(pics.wide) || ''
+    job.tall = ids.get(pics.tall) || ''
+    await api('POST', '/api/admin/presets', { booths: list.map(r => ({ email: r.b.email, machine: r.b.machine, screen: r.el.querySelector('select').value })), job, until })
   }
 
   q('[data-go]').onclick = async () => {
     const list = [...rows.values()].filter(r => r.el.querySelector('input').checked)
-    const w = q('[data-wel]').value, dim = q('[data-dim]'), name = q('[data-name]').value.trim(), date = q('[data-date]').value
-    const job = { event: pick('bev') === 'new' ? { name, date } : null, frames: [...frames], only: pick('bfr') === 'only', replace: q('[data-replace]').checked,
-      welcome: w !== 'keep', pics: w === 'set' ? { ...wel } : null, dim: Number(dim.value), hide: q('[data-hide]').checked, text: q('[data-text]').value.trim() }
+    const w = q('[data-wel]').value, dim = q('[data-dim]'), name = q('[data-name]').value.trim(), date = q('[data-date]').value, until = q('[data-until]').value
+    const job = { event: pick('bev') === 'new' ? { name, date } : null, only: pick('bfr') === 'only', replace: q('[data-replace]').checked, welcome: w, dim: Number(dim.value), hide: q('[data-hide]').checked, text: q('[data-text]').value.trim() }
+    const pics = { frames: [...frames], ...(w === 'set' ? wel : {}) }
     if (job.event && (!name || !date)) return say('Nhập tên và ngày của sự kiện mới.', 'bad')
     if (w === 'set' && !wel.wide && !wel.tall) return say('Chọn hình nền cho màn hình chờ.', 'bad')
     if (w === 'set' && (dim.value === '' || !dim.checkValidity())) return say('Độ tối của hình nền từ 0 đến 80, số nguyên.', 'bad')
-    if (!job.event && !frames.length && !job.welcome && !job.text) return say('Chưa có gì để áp dụng: chọn khung hoặc đổi màn hình chờ.', 'bad')
+    if (!job.event && !frames.length && w === 'keep' && !job.text) return say('Chưa có gì để áp dụng: chọn khung hoặc đổi màn hình chờ.', 'bad')
     if (!list.length) return say('Đánh dấu ít nhất một booth.', 'bad')
     if (twoPics() && list.some(r => !r.el.querySelector('select').value)) return say('Chọn hướng màn hình cho từng booth đã đánh dấu.', 'bad')
-    if (!confirm('Áp dụng cho ' + list.length + ' booth: ' + list.map(r => (r.b.status.name || r.b.machine) + ' (' + (r.b.owner || r.b.email) + ')').join(', ') + '?')) return
+    if (!until || until < today(0)) return say('Chọn ngày hết hạn chờ từ hôm nay trở đi.', 'bad')
+    const off = list.filter(r => !r.b.online).length, over = list.filter(r => r.b.preset && ['waiting', 'running'].includes(r.b.preset.state)).length
+    if (!confirm('Áp dụng cho ' + list.length + ' booth: ' + list.map(r => (r.b.status.name || r.b.machine) + ' (' + (r.b.owner || r.b.email) + ')').join(', ') + '?'
+      + (off ? ' ' + off + ' booth đang mất kết nối sẽ tự áp dụng khi có mạng lại, chờ đến hết ngày ' + until.split('-').reverse().join('/') + '.' : '') + (over ? ' Cài đặt đang chờ của ' + over + ' booth sẽ bị thay.' : ''))) return
     running = true
     main.querySelectorAll('section button,section input,section select').forEach(x => { x.disabled = true })
-    say('Đang gửi tới các booth, đừng đóng trang này…')
-    let ok = 0
-    const queue = [...list]
-    for (const r of list) { r.busy = true; r.el.querySelector('.res').className = 'res small'; r.el.querySelector('.res').textContent = 'Đang chờ tới lượt…' }
-    const worker = async () => {
-      for (let r; (r = queue.shift());) {
-        const out = r.el.querySelector('.res')
-        try { out.textContent = await apply(r, job, t => { out.textContent = t }); out.className = 'res small good'; r.el.querySelector('input').checked = false; ok++ }
-        catch (e) { out.textContent = 'Chưa xong: ' + e.message; out.className = 'res small bad' }
-        r.busy = false
-      }
-    }
-    await Promise.all(Array.from({ length: BULK_AT_ONCE }, worker))
+    try {
+      await apply(list, job, pics, until)
+      for (const r of list) r.el.querySelector('input').checked = false
+      say('Máy chủ đã nhận. Bạn đóng trang này được, kết quả hiện ở từng booth.', 'good')
+    } catch (e) { say(e.message, 'bad') }
     running = false
     main.querySelectorAll('section button,section input,section select').forEach(x => { x.disabled = false })
-    say('Xong ' + ok + '/' + list.length + ' booth.' + (ok < list.length ? ' Booth chưa xong vẫn được đánh dấu, bấm Áp dụng để làm lại.' : ''), ok < list.length ? 'bad' : 'good')
-    drawRows()
+    load()
   }
   drawPics()
   return { main, load }

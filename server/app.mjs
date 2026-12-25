@@ -10,6 +10,7 @@ import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './alb
 import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
 import { uploadPage } from './upload-page.mjs'
+import { createPresets } from './presets.mjs'
 import { createLockout, createRemote } from './remote.mjs'
 
 const DAY = 86400000
@@ -62,9 +63,10 @@ export function createApp(opts) {
   const db = new Db(path.join(opts.dataDir, 'db.json'))
   db.data.config ??= {}
   const cfg = db.data.config
-  const remote = createRemote({ db, now })
+  const remote = createRemote({ db, now, seen: (...a) => presets.seen(...a), off: (...a) => presets.off(...a) })
   const lockout = createLockout({ now })
   const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, hashPw: (p) => hashPw(p), pwOk: (p, h) => pwOk(p, h), freeBytes: opts.freeBytes, partMax: opts.partMax })
+  const presets = createPresets({ db, dir: path.join(opts.dataDir, 'dat-san'), now, room: albums.room, remote: () => remote })
   const inboxes = createInboxes({ now, files: createGuestFiles({ dir: path.join(opts.dataDir, 'khach-gui'), now, room: albums.room }), hold: opts.inboxHold })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
@@ -249,7 +251,18 @@ export function createApp(opts) {
       return [200, remote.hello(who.email, who.machine, b)]
     },
     async 'GET /api/admin/booths'(_b, viaApp) {
-      return [200, remote.list(viaApp || null)]
+      const r = remote.list(viaApp || null)
+      return [200, { ...r, booths: r.booths.map((b) => ({ ...b, preset: presets.view(b) })) }]
+    },
+    /** Đặt khung, màn hình chờ cho nhiều booth; booth mất mạng thì áp dụng khi có mạng lại. */
+    async 'POST /api/admin/presets'(b) {
+      return presets.set(b)
+    },
+    async 'POST /api/admin/preset-cancel'(b) {
+      return presets.cancel(norm(b.email), String(b.machine ?? ''))
+    },
+    async 'POST /api/admin/preset-retry'(b) {
+      return presets.retry(norm(b.email), String(b.machine ?? ''))
     },
     /** Chỉ nhận từ app trên máy chính (viaApp): vào bằng mật khẩu quản lý thì không bật thay booth được. */
     async 'POST /api/admin/booth-allow'(b, viaApp) {
@@ -456,6 +469,10 @@ export function createApp(opts) {
       res.setHeader('cache-control', 'no-store')
       return send(200, { state: r.state, message: r.message, data })
     },
+    async 'POST /api/admin/preset-file'(req, _res, _url, send) {
+      const body = await readBody(req, 20e6)
+      return body ? send(...(await presets.upload(body))) : send(413, { error: 'File quá lớn (tối đa 20 MB).' })
+    },
     async 'POST /api/admin/booth-file'(req, _res, url, send) {
       const body = await readBody(req, 20e6)
       if (!body) return send(413, { error: 'File quá lớn (tối đa 20 MB).' })
@@ -592,7 +609,7 @@ export function createApp(opts) {
     let body = {}
     if (req.method === 'POST') {
       // Tình trạng booth và nội dung sự kiện, khung dài hơn các lệnh khác.
-      const text = await readBody(req, ['/api/remote/poll', '/api/admin/booth-command'].includes(url.pathname) ? 100000 : 10000)
+      const text = await readBody(req, ['/api/remote/poll', '/api/admin/booth-command', '/api/admin/presets'].includes(url.pathname) ? 100000 : 10000)
       if (!text) return send(413, { error: 'Quá lớn.' })
       try {
         body = JSON.parse(text.toString('utf8') || '{}')
@@ -613,7 +630,7 @@ export function createApp(opts) {
   /** Xoá ảnh của booth có đặt số ngày giữ ảnh, khi hết hạn. */
   handle.sweep = () => {
     inboxes.sweep()
-    return albums.sweep()
+    return Promise.all([presets.sweep(), albums.sweep()])
   }
   return handle
 }
