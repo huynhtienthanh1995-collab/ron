@@ -1,6 +1,5 @@
 {
- "id": "test-1-dry",
- "dryRun": true,
+ "id": "test-2-rollback",
  "server": {
   "commit": "3370626d72b81f948af67ccc498de54a6a2602ab",
   "files": {
@@ -24,5 +23,6 @@
    "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
    "zip.mjs": "c57e97d9d8d258be35dffc8131bf00fd161f78d05189a486c06ca822a9deff58"
   }
- }
+ },
+ "testRollback": true
 }
