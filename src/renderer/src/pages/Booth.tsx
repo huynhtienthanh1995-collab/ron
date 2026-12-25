@@ -6,7 +6,7 @@ import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLi
 import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { ShareButtons } from '../components/ShareButtons'
-import { composePrint, loadImage } from '../lib/compose'
+import { composeFinal, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
 import { buildFrameGif, wantsFrameGif } from '../lib/frame-gif'
 import { gifQr, sessionQr } from '../lib/qr'
@@ -203,7 +203,7 @@ export default function Booth(): React.JSX.Element {
           await sleep(300)
         } else await sleep(1200)
       }
-      setComposite(await composePrint(tpl, shots, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
+      setComposite(await composeFinal(tpl, shots, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
       setRedo(null)
       setStep('review')
     } catch (e) {
@@ -319,7 +319,7 @@ export default function Booth(): React.JSX.Element {
     setBgIdx(i)
     setRecomposing(true)
     try {
-      setComposite(await composePrint(tpl, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(i) }))
+      setComposite(await composeFinal(tpl, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(i) }))
     } finally {
       setRecomposing(false)
     }
@@ -332,7 +332,7 @@ export default function Booth(): React.JSX.Element {
     if (motion) return
     setRecomposing(true)
     try {
-      setComposite(await composePrint(tpl, photos, ev, { filter: id, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
+      setComposite(await composeFinal(tpl, photos, ev, { filter: id, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
     } finally {
       setRecomposing(false)
     }
@@ -355,7 +355,7 @@ export default function Booth(): React.JSX.Element {
       // Có ảnh mới là khách vẫn đang dùng: báo cho bộ đếm "không thao tác" đếm lại từ đầu.
       window.dispatchEvent(new Event('keydown'))
       if (got.length === need) {
-        void composePrint(tpl, got, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }).then((c) => {
+        void composeFinal(tpl, got, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }).then((c) => {
           if (!alive) return
           setComposite(c)
           setStep('review')

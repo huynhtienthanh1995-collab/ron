@@ -1,6 +1,7 @@
-import { coverCrop, designSize, photoRect, printSize } from '@shared/layout'
+import { composeScale, coverCrop, designSize, photoRect, printSize } from '@shared/layout'
 import type { BoothEvent, Template } from '@shared/types'
 import { filterCss } from '@shared/filters'
+import { sharpenPixels } from '@shared/sharpen'
 import { smoothSkin } from './effects'
 import type { KeyOptions } from '@shared/chroma'
 import { keyCanvas, overBackground } from './chroma'
@@ -12,6 +13,8 @@ export interface Look {
   beauty?: number
   /** Phông xanh: tách phông rồi đặt lên ảnh nền. */
   chroma?: KeyOptions & { bg: HTMLImageElement | null }
+  /** Làm nét nhẹ ảnh trong ô (ảnh để lưu và in). */
+  sharpen?: boolean
 }
 
 export function loadImage(src: string): Promise<HTMLImageElement> {
@@ -23,8 +26,8 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-/** Cắt ảnh vừa ô rồi áp phông xanh, bộ lọc màu và làm mịn da. */
-export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Look): HTMLCanvasElement {
+/** Cắt ảnh vừa ô rồi áp phông xanh, bộ lọc màu, làm mịn da và làm nét. `scale`: hệ số so với cỡ 300 dpi. */
+export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Look, scale = 1): HTMLCanvasElement {
   const c = coverCrop(img.naturalWidth, img.naturalHeight, w, h)
   const css = filterCss(look.filter)
   let work = document.createElement('canvas')
@@ -47,6 +50,12 @@ export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Lo
     work = f
   }
   if (look.beauty) smoothSkin(work, look.beauty)
+  if (look.sharpen) {
+    const sctx = work.getContext('2d', { willReadFrequently: true })!
+    const px = sctx.getImageData(0, 0, work.width, work.height)
+    sharpenPixels(px.data, work.width, work.height, scale)
+    sctx.putImageData(px, 0, 0)
+  }
   return work
 }
 
@@ -59,7 +68,8 @@ async function drawDesign(
   ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
   ox: number,
   look: Look,
-  cache: Map<string, HTMLCanvasElement>
+  cache: Map<string, HTMLCanvasElement>,
+  scale: number
 ): Promise<void> {
   const { width, height } = designSize(tpl.paper, tpl.orientation)
   ctx.save()
@@ -80,16 +90,16 @@ async function drawDesign(
       ctx.fillText(String(i + 1), r.x + r.w / 2, r.y + r.h / 2)
       return
     }
-    if (!look.beauty && filterCss(look.filter) === 'none' && !look.chroma) {
+    if (!look.beauty && !look.sharpen && filterCss(look.filter) === 'none' && !look.chroma) {
       const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
       ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
       return
     }
-    // Xử lý ảnh ở đúng cỡ ô (dải 2x6 vẽ 2 lần nên giữ lại bản đã xử lý).
+    // Xử lý ảnh ở đúng số điểm ảnh của ô trên canvas (dải 2x6 vẽ 2 lần nên giữ lại bản đã xử lý).
     const key = `${i}`
     let done = cache.get(key)
     if (!done) {
-      done = dressPhoto(img, r.w, r.h, look)
+      done = dressPhoto(img, r.w * scale, r.h * scale, look, scale)
       cache.set(key, done)
     }
     ctx.drawImage(done, r.x, r.y, r.w, r.h)
@@ -144,8 +154,18 @@ export async function composePrint(
   const copies = tpl.paper === '2x6' ? 2 : 1
   const stripW = designSize(tpl.paper, tpl.orientation).width
   const cache = new Map<string, HTMLCanvasElement>()
-  for (let k = 0; k < copies; k++) await drawDesign(ctx, tpl, photos, overlay, ev, k * stripW, opts, cache)
+  for (let k = 0; k < copies; k++) await drawDesign(ctx, tpl, photos, overlay, ev, k * stripW, opts, cache, scale)
   return canvas.toDataURL('image/jpeg', opts.quality ?? 0.93)
+}
+
+/** Ghép tờ ảnh để lưu, in và gửi khách: độ phân giải cao, ảnh trong ô được làm nét nhẹ. */
+export function composeFinal(
+  tpl: Template,
+  photoUrls: (string | null)[],
+  ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
+  look: Look
+): Promise<string> {
+  return composePrint(tpl, photoUrls, ev, { ...look, sharpen: true, scale: composeScale(tpl.paper, tpl.orientation) })
 }
 
 function isDark(hex: string): boolean {
