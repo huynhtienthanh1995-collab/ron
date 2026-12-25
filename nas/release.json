@@ -1,5 +1,5 @@
 {
- "id": "2026-12-25-dat-nhieu-booth",
+ "id": "test-3-win-dry",
  "server": {
   "commit": "3370626d72b81f948af67ccc498de54a6a2602ab",
   "files": {
@@ -23,5 +23,11 @@
    "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
    "zip.mjs": "c57e97d9d8d258be35dffc8131bf00fd161f78d05189a486c06ca822a9deff58"
   }
+ },
+ "win": {
+  "version": "0.1.22",
+  "commit": "d609a2f1efa4496d3f417c3da356f646f9bfbef3",
+  "dryRun": true,
+  "notes": "Chạy thử: build lại 0.1.22 trên NAS để so với bản đã phát hành"
  }
 }
