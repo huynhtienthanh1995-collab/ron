@@ -1,17 +1,18 @@
 {
- "id": "2026-12-25-booth-offline",
+ "id": "2026-12-25-0.1.23",
  "server": {
-  "commit": "398a609781c6f7e36786325b2e4d373d6a748af1",
+  "commit": "51fd7ec288c83f821f686591ef8d09ba7daf4c03",
   "files": {
    "Dockerfile": "c155028100108ad4740c4a3ef8c311921a044627a9042baa686dffab89e6a497",
+   "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
    "admin-booths.mjs": "5449db57df7b1956d1263d1128ad9a355e5df0f5e5c7f51db444fa49d7ebfe16",
-   "admin-bulk.mjs": "8f63fdfe57a325d0628fee8bc805c513a02858a2a6340bbda38c6562d19dda5c",
-   "admin-editor.mjs": "7ad2e4b1e88ede258c2a3fa7f03576ae19f94d72e05cd99597d1f7f764f02b00",
+   "admin-bulk.mjs": "a7b5f099541f92d3175cad5f363953530fb612a69d41a4b1c74b988ee0de984b",
+   "admin-editor.mjs": "e2e090dbbc9c967490d45596fda33c82a35d31d3ba3f1eec6bd3ce63707d3a97",
    "admin-live.mjs": "e5b1e4b574f0e7c7db26883d6bc4cf4671521e42d36b5c9354bd2551b35a9fbb",
    "admin-page.mjs": "db0fdd21759447f350636b8bb139ed34bf7c19b6bd1f561d553a7d778d57b1fd",
    "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
    "admin-web.mjs": "5374a04f55662e636c4837f6ce98135e34a3e689385298e62982f00bf2b70e4c",
-   "album-page.mjs": "b661c5d509176e0aefa4f71d698186769a3018824334c945e81c30886696b19e",
+   "album-page.mjs": "58c7885ff5244b48537a75c2be92707383ceab3f7b26701f7f4800d81736c2af",
    "albums.mjs": "b0b37e910b53c1de718e0c4172b754ea42b1c56fe760e0c1a4cdcfebccc9acb2",
    "app.mjs": "cb257bb16549d7c2ecc656643a61301739085a171b4a015a0168d75227187209",
    "guest-files.mjs": "5b57f8902772b42438bc7a7517e822de0cbc210520c93b76f890306a7b331272",
@@ -19,10 +20,16 @@
    "index.mjs": "c1ce8c00632d989f3ca20fcfb2d759d1b1e6a0b800faf2fe69aa0347898f3b59",
    "package-lock.json": "daed91fe340d08933b05bf873bcebe26e1c79a9208733236c020ba752ac715cd",
    "package.json": "919476b24f2ef4d17fa3b37dbd4adbdcfec370b8f9c30f9e54633396db2df318",
-   "presets.mjs": "f6058d3c7bfc7bfb44b5028d1d0516d0238f6e6582a034aae1f2a83df12cfa12",
+   "presets.mjs": "22a3fa84ebc3042555a9dfcb1948d997e53cde6b866c4382157c71118fa2f933",
    "remote.mjs": "09afdb5bcf15dd228e20efdfb2d5aac25909b3001fd2219e0aa34c0e852aa5e2",
    "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
    "zip.mjs": "c57e97d9d8d258be35dffc8131bf00fd161f78d05189a486c06ca822a9deff58"
   }
+ },
+ "win": {
+  "version": "0.1.23",
+  "commit": "51fd7ec288c83f821f686591ef8d09ba7daf4c03",
+  "appAsarSha256": "65bf7a9ff6cf1c240240caf192c9bf6b1975c69ae7fb6274b73ab9623daf2561",
+  "notes": "Hiện khung lên hình lúc chụp để khách canh góc. Đổi màu chủ đạo cho nhiều booth cùng lúc."
  }
 }
