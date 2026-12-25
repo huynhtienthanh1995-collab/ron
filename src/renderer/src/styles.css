@@ -283,6 +283,7 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .just-shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
 @keyframes just-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
 .liveview .lv-frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; box-shadow: 0 0 0 100vmax #000; }
+.liveview .lv-overlay { position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 1; }
 .liveview video, .liveview img { max-width: none; }
 .lv-wait, .lv-error { z-index: 2; }
 .shot-strip.pos-top { bottom: auto; top: 20px; }
@@ -292,6 +293,9 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 /* Số đếm ngược trong vòng tròn */
 .countdown { z-index: 4; }
 .countdown::before { content: ''; position: absolute; width: 46vh; height: 46vh; border-radius: 50%; border: 1.6vh solid #fff; background: #0003; box-shadow: 0 0 40px #0006; z-index: -1; }
+/* Đang hiện khung để canh góc: số đếm nhỏ lại ở góc trên bên phải, không che khách và nhân vật trên khung */
+.countdown.aside { inset: 24px 24px auto auto; width: 24vmin; height: 24vmin; font-size: 15vmin; transform-origin: top right; }
+.countdown.aside::before { box-sizing: border-box; width: 100%; height: 100%; border-width: 1vmin; background: #0009; }
 .gs-color { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .gs-color input[type='color'] { width: 60px; height: 36px; padding: 0; border: none; }
 .gs-bgs { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }

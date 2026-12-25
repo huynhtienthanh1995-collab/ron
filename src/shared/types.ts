@@ -81,6 +81,8 @@ export interface BoothEvent {
   shootLiveView?: boolean
   /** Màn hình chụp: cắt hình xem trước theo đúng tỉ lệ ô ảnh của khung (mặc định bật). */
   shootCrop?: boolean
+  /** Màn hình chụp: phủ phần ảnh khung của ô đang chụp lên hình xem trước để khách canh dáng (mặc định bật). */
+  shootFrame?: boolean
   /** Vị trí dải ảnh nhỏ: dưới (mặc định), trên, trái, phải. */
   thumbPosition?: 'bottom' | 'top' | 'left' | 'right'
   /** Màn hình chụp: chớp trắng khi chụp (mặc định bật). */

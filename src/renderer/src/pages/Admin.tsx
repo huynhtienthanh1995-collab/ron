@@ -287,6 +287,10 @@ function EventsTab(): React.JSX.Element {
             Cắt hình xem trước đúng tỉ lệ ô ảnh của khung (khách thấy đúng phần sẽ in)
           </label>
           <label className="check">
+            <input type="checkbox" checked={edit.shootFrame !== false} onChange={(e) => set('shootFrame', e.target.checked)} />
+            Hiện khung lên hình lúc chụp để canh góc (khung có ảnh PNG; hình tự cắt theo ô ảnh)
+          </label>
+          <label className="check">
             <input type="checkbox" checked={edit.shootFlash !== false} onChange={(e) => set('shootFlash', e.target.checked)} />
             Chớp trắng màn hình khi chụp
           </label>

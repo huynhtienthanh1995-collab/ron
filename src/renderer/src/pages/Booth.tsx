@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { accentVars } from '@shared/accent'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink } from '@shared/types'
-import LiveView, { type LiveViewHandle } from '../components/LiveView'
+import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { ShareButtons } from '../components/ShareButtons'
 import { composePrint, loadImage } from '../lib/compose'
@@ -12,7 +12,7 @@ import { buildFrameGif, wantsFrameGif } from '../lib/frame-gif'
 import { gifQr, sessionQr } from '../lib/qr'
 import { rotateDataUrl } from '../lib/rotate'
 import { friendlyError } from '../lib/errors'
-import { designSize } from '@shared/layout'
+import { designSize, photoRect } from '@shared/layout'
 import type { KeyOptions } from '@shared/chroma'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { useIdle } from '../lib/useIdle'
@@ -64,6 +64,8 @@ export default function Booth(): React.JSX.Element {
   const [justShot, setJustShot] = useState<string | null>(null)
   // Ô đang chụp, để cắt hình xem trước đúng tỉ lệ ô đó.
   const [curSlot, setCurSlot] = useState(0)
+  // Ảnh khung PNG của khung đang chọn, phủ lên hình xem trước để khách canh dáng.
+  const [frameImg, setFrameImg] = useState<HTMLImageElement | null>(null)
   const [cheeseImg, setCheeseImg] = useState<string | null>(null)
   const [filter, setFilter] = useState('none')
   // Phông xanh: ảnh nền đã tải và nền đang chọn.
@@ -131,6 +133,27 @@ export default function Booth(): React.JSX.Element {
       }
     })()
   }, [])
+
+  const framePath = phone || motion || !ev || ev.shootFrame === false ? undefined : tpl?.overlayPath
+  useEffect(() => {
+    setFrameImg(null)
+    if (!framePath) return
+    let alive = true
+    void window.ronbooth.templates
+      .readOverlay(framePath)
+      .then((u) => (u ? loadImage(u) : null))
+      .then((img) => alive && setFrameImg(img))
+      .catch((e) => console.warn('[khung] không đọc được ảnh khung:', e))
+    return () => {
+      alive = false
+    }
+  }, [framePath])
+  const frameOverlay = useMemo((): FrameOverlay | null => {
+    const slot = tpl?.slots[curSlot]
+    if (!frameImg || !tpl || !slot) return null
+    const d = designSize(tpl.paper, tpl.orientation)
+    return { img: frameImg, ...d, rect: photoRect(slot, d.width, d.height, true) }
+  }, [frameImg, tpl, curSlot])
 
   // Chụp lần lượt từng ô: đếm ngược, chớp sáng, chụp, nghỉ ngắn.
   // Khi chụp lại riêng một ô thì giữ nguyên các ảnh khác, chỉ thay ảnh của ô đó.
@@ -426,6 +449,7 @@ export default function Booth(): React.JSX.Element {
   if (!settings) return <div className="screen center">Đang tải…</div>
 
   const slotAspect = (() => {
+    if (frameOverlay) return frameOverlay.rect.w / frameOverlay.rect.h
     if (ev?.shootCrop === false || motion || !tpl) return undefined
     const sl = tpl.slots[curSlot] ?? tpl.slots[0]
     if (!sl) return undefined
@@ -469,6 +493,7 @@ export default function Booth(): React.JSX.Element {
             hidden={ev?.shootLiveView === false && !posing}
             aspect={slotAspect}
             chroma={liveChroma}
+            frameOverlay={frameOverlay}
           />
           {posing && (
             <button className="pose" onClick={startShoot}>
@@ -480,7 +505,7 @@ export default function Booth(): React.JSX.Element {
               <img src={justShot} alt="" style={{ filter: filterCss(filter) }} />
             </div>
           )}
-          {count !== null && <div className="countdown">{count}</div>}
+          {count !== null && <div className={`countdown ${frameOverlay && ev?.shootLiveView !== false ? 'aside' : ''}`}>{count}</div>}
           {cheese && ev?.cheeseText !== '' && !shotError && (
             <div className="cheese">{cheeseImg ? <img src={cheeseImg} alt="" /> : <span>{ev?.cheeseText ?? 'Cười lên nào!'}</span>}</div>
           )}

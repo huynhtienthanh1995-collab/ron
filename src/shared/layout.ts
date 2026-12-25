@@ -55,6 +55,17 @@ export function slotToRect(slot: Slot, width: number, height: number): Rect {
 }
 
 /**
+ * Vùng ảnh khách nằm dưới ảnh khung, tính bằng pixel của trang thiết kế.
+ * Có ảnh khung phủ lên thì nới ô ra một chút: ô dò từ ảnh khung có thể lệch vài px so với lỗ trong suốt,
+ * phần ảnh thừa nằm dưới viền khung nên không lộ, còn ô hụt thì lộ nền (khe xám quanh ảnh).
+ */
+export function photoRect(slot: Slot, width: number, height: number, hasOverlay: boolean): Rect {
+  const r = slotToRect(slot, width, height)
+  const bleed = hasOverlay ? Math.round(Math.max(width, height) * 0.006) : 0
+  return { x: r.x - bleed, y: r.y - bleed, w: r.w + 2 * bleed, h: r.h + 2 * bleed }
+}
+
+/**
  * Cắt ảnh nguồn kiểu "cover": lấp đầy ô đích, giữ tỉ lệ, cắt phần thừa ở giữa.
  * Trả về vùng cần lấy trên ảnh nguồn.
  */

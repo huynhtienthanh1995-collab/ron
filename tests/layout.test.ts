@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coverCrop, defaultTemplates, designSize, gridSlots, printSize, slotToRect, validateSlots } from '@shared/layout'
+import { coverCrop, defaultTemplates, designSize, gridSlots, photoRect, printSize, slotToRect, validateSlots } from '@shared/layout'
 
 describe('layout', () => {
   it('kích thước khổ in @300dpi', () => {
@@ -72,5 +72,15 @@ describe('khổ A4 (in báo)', () => {
   it('suy khổ khung từ cỡ giấy', () => {
     for (const p of ['4x6', '5x7', '6x8', 'A4'] as const) expect(paperOf(paperInches(p))).toBe(p)
     expect(paperOf([4, 6], true)).toBe('2x6')
+  })
+})
+
+describe('vùng ảnh dưới ảnh khung', () => {
+  const slot = { x: 0.1, y: 0.2, w: 0.4, h: 0.3 }
+  it('không có ảnh khung thì đúng bằng ô', () => {
+    expect(photoRect(slot, 1200, 1800, false)).toEqual(slotToRect(slot, 1200, 1800))
+  })
+  it('có ảnh khung thì nới đều bốn phía', () => {
+    expect(photoRect(slot, 1200, 1800, true)).toEqual({ x: 109, y: 349, w: 502, h: 562 })
   })
 })

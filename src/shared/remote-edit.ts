@@ -47,6 +47,7 @@ const EVENT = {
   reviewSec: num(0, 10, false),
   shootLiveView: bool,
   shootCrop: bool,
+  shootFrame: bool,
   thumbPosition: oneOf('bottom', 'top', 'left', 'right'),
   shootFlash: bool,
   shootThumbs: bool,

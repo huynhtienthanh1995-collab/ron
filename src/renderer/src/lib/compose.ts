@@ -1,4 +1,4 @@
-import { coverCrop, designSize, printSize, slotToRect } from '@shared/layout'
+import { coverCrop, designSize, photoRect, printSize } from '@shared/layout'
 import type { BoothEvent, Template } from '@shared/types'
 import { filterCss } from '@shared/filters'
 import { smoothSkin } from './effects'
@@ -67,12 +67,8 @@ async function drawDesign(
   ctx.fillStyle = tpl.background
   ctx.fillRect(0, 0, width, height)
 
-  // Có ảnh khung phủ lên thì nới ô ra một chút: ô dò từ ảnh khung có thể lệch vài px so với lỗ trong suốt,
-  // phần ảnh thừa nằm dưới viền khung nên không lộ, còn ô hụt thì lộ nền (khe xám quanh ảnh).
-  const bleed = overlay ? Math.round(Math.max(width, height) * 0.006) : 0
   tpl.slots.forEach((slot, i) => {
-    const r0 = slotToRect(slot, width, height)
-    const r = { x: r0.x - bleed, y: r0.y - bleed, w: r0.w + 2 * bleed, h: r0.h + 2 * bleed }
+    const r = photoRect(slot, width, height, !!overlay)
     const img = photos[i]
     if (!img) {
       ctx.fillStyle = 'rgba(128,128,128,0.35)'
