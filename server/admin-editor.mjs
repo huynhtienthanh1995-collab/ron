@@ -28,7 +28,7 @@ const RATIO = { '4x6': 4 / 6, '2x6': 2 / 6, '5x7': 5 / 7, '6x8': 6 / 8, A4: 210 
 
 async function api(method, url, body) {
   const file = body instanceof Blob
-  const r = await fetch(url, { method, headers: { authorization: 'Bearer ' + pw, ...(file ? {} : { 'content-type': 'application/json' }) }, body: file ? body : body && JSON.stringify(body) })
+  const r = await fetch(url, { method, headers: { authorization: auth(), ...(file ? {} : { 'content-type': 'application/json' }) }, body: file ? body : body && JSON.stringify(body) })
   const j = await r.json().catch(() => ({}))
   if (r.status === 401 || r.status === 429) { stopBooths(); login(j.error) }
   if (!r.ok) throw new Error(j.error || 'Lỗi máy chủ (' + r.status + ')')

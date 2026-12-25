@@ -53,8 +53,11 @@ export function sendHtml(res, status, page) {
 
 const isImage = (name, b) => (name.endsWith('.gif') ? b.subarray(0, 4).toString('latin1') === 'GIF8' : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
 
-/** opts: dir, eventsDir, now(), hashPw(), pwOk(), freeBytes() và partMax (đổi khi kiểm thử). */
-export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, partMax = PART_MAX }) {
+/**
+ * opts: dir, eventsDir, now(), hashPw(), pwOk(), freeBytes() và partMax (đổi khi kiểm thử),
+ * limited(email): tài khoản có mức dung lượng riêng (công ty mua) nên cần đếm, over(email): đã dùng hết mức đó.
+ */
+export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, partMax = PART_MAX, limited = () => false, over = () => false }) {
   const free =
     freeBytes ??
     (() => {
@@ -66,6 +69,13 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     return free() >= FREE_MIN
   }
   const FULL = [507, { error: 'Ổ đĩa máy chủ sắp đầy, chưa nhận thêm ảnh.' }]
+  const OVER = [507, { error: 'Công ty đã dùng hết dung lượng ảnh trên web. Liên hệ RonBooth để tăng thêm.' }]
+  /** Số byte ảnh của từng tài khoản có mức dung lượng: đếm lại mỗi giờ, giữa hai lần thì cộng trừ theo từng ảnh. */
+  let usage = new Map()
+  const grow = (email, n) => {
+    if (limited(email)) usage.set(email, Math.max(0, (usage.get(email) ?? 0) + n))
+  }
+  const sizeOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0
   const metaFile = (id) => path.join(dir, id, 'meta.json')
   const read = (id) => {
     try {
@@ -123,6 +133,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
   /** Xoá hết ảnh, chỉ để lại dấu đã xoá. */
   function bury(id, meta, why) {
     dropItem(meta.event, id)
+    if (limited(meta.email)) grow(meta.email, -(meta.files ?? []).reduce((s, f) => s + sizeOf(path.join(dir, id, f)), 0))
     fs.rmSync(path.join(dir, id), { recursive: true, force: true })
     write(id, { email: meta.email, machine: meta.machine, gone: why, goneAt: now() })
   }
@@ -156,6 +167,23 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         console.error('[album]', id.slice(0, 4), e?.message ?? e)
       }
     }
+  }
+
+  let measuring = null
+  /** Đếm lại dung lượng của các tài khoản có mức riêng. Gọi chồng lên nhau thì đếm thêm một lượt sau lượt đang chạy. */
+  function measure() {
+    const run = async () => {
+      const next = new Map()
+      for (const id of await fs.promises.readdir(dir).catch(() => [])) {
+        if (!ID_RE.test(id)) continue
+        const m = JSON.parse(await fs.promises.readFile(metaFile(id), 'utf8').catch(() => 'null'))
+        if (!m || m.gone || !limited(m.email)) continue
+        for (const f of m.files) next.set(m.email, (next.get(m.email) ?? 0) + ((await fs.promises.stat(path.join(dir, id, f)).catch(() => null))?.size ?? 0))
+      }
+      usage = next
+    }
+    measuring = (measuring ?? Promise.resolve()).then(run).catch((e) => console.error('[dung lượng]', e?.message ?? e))
+    return measuring
   }
 
   function sweepEvents() {
@@ -228,6 +256,10 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       sweepEvents()
     },
     room,
+    measure,
+    used: (email) => usage.get(email) ?? 0,
+    /** Tài khoản của một album sự kiện, null nếu không có. */
+    eventOwner: (id) => (ID_RE.test(id) ? readEvent(id)?.email ?? null : null),
     disk() {
       fs.mkdirSync(dir, { recursive: true })
       const f = free()
@@ -328,6 +360,8 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (old && !mine(old, who)) return [409, { error: 'Mã này thuộc booth khác.' }]
       if (old?.gone) return [410, { error: 'Ảnh đã hết hạn hoặc đã xoá trên web.' }]
       if (!room()) return FULL
+      // Lượt đã mở từ trước thì vẫn trả lời, để mã QR cũ hiện lại được.
+      if (!old && over(who.email)) return OVER
       const createdAt = old?.createdAt ?? now()
       // Booth trước 0.1.21 gửi `days` (mặc định 30, không ai chọn): bỏ qua, coi như không tự xoá.
       const keep = Math.min(3650, Math.max(0, Math.round(Number(b.keepDays)) || 0))
@@ -361,10 +395,13 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       // Có thể vừa bị xoá trong lúc đang tải lên.
       if (!m || m.gone) return [410, { error: 'Ảnh đã xoá trên web.' }]
       if (!room()) return FULL
+      if (over(m.email)) return OVER
       const tmp = path.join(dir, id, `${name}.${crypto.randomBytes(4).toString('hex')}.part`)
       try {
         fs.writeFileSync(tmp, body)
+        const before = sizeOf(path.join(dir, id, name))
         fs.renameSync(tmp, path.join(dir, id, name))
+        grow(m.email, body.length - before)
       } catch (e) {
         fs.rmSync(tmp, { force: true })
         if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return FULL

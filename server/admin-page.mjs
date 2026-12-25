@@ -1,14 +1,16 @@
 // Trang quản lý khách (một file HTML, gọi API bằng mật khẩu quản lý).
 import { boothsCss, boothsJs } from './admin-booths.mjs'
 import { bulkCss, bulkJs } from './admin-bulk.mjs'
+import { companiesCss, companiesJs } from './admin-companies.mjs'
 import { editorCss, editorJs } from './admin-editor.mjs'
 import { liveCss, liveJs } from './admin-live.mjs'
 import { statsCss, statsJs } from './admin-stats.mjs'
 import { webCss, webJs } from './admin-web.mjs'
 
-export const adminPage = () => `<!doctype html>
+/** `company`: trang /cong-ty cho người quản trị của công ty mua, cùng giao diện nhưng chỉ có các mục họ được dùng. Quyền do máy chủ kiểm tra. */
+export const adminPage = (company = false) => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RonBooth · Quản lý khách</title>
+<title>RonBooth · ${company ? 'Quản lý booth' : 'Quản lý khách'}</title>
 <style>
 :root{--bg:#111114;--panel:#1b1b20;--line:#2c2c33;--muted:#9a9aa5;--acc:#f25500}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:15px/1.45 -apple-system,Segoe UI,Roboto,sans-serif}
@@ -24,14 +26,16 @@ th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vert
 .small{color:var(--muted);font-size:12px}.acts{display:flex;flex-wrap:wrap;gap:6px}.acts button{padding:4px 9px;font-size:13px}
 code{font-size:12px}
 .ask{background:var(--panel);color:#eee;border:1px solid var(--line);border-radius:14px;padding:20px;width:min(380px,90vw)}.ask::backdrop{background:rgba(0,0,0,.6)}.ask form,.ask label{display:flex;flex-direction:column;gap:12px}
-${boothsCss}${editorCss}${liveCss}${statsCss}${webCss}${bulkCss}</style></head><body>
+${boothsCss}${editorCss}${liveCss}${statsCss}${webCss}${bulkCss}${companiesCss}</style></head><body>
 <div id="app"></div>
 <script>
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d }
 // Tên, email, tên máy in... do máy khách gửi lên: luôn đổi ký tự HTML trước khi đưa vào trang.
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
 const fmt = (t) => t ? new Date(t).toLocaleDateString('vi-VN') : ''
-let pw = sessionStorage.getItem('pw') || ''
+const COMPANY = ${company}, PW_KEY = COMPANY ? 'cty' : 'pw'
+let pw = sessionStorage.getItem(PW_KEY) || ''
+const auth = () => (COMPANY ? 'Company ' : 'Bearer ') + pw
 /** Trang đang mở trong app RonBooth của máy chính: app tự gắn phiên đăng nhập, không cần mật khẩu. */
 let viaApp = false
 /** Hỏi một dòng chữ (app RonBooth không có hộp prompt của trình duyệt). Bấm Huỷ thì trả về null. */
@@ -45,10 +49,11 @@ function askText(title, value) {
   })
 }
 async function call(method, url, body) {
-  const r = await fetch(url, { method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + pw }, body: body ? JSON.stringify(body) : undefined })
+  const r = await fetch(url, { method, headers: { 'content-type': 'application/json', authorization: auth() }, body: body ? JSON.stringify(body) : undefined })
   const j = await r.json()
+  if (j.must) { companyPassword(true); throw new Error('must') }
   if (r.status === 429) { stopBooths(); login(j.error); throw new Error('429') }
-  if (r.status === 401) { sessionStorage.removeItem('pw'); pw = ''; login('Sai mật khẩu'); throw new Error('401') }
+  if (r.status === 401) { sessionStorage.removeItem(PW_KEY); pw = ''; login(COMPANY ? j.error : 'Sai mật khẩu'); throw new Error('401') }
   if (!r.ok) { alert(j.error); throw new Error(j.error) }
   return j
 }
@@ -97,6 +102,7 @@ async function settings() {
   return all
 }
 function login(err) {
+  if (COMPANY) return companyLogin(err || '')
   const app = document.getElementById('app')
   if (viaApp) { app.innerHTML = '<div class="login"><h2 style="margin:0">Không mở được trang quản lý</h2><div>Máy này không còn là máy chính, hoặc phiên đăng nhập đã đổi. Mở trang quản lý bằng trình duyệt để đặt lại.</div></div>'; return }
   app.innerHTML = '<form class="login"><b style="color:var(--acc);letter-spacing:.3em;font-size:13px">RONBOOTH</b><h2 style="margin:0">Quản lý khách</h2><input type="password" placeholder="Mật khẩu quản lý" autofocus><button class="pri">Vào</button><div class="small" style="color:#ff8a8a">' + esc(err) + '</div></form>'
@@ -110,30 +116,35 @@ function state(c, now) {
 }
 async function act(email, body) { await call('POST', '/api/admin/update', { email, ...body }); load() }
 function head(tab) {
-  const h = $('<header><b>RONBOOTH</b><h1>' + ({ booths: 'Booth từ xa', live: 'Hình trực tiếp', stats: 'Tổng quan sự kiện', web: 'Ảnh trên web', bulk: 'Đặt nhiều booth' }[tab] || 'Quản lý khách') + '</h1>' + (tab ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>Khách</button><button data-t2>Booth từ xa</button><button data-t6>Đặt nhiều booth</button><button data-t3>Hình trực tiếp</button><button data-t4>Tổng quan sự kiện</button><button data-t5>Ảnh trên web</button></nav>')
+  const h = $('<header><b>RONBOOTH</b><h1>' + ({ booths: 'Booth từ xa', live: 'Hình trực tiếp', stats: 'Tổng quan sự kiện', web: 'Ảnh trên web', bulk: 'Đặt nhiều booth', companies: 'Công ty mua' }[tab] || (COMPANY ? 'Công ty' : 'Quản lý khách')) + '</h1>' + (tab || COMPANY ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>' + (COMPANY ? 'Công ty' : 'Khách') + '</button>' + (COMPANY ? '' : '<button data-t7>Công ty mua</button>') + '<button data-t2>Booth từ xa</button><button data-t6>Đặt nhiều booth</button><button data-t3>Hình trực tiếp</button><button data-t4>Tổng quan sự kiện</button><button data-t5>Ảnh trên web</button></nav>')
   if (viaApp) h.querySelector('[data-out]').remove()
-  else h.querySelector('[data-out]').onclick = () => { sessionStorage.removeItem('pw'); location.reload() }
+  else h.querySelector('[data-out]').onclick = async () => {
+    if (COMPANY) await fetch('/api/company/logout', { method: 'POST', headers: { authorization: auth() } }).catch(() => {})
+    sessionStorage.removeItem(PW_KEY); location.reload()
+  }
   h.querySelector('[data-t1]').onclick = () => go('')
   h.querySelector('[data-t2]').onclick = () => go('booths')
   h.querySelector('[data-t3]').onclick = () => go('live')
   h.querySelector('[data-t4]').onclick = () => go('stats')
   h.querySelector('[data-t5]').onclick = () => go('web')
   h.querySelector('[data-t6]').onclick = () => go('bulk')
+  if (!COMPANY) h.querySelector('[data-t7]').onclick = () => go('companies')
   lowDisk(h.querySelector('nav'))
-  h.querySelector({ booths: '[data-t2]', live: '[data-t3]', stats: '[data-t4]', web: '[data-t5]', bulk: '[data-t6]' }[tab] || '[data-t1]').className = 'on'
+  h.querySelector({ booths: '[data-t2]', live: '[data-t3]', stats: '[data-t4]', web: '[data-t5]', bulk: '[data-t6]', companies: '[data-t7]' }[tab] || '[data-t1]').className = 'on'
   return h
 }
 function go(tab) { history.replaceState(null, '', location.pathname + (tab ? '#' + tab : '')); open_() }
-function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else if (location.hash === '#live') loadLive(); else if (location.hash === '#stats') loadStats(); else if (location.hash === '#web') loadWeb(); else if (location.hash === '#bulk') loadBulk(); else load().catch(() => {}) }
+function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else if (location.hash === '#live') loadLive(); else if (location.hash === '#stats') loadStats(); else if (location.hash === '#web') loadWeb(); else if (location.hash === '#bulk') loadBulk(); else if (COMPANY) loadMyCompany().catch(() => {}); else if (location.hash === '#companies') loadCompanies(); else load().catch(() => {}) }
 ${boothsJs}
 ${editorJs}
 ${liveJs}
 ${statsJs}
 ${webJs}
 ${bulkJs}
+${companiesJs}
 async function load() {
   const { customers, now } = await call('GET', '/api/admin/customers')
-  const n = (f) => customers.filter(f).length
+  const n = (f) => customers.filter(c => !c.org).filter(f).length
   const app = document.getElementById('app')
   app.innerHTML = ''
   app.append(...head('').childNodes)
@@ -147,18 +158,21 @@ async function load() {
     for (const c of customers.filter(c => !q || [c.email, c.name, c.phone].join(' ').toLowerCase().includes(q))) {
       const [cls, label] = state(c, now)
       const tr = document.createElement('tr')
-      tr.innerHTML = '<td><b>' + esc(c.name) + '</b><br>' + esc(c.email) + '<br><span class="small">' + esc(c.phone) + ' · đăng ký ' + fmt(c.createdAt) + '</span>' + (c.company ? '<br><span class="tag lic">Máy của công ty</span>' : '') + '</td>'
-        + '<td><span class="tag ' + cls + '">' + label + '</span></td>'
-        + '<td class="small">' + c.machines.map(m => '<div><code>' + esc(m.code) + '</code> · ' + fmt(m.lastSeen) + ' <a href="#" data-rm="' + esc(m.code) + '" style="color:#ff8a8a">gỡ</a>' + (viaApp ? (m.manager ? ' · <b>máy chính</b>' : '') : ' · <a href="#" data-mg="' + esc(m.code) + '" data-on="' + (m.manager ? 1 : '') + '" style="color:var(--acc)">' + (m.manager ? 'máy chính (bỏ)' : 'đặt làm máy chính') + '</a>') + '</div>').join('') + 'Tối đa ' + (c.maxMachines || 1) + ' máy</td>'
-        + '<td><div class="acts"><button data-d="30">+1 tháng</button><button data-d="90">+3 tháng</button><button data-d="365">+1 năm</button><button data-p>Vĩnh viễn</button><button data-t>+7 ngày thử</button><button data-m>Số máy</button><button data-r>Thu hồi</button><button data-x>' + (c.disabled ? 'Mở khoá' : 'Khoá') + '</button>' + (viaApp ? '' : '<button data-c>' + (c.company ? 'Bỏ dấu máy công ty' : 'Máy của công ty') + '</button>') + '</div></td>'
+      tr.innerHTML = '<td><b>' + esc(c.name) + '</b><br>' + esc(c.email) + '<br><span class="small">' + esc(c.phone) + ' · đăng ký ' + fmt(c.createdAt) + '</span>' + (c.company ? '<br><span class="tag lic">Máy của công ty</span>' : '') + (c.org ? '<br><span class="tag trial">' + esc(c.orgName) + '</span>' : '') + '</td>'
+        + '<td>' + (c.org ? '<span class="small">' + (c.disabled ? 'Đã khoá riêng tài khoản này. ' : '') + 'Theo công ty mua</span>' : '<span class="tag ' + cls + '">' + label + '</span>') + '</td>'
+        + '<td class="small">' + c.machines.map(m => '<div><code>' + esc(m.code) + '</code> · ' + fmt(m.lastSeen) + ' <a href="#" data-rm="' + esc(m.code) + '" style="color:#ff8a8a">gỡ</a>' + (viaApp || c.org ? (m.manager ? ' · <b>máy chính</b>' : '') : ' · <a href="#" data-mg="' + esc(m.code) + '" data-on="' + (m.manager ? 1 : '') + '" style="color:var(--acc)">' + (m.manager ? 'máy chính (bỏ)' : 'đặt làm máy chính') + '</a>') + '</div>').join('') + (c.org ? '' : 'Tối đa ' + (c.maxMachines || 1) + ' máy') + '</td>'
+        + '<td><div class="acts">' + (c.org ? '<button data-co>Mở công ty mua</button>' : '<button data-d="30">+1 tháng</button><button data-d="90">+3 tháng</button><button data-d="365">+1 năm</button><button data-p>Vĩnh viễn</button><button data-t>+7 ngày thử</button><button data-m>Số máy</button><button data-r>Thu hồi</button>') + '<button data-x>' + (c.disabled ? 'Mở khoá' : 'Khoá') + '</button>' + (viaApp || c.org ? '' : '<button data-c>' + (c.company ? 'Bỏ dấu máy công ty' : 'Máy của công ty') + '</button>') + '</div></td>'
       const co = tr.querySelector('[data-c]')
       if (co) co.onclick = () => confirm(c.company ? 'Bỏ dấu máy của công ty? Các mục hỗ trợ từ xa do máy chính bật trên booth của tài khoản này sẽ tự tắt.' : 'Đánh dấu ' + c.email + ' là máy của công ty? Máy chính sẽ bật được hỗ trợ từ xa, xem ảnh và xem hình trực tiếp trên mọi booth của tài khoản này mà không cần nhập PIN tại booth. Chỉ đánh dấu tài khoản của công ty bạn.') && act(c.email, { company: !c.company })
       tr.querySelectorAll('[data-d]').forEach(b => b.onclick = () => act(c.email, { licenseDays: Number(b.dataset.d) }))
+      if (c.org) tr.querySelector('[data-co]').onclick = () => go('companies')
+      else {
       tr.querySelector('[data-p]').onclick = () => act(c.email, { permanent: true })
       tr.querySelector('[data-t]').onclick = () => act(c.email, { trialDays: 7 })
       tr.querySelector('[data-r]').onclick = () => confirm('Thu hồi bản quyền, quay về dùng thử?') && act(c.email, { revoke: true })
-      tr.querySelector('[data-x]').onclick = () => act(c.email, { disabled: !c.disabled })
       tr.querySelector('[data-m]').onclick = async () => { const v = await askText('Số máy tối đa cho tài khoản này', c.maxMachines || 1); if (v) act(c.email, { maxMachines: Number(v) }) }
+      }
+      tr.querySelector('[data-x]').onclick = () => act(c.email, { disabled: !c.disabled })
       tr.querySelectorAll('[data-rm]').forEach(a => a.onclick = (e) => { e.preventDefault(); confirm('Gỡ máy ' + a.dataset.rm + '?') && act(c.email, { removeMachine: a.dataset.rm }) })
       tr.querySelectorAll('[data-mg]').forEach(a => a.onclick = (e) => {
         e.preventDefault()
@@ -172,5 +186,6 @@ async function load() {
   render('')
   app.querySelector('#q').oninput = (e) => render(e.target.value.toLowerCase())
 }
-fetch('/api/setup').then(r => r.json()).then(j => { viaApp = j.viaApp === true; return j.needsPassword ? setup() : pw || viaApp ? open_() : login() })
+if (COMPANY) { if (pw) open_(); else login() }
+else fetch('/api/setup').then(r => r.json()).then(j => { viaApp = j.viaApp === true; return j.needsPassword ? setup() : pw || viaApp ? open_() : login() })
 </script></body></html>`

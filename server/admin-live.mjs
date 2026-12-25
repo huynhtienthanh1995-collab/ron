@@ -48,7 +48,7 @@ function livePlayer(getBooth) {
       if (!asked || (Date.now() - got > 6000 && Date.now() - asked > 15000)) request()
       const b = getBooth()
       try {
-        const r = await fetch('/api/admin/booth-live?after=' + seq + '&email=' + encodeURIComponent(b.email) + '&machine=' + encodeURIComponent(b.machine), { headers: { authorization: 'Bearer ' + pw } })
+        const r = await fetch('/api/admin/booth-live?after=' + seq + '&email=' + encodeURIComponent(b.email) + '&machine=' + encodeURIComponent(b.machine), { headers: { authorization: auth() } })
         if (run !== me) return
         if (r.status === 401 || r.status === 429) { const j = await r.json(); stopBooths(); return login(j.error) }
         if (r.status === 404) return stop((await r.json()).error)
@@ -99,7 +99,7 @@ function loadLive() {
         c.el.append(c.player.box); grid.append(c.el); cells.set(key, c)
       }
       c.b = b
-      c.el.querySelector('[data-h]').innerHTML = '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span> <b>' + esc(b.status.name || b.machine) + '</b> <span class="small">' + esc(b.owner || b.email) + (b.status.event ? ' · ' + esc(b.status.event) : '') + (b.status.busy ? ' · Khách đang chụp' : '') + '</span>'
+      c.el.querySelector('[data-h]').innerHTML = '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span> <b>' + esc(b.status.name || b.machine) + '</b> <span class="small">' + esc((b.org && !COMPANY ? b.org + ' · ' : '') + (b.owner || b.email)) + (b.status.event ? ' · ' + esc(b.status.event) : '') + (b.status.busy ? ' · Khách đang chụp' : '') + '</span>'
       c.player.lock()
     }
     for (const [key, c] of cells) if (!seen.has(key)) { c.player.stop(); c.el.remove(); cells.delete(key) }

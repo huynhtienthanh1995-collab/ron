@@ -65,7 +65,7 @@ function bulkPage() {
     + '<div class="two"><label>Lời chào (để trống = giữ nguyên)<input type="text" data-text maxlength="300"></label></div></section>'
     + '<section><h3>4. Màu chủ đạo</h3><div class="row"><select data-col aria-label="Màu chủ đạo"><option value="keep">Giữ nguyên màu</option><option value="set">Đổi màu</option><option value="default">Về màu mặc định</option></select><input type="color" data-color aria-label="Chọn màu" value="' + DEFAULT_ACCENT + '" hidden><span class="demo" data-demo hidden>Chạm để bắt đầu</span></div>'
     + '<div class="small">Dùng cho nút và điểm nhấn trên màn hình khách, cả trang web tải ảnh của các lượt chụp sau. Màu đi theo sự kiện, nên sự kiện tạo mới tại booth vẫn dùng màu mặc định.</div></section>'
-    + '<section><div class="row"><h3 style="flex:1">5. Booth</h3><button data-all>Chọn tất cả</button></div><div data-list class="small">Đang tải…</div>'
+    + '<section><div class="row"><h3 style="flex:1">5. Booth</h3><button data-all>Chọn tất cả' + (COMPANY ? '' : ' booth của tôi') + '</button></div><div data-list class="small">Đang tải…</div>'
     + '<div class="two"><label>Booth chưa có mạng thì chờ đến hết ngày<input type="date" data-until></label></div><div class="small">Quá ngày này thì bỏ, để booth không bị đổi nhầm ở sự kiện khác. Khi sửa sự kiện đang chạy, booth đã chuyển sang sự kiện khác cũng không bị đổi.</div>'
     + '<div class="row"><button class="pri" data-go>Áp dụng</button><span class="small" data-msg role="status"></span></div></section></div></main>')
   const q = s => main.querySelector(s), pick = n => q('input[name=' + n + ']:checked').value
@@ -162,7 +162,7 @@ function bulkPage() {
       ck.setAttribute('aria-label', b.status.name || b.machine)
       r.el.querySelector('select').hidden = !twoPics()
       r.el.querySelector('select').disabled = running
-      r.el.querySelector('[data-n]').innerHTML = '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span> <b>' + esc(b.status.name || b.machine) + '</b> <span class="small">' + esc(b.owner || b.email) + (b.status.event ? ' · ' + esc(b.status.event) : '') + ' · v' + esc(b.status.version)
+      r.el.querySelector('[data-n]').innerHTML = '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span> <b>' + esc(b.status.name || b.machine) + '</b> <span class="small">' + esc((b.org && !COMPANY ? b.org + ' · ' : '') + (b.owner || b.email)) + (b.status.event ? ' · ' + esc(b.status.event) : '') + ' · v' + esc(b.status.version)
         + (b.status.busy ? ' · Khách đang chụp' : '') + '</span>' + (old ? ' <span class="small warn">' + (old === WELCOME_VERSION ? 'Hình nền' : 'Khung và hình nền') + ' chỉ đổi được khi app lên bản ' + old + '.</span>' : '') + (color() && inkOn(color()) !== '#fff' && !hasInk(b) ? ' <span class="small warn">App cũ hơn ' + INK_VERSION + ' chỉ có chữ trắng, nên màu nhạt sẽ được làm đậm hơn cho dễ đọc.</span>' : '')
       const p = b.preset, out = r.el.querySelector('.res'), sig = JSON.stringify(p)
       if (sig === r.sig) continue
@@ -188,7 +188,7 @@ function bulkPage() {
     drawRows()
   }
   q('[data-all]').onclick = () => {
-    const all = [...rows.values()].map(r => r.el.querySelector('input')).filter(i => !i.disabled), on = all.some(i => !i.checked)
+    const all = [...rows.values()].filter(r => COMPANY || !r.b.org).map(r => r.el.querySelector('input')).filter(i => !i.disabled), on = all.some(i => !i.checked)
     all.forEach(i => { i.checked = on })
   }
 
@@ -218,7 +218,7 @@ function bulkPage() {
     if (twoPics() && list.some(r => !r.el.querySelector('select').value)) return say('Chọn hướng màn hình cho từng booth đã đánh dấu.', 'bad')
     if (!until || until < today(0)) return say('Chọn ngày hết hạn chờ từ hôm nay trở đi.', 'bad')
     const off = list.filter(r => !r.b.online).length, over = list.filter(r => r.b.preset && ['waiting', 'running'].includes(r.b.preset.state)).length
-    if (!confirm('Áp dụng cho ' + list.length + ' booth: ' + list.map(r => (r.b.status.name || r.b.machine) + ' (' + (r.b.owner || r.b.email) + ')').join(', ') + '?'
+    if (!confirm('Áp dụng cho ' + list.length + ' booth: ' + list.map(r => (r.b.status.name || r.b.machine) + ' (' + ((!COMPANY && r.b.org) || r.b.owner || r.b.email) + ')').join(', ') + '?'
       + (off ? ' ' + off + ' booth đang mất kết nối sẽ tự áp dụng khi có mạng lại, chờ đến hết ngày ' + until.split('-').reverse().join('/') + '.' : '') + (over ? ' Cài đặt đang chờ của ' + over + ' booth sẽ bị thay.' : ''))) return
     running = true
     main.querySelectorAll('section button,section input,section select').forEach(x => { x.disabled = true })

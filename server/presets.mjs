@@ -7,7 +7,7 @@ import { deepen, INK_VERSION } from './accent.mjs'
 
 /** Bản app đầu tiên có hình nền màn hình chờ. */
 export const WELCOME_VERSION = '0.1.22'
-/** Số booth làm cùng lúc: mỗi booth đang giữ một file trong bộ nhớ máy chủ. */
+/** Số booth làm cùng lúc của mỗi công ty: mỗi booth đang giữ một file trong bộ nhớ máy chủ. */
 const AT_ONCE = 3
 /** Đứt mạng quá nhiều lần khi đang gửi thì thôi, chờ người xem lại. */
 const TRIES = 10
@@ -16,6 +16,11 @@ const WAIT_MAX = 60 * DAY
 /** Ảnh vừa tải lên mà chưa ai dùng thì giữ thêm chừng này. */
 const ORPHAN_MS = 3600000
 const DIR_MAX = 1e9
+/** Ảnh đang chờ của mỗi công ty mua, và của mọi công ty mua cộng lại: chừa chỗ cho chủ phần mềm. */
+const ORG_MAX = 150e6
+const ORGS_MAX = 700e6
+/** Tổng số booth làm cùng lúc, tính cả các công ty mua. */
+const ALL_AT_ONCE = 9
 
 const atLeast = (v, min) => String(v ?? '').localeCompare(min, 'en', { numeric: true }) >= 0
 /** Hết ngày đó theo giờ Việt Nam; NaN nếu ngày sai. */
@@ -30,6 +35,7 @@ const NETWORK = /Không tải được file|Không gửi được nội dung|fet
 
 /** opts: db, dir, now(), room() còn chỗ trên ổ đĩa không, remote() trả về phần hỗ trợ từ xa. */
 export function createPresets({ db, dir, now, room, remote }) {
+  const orgOf = (email) => db.data.customers[email]?.org ?? ''
   const all = (db.data.presets ??= {})
   const keyOf = (email, machine) => `${email}|${machine}`
   /** Booth đang được gửi: khoá → preset. */
@@ -38,7 +44,8 @@ export function createPresets({ db, dir, now, room, remote }) {
   for (const p of Object.values(all)) if (p.state === 'running') p.state = 'waiting'
 
   const fileOf = (id) => path.join(dir, id)
-  const goodFile = (id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id) && fs.existsSync(fileOf(id))
+  /** Ảnh của công ty mua có mã công ty ở đầu tên: công ty này không dùng được ảnh của công ty khác. */
+  const goodFile = (id, org) => typeof id === 'string' && /^([0-9a-f]{12}\.)?[0-9a-f]{64}$/.test(id) && (id.includes('.') ? id.split('.')[0] : '') === org && fs.existsSync(fileOf(id))
   const waiting = (p) => p.state === 'waiting' || p.state === 'running'
 
   const end = (p, state, message) => {
@@ -213,7 +220,7 @@ export function createPresets({ db, dir, now, room, remote }) {
 
   const str = (v, n) => String(v ?? '').trim().slice(0, n)
   /** Kiểm tra nội dung đặt sẵn từ trang quản lý; ném lỗi bằng chữ cho người dùng. */
-  function cleanJob(j = {}) {
+  function cleanJob(j = {}, org = '') {
     const job = {
       event: j.event ? { name: str(j.event.name, 150), date: str(j.event.date, 10) } : null,
       frames: (Array.isArray(j.frames) ? j.frames : []).map((f) => ({ file: f?.file, name: str(f?.name, 80) })),
@@ -236,7 +243,7 @@ export function createPresets({ db, dir, now, room, remote }) {
       if (!Number.isInteger(job.dim) || job.dim < 0 || job.dim > 80) throw new Error('Độ tối của hình nền từ 0 đến 80, số nguyên.')
     }
     const files = [...job.frames.map((f) => f.file), ...(job.welcome === 'set' ? [job.wide, job.tall].filter(Boolean) : [])]
-    if (!files.every(goodFile)) throw new Error('Ảnh trên máy chủ không còn, bấm Áp dụng lại.')
+    if (!files.every((f) => goodFile(f, org))) throw new Error('Ảnh trên máy chủ không còn, bấm Áp dụng lại.')
     if (!job.event && !job.frames.length && job.welcome === 'keep' && !job.text && !job.accent) throw new Error('Chưa có gì để áp dụng: chọn khung, màu hoặc đổi màn hình chờ.')
     return job
   }
@@ -257,19 +264,24 @@ export function createPresets({ db, dir, now, room, remote }) {
 
   return {
     /** Nhận một ảnh khung hoặc hình nền; tên file là mã băm nên gửi lại không tốn thêm chỗ. */
-    async upload(buf) {
+    async upload(buf, org = '') {
       const png = buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
       if (!png && buf.subarray(0, 3).toString('hex') !== 'ffd8ff') return [400, { error: 'Chỉ nhận ảnh PNG hoặc JPG.' }]
-      const id = crypto.createHash('sha256').update(buf).digest('hex')
-      if (goodFile(id)) {
+      const id = (org && `${org}.`) + crypto.createHash('sha256').update(buf).digest('hex')
+      if (goodFile(id, org)) {
         const t = new Date()
         await fs.promises.utimes(fileOf(id), t, t)
         return [200, { id }]
       }
       await fs.promises.mkdir(dir, { recursive: true })
-      let used = 0
-      for (const f of await fs.promises.readdir(dir)) used += (await fs.promises.stat(fileOf(f)).catch(() => ({ size: 0 }))).size
-      if (!room() || used + buf.length > DIR_MAX) return [507, { error: 'Máy chủ sắp hết chỗ cho ảnh đang chờ. Huỷ bớt các booth đang chờ rồi thử lại.' }]
+      let [used, orgs, mine] = [0, 0, 0]
+      for (const f of await fs.promises.readdir(dir)) {
+        const { size } = await fs.promises.stat(fileOf(f)).catch(() => ({ size: 0 }))
+        used += size
+        if (/^[0-9a-f]{12}\./.test(f)) orgs += size
+        if (org && f.startsWith(`${org}.`)) mine += size
+      }
+      if (!room() || used + buf.length > DIR_MAX || (org && (mine + buf.length > ORG_MAX || orgs + buf.length > ORGS_MAX))) return [507, { error: 'Máy chủ sắp hết chỗ cho ảnh đang chờ. Huỷ bớt các booth đang chờ rồi thử lại.' }]
       const tmp = fileOf(`${id}.${crypto.randomBytes(4).toString('hex')}.part`)
       await fs.promises.writeFile(tmp, buf)
       await fs.promises.rename(tmp, fileOf(id))
@@ -277,11 +289,11 @@ export function createPresets({ db, dir, now, room, remote }) {
     },
 
     /** Đặt sẵn cho các booth đã chọn. Cài đặt mới thay cái đang chờ của booth đó. */
-    set({ booths, job: raw, until }) {
+    set({ booths, job: raw, until }, org = '') {
       let job
       const end_ = endOfDay(String(until ?? ''))
       try {
-        job = cleanJob(raw)
+        job = cleanJob(raw, org)
         if (!(end_ > now()) || end_ > now() + WAIT_MAX) throw new Error('Ngày hết hạn chờ phải từ hôm nay đến 60 ngày tới.')
         if (!Array.isArray(booths) || !booths.length || booths.length > 200) throw new Error('Đánh dấu ít nhất một booth.')
       } catch (e) {
@@ -323,7 +335,7 @@ export function createPresets({ db, dir, now, room, remote }) {
       const p = all[key]
       if (!p || running.has(key)) return
       check(p)
-      if (p.state !== 'waiting' || status.busy || running.size >= AT_ONCE || needsApp(p, status)) return
+      if (p.state !== 'waiting' || status.busy || running.size >= ALL_AT_ONCE || [...running.values()].filter((x) => orgOf(x.email) === orgOf(email)).length >= AT_ONCE || needsApp(p, status)) return
       void run(key, p, status.version)
     },
     /** Booth vừa tắt hỗ trợ từ xa. */

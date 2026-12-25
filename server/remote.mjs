@@ -77,7 +77,7 @@ const FORWARD = new Set([
   'template.get', 'template.save', 'template.detect', 'template.overlay', 'template.remove', 'album.list', 'album.image'
 ])
 /** Lệnh chỉ để đọc: không ghi nhật ký. Mở album (trang đầu) thì có ghi, vì là ảnh của khách. */
-const isQuiet = (type, a) => ['camera.props', 'printer.sizes', 'settings.get', 'event.list', 'event.get', 'template.get', 'template.detect', 'album.image'].includes(type) || (type === 'album.list' && a.page > 0)
+export const isQuiet = (type, a) => ['camera.props', 'printer.sizes', 'settings.get', 'event.list', 'event.get', 'template.get', 'template.detect', 'album.image'].includes(type) || (type === 'album.list' && a.page > 0)
 
 /** Kiểm tra lệnh từ trang quản lý; trả về tham số sạch hoặc null. */
 export function cleanCommand(type, a = {}) {
@@ -304,16 +304,23 @@ export function createRemote({ db, now, seen = () => {}, off = () => {} }) {
 
     command,
 
+    /** Lệnh này gửi tới booth nào: { email, machine }, null nếu lệnh đã hết hạn. */
+    target(id) {
+      const j = jobs.get(id)
+      const b = j && booths[j.key]
+      return b ? { email: b.email, machine: b.machine } : null
+    },
+
     /** Tình trạng gần nhất của một booth đang bật hỗ trợ từ xa. */
     peek(email, machine) {
       const b = booths[keyOf(email, machine)]
       return b?.enabled ? { online: now() - b.seen < ONLINE_MS, status: b.status } : null
     },
 
-    /** Gửi lệnh dùng trang web tải ảnh tới mọi booth; `allowed`: tài khoản được đưa ảnh lên. Trả về kết quả từng booth, `skip` là lý do bỏ qua. */
-    webAll(allowed) {
+    /** Gửi lệnh dùng trang web tải ảnh tới mọi booth; `allowed`: tài khoản được đưa ảnh lên. `mine`: chỉ xét booth này. Trả về kết quả từng booth, `skip` là lý do bỏ qua. */
+    webAll(allowed, mine = () => true) {
       return Object.values(booths)
-        .filter((b) => db.data.customers[b.email]?.machines[b.machine])
+        .filter((b) => db.data.customers[b.email]?.machines[b.machine] && mine(b.email, b.machine))
         .map((b) => {
           const st = b.enabled ? b.status : b.idle
           const online = now() - ((b.enabled ? b.seen : b.idle?.seen) ?? 0) < ONLINE_MS
