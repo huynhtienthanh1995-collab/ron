@@ -60,6 +60,14 @@ Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở
 - Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.
 - Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows, nút xoay chế độ và zoom của máy ảnh, thư mục lưu album.
 
+## Đặt khung và màn hình chờ cho nhiều booth cùng lúc
+Mở `/admin` → **Đặt nhiều booth**. Chọn sự kiện, ảnh khung PNG, hình nền màn hình chờ, đánh dấu các booth rồi bấm **Áp dụng**. Kết quả hiện ở từng booth.
+
+- Khung cần booth bản 0.1.10 trở lên, hình nền màn hình chờ cần bản 0.1.22 trở lên. Không phải cập nhật app nếu booth đã ở bản này.
+- Khung đang có trên booth không bị xoá. Chỉ thay ảnh khung trùng tên khi đánh dấu mục đó.
+- Booth mất kết nối thì chưa chọn được. Khi có mạng lại, đánh dấu booth đó và bấm Áp dụng lần nữa.
+- Đừng đóng trang khi đang gửi. Chuyển sang mục khác trong trang quản lý thì vẫn chạy tiếp.
+
 ## Hình trực tiếp từ booth
 Booth cần bản 0.1.13 trở lên. Trên booth: Admin → Hệ thống → **Cho xem hình trực tiếp**, nhập PIN. Sau đó mở `/admin` → **Hình trực tiếp**.
 

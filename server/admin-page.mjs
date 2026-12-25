@@ -1,5 +1,6 @@
 // Trang quản lý khách (một file HTML, gọi API bằng mật khẩu quản lý).
 import { boothsCss, boothsJs } from './admin-booths.mjs'
+import { bulkCss, bulkJs } from './admin-bulk.mjs'
 import { editorCss, editorJs } from './admin-editor.mjs'
 import { liveCss, liveJs } from './admin-live.mjs'
 import { statsCss, statsJs } from './admin-stats.mjs'
@@ -23,7 +24,7 @@ th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vert
 .small{color:var(--muted);font-size:12px}.acts{display:flex;flex-wrap:wrap;gap:6px}.acts button{padding:4px 9px;font-size:13px}
 code{font-size:12px}
 .ask{background:var(--panel);color:#eee;border:1px solid var(--line);border-radius:14px;padding:20px;width:min(380px,90vw)}.ask::backdrop{background:rgba(0,0,0,.6)}.ask form,.ask label{display:flex;flex-direction:column;gap:12px}
-${boothsCss}${editorCss}${liveCss}${statsCss}${webCss}</style></head><body>
+${boothsCss}${editorCss}${liveCss}${statsCss}${webCss}${bulkCss}</style></head><body>
 <div id="app"></div>
 <script>
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d }
@@ -109,7 +110,7 @@ function state(c, now) {
 }
 async function act(email, body) { await call('POST', '/api/admin/update', { email, ...body }); load() }
 function head(tab) {
-  const h = $('<header><b>RONBOOTH</b><h1>' + ({ booths: 'Booth từ xa', live: 'Hình trực tiếp', stats: 'Tổng quan sự kiện', web: 'Ảnh trên web' }[tab] || 'Quản lý khách') + '</h1>' + (tab ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>Khách</button><button data-t2>Booth từ xa</button><button data-t3>Hình trực tiếp</button><button data-t4>Tổng quan sự kiện</button><button data-t5>Ảnh trên web</button></nav>')
+  const h = $('<header><b>RONBOOTH</b><h1>' + ({ booths: 'Booth từ xa', live: 'Hình trực tiếp', stats: 'Tổng quan sự kiện', web: 'Ảnh trên web', bulk: 'Đặt nhiều booth' }[tab] || 'Quản lý khách') + '</h1>' + (tab ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>Khách</button><button data-t2>Booth từ xa</button><button data-t6>Đặt nhiều booth</button><button data-t3>Hình trực tiếp</button><button data-t4>Tổng quan sự kiện</button><button data-t5>Ảnh trên web</button></nav>')
   if (viaApp) h.querySelector('[data-out]').remove()
   else h.querySelector('[data-out]').onclick = () => { sessionStorage.removeItem('pw'); location.reload() }
   h.querySelector('[data-t1]').onclick = () => go('')
@@ -117,17 +118,19 @@ function head(tab) {
   h.querySelector('[data-t3]').onclick = () => go('live')
   h.querySelector('[data-t4]').onclick = () => go('stats')
   h.querySelector('[data-t5]').onclick = () => go('web')
+  h.querySelector('[data-t6]').onclick = () => go('bulk')
   lowDisk(h.querySelector('nav'))
-  h.querySelector({ booths: '[data-t2]', live: '[data-t3]', stats: '[data-t4]', web: '[data-t5]' }[tab] || '[data-t1]').className = 'on'
+  h.querySelector({ booths: '[data-t2]', live: '[data-t3]', stats: '[data-t4]', web: '[data-t5]', bulk: '[data-t6]' }[tab] || '[data-t1]').className = 'on'
   return h
 }
 function go(tab) { history.replaceState(null, '', location.pathname + (tab ? '#' + tab : '')); open_() }
-function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else if (location.hash === '#live') loadLive(); else if (location.hash === '#stats') loadStats(); else if (location.hash === '#web') loadWeb(); else load().catch(() => {}) }
+function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else if (location.hash === '#live') loadLive(); else if (location.hash === '#stats') loadStats(); else if (location.hash === '#web') loadWeb(); else if (location.hash === '#bulk') loadBulk(); else load().catch(() => {}) }
 ${boothsJs}
 ${editorJs}
 ${liveJs}
 ${statsJs}
 ${webJs}
+${bulkJs}
 async function load() {
   const { customers, now } = await call('GET', '/api/admin/customers')
   const n = (f) => customers.filter(f).length
