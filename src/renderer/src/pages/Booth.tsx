@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
-import LiveView, { type LiveViewHandle } from '../components/LiveView'
+import { accentVars } from '@shared/accent'
+import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink } from '@shared/types'
+import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { ShareButtons } from '../components/ShareButtons'
 import { composePrint, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
-import { sessionQr } from '../lib/qr'
+import { buildFrameGif, wantsFrameGif } from '../lib/frame-gif'
+import { gifQr, sessionQr } from '../lib/qr'
 import { rotateDataUrl } from '../lib/rotate'
 import { friendlyError } from '../lib/errors'
-import { designSize } from '@shared/layout'
+import { designSize, photoRect } from '@shared/layout'
 import type { KeyOptions } from '@shared/chroma'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { useIdle } from '../lib/useIdle'
@@ -26,7 +28,7 @@ export default function Booth(): React.JSX.Element {
   const phone = mode === 'phone'
   // Ảnh động: GIF (vài tấm nối nhau) hoặc Boomerang (clip ngắn chạy tới rồi lui), không dùng khung in.
   const motion: 'gif' | 'boomerang' | null = mode === 'gif' || mode === 'boomerang' ? mode : null
-  const [uploadUrl, setUploadUrl] = useState<string | null>(null)
+  const [uploadLink, setUploadLink] = useState<UploadLink | null>(null)
   const [uploadErr, setUploadErr] = useState<string | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [ev, setEv] = useState<BoothEvent | null>(null)
@@ -53,11 +55,17 @@ export default function Booth(): React.JSX.Element {
   // Khách bấm Huỷ hoặc rời màn hình: dừng vòng chụp.
   const aborted = useRef(false)
   useEffect(() => () => void (aborted.current = true), [])
+  // Canh dáng: chụp theo khung thì khách xem live view thoải mái, chạm màn hình mới bắt đầu đếm ngược.
+  const [started, setStarted] = useState(false)
+  const posing = step === 'shoot' && !motion && !started
+  const poseSince = useRef(0)
   const [cheese, setCheese] = useState(false)
   // Ảnh vừa chụp, hiện to trong vài giây cho khách xem.
   const [justShot, setJustShot] = useState<string | null>(null)
   // Ô đang chụp, để cắt hình xem trước đúng tỉ lệ ô đó.
   const [curSlot, setCurSlot] = useState(0)
+  // Ảnh khung PNG của khung đang chọn, phủ lên hình xem trước để khách canh dáng.
+  const [frameImg, setFrameImg] = useState<HTMLImageElement | null>(null)
   const [cheeseImg, setCheeseImg] = useState<string | null>(null)
   const [filter, setFilter] = useState('none')
   // Phông xanh: ảnh nền đã tải và nền đang chọn.
@@ -66,7 +74,10 @@ export default function Booth(): React.JSX.Element {
   const [recomposing, setRecomposing] = useState(false)
   const [motionMsg, setMotionMsg] = useState<string | null>(null)
   const [qrNote, setQrNote] = useState<string | null>(null)
-  const [viaDrive, setViaDrive] = useState(false)
+  const [online, setOnline] = useState(false)
+  // GIF ghép từ các ảnh của khung: 'wait' là đang tạo ở nền.
+  const [frameGif, setFrameGif] = useState<string | 'wait' | null>(null)
+  const [frameGifQr, setFrameGifQr] = useState<string | null>(null)
 
   const gs = ev?.greenScreen
   const chromaOn = !!gs?.enabled && !phone && !motion
@@ -78,7 +89,7 @@ export default function Booth(): React.JSX.Element {
   )
 
   const home = useCallback(() => nav('/'), [nav])
-  useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot')
+  useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot' || posing)
 
   useEffect(() => {
     void (async () => {
@@ -123,6 +134,27 @@ export default function Booth(): React.JSX.Element {
     })()
   }, [])
 
+  const framePath = phone || motion || !ev || ev.shootFrame === false ? undefined : tpl?.overlayPath
+  useEffect(() => {
+    setFrameImg(null)
+    if (!framePath) return
+    let alive = true
+    void window.ronbooth.templates
+      .readOverlay(framePath)
+      .then((u) => (u ? loadImage(u) : null))
+      .then((img) => alive && setFrameImg(img))
+      .catch((e) => console.warn('[khung] không đọc được ảnh khung:', e))
+    return () => {
+      alive = false
+    }
+  }, [framePath])
+  const frameOverlay = useMemo((): FrameOverlay | null => {
+    const slot = tpl?.slots[curSlot]
+    if (!frameImg || !tpl || !slot) return null
+    const d = designSize(tpl.paper, tpl.orientation)
+    return { img: frameImg, ...d, rect: photoRect(slot, d.width, d.height, true) }
+  }, [frameImg, tpl, curSlot])
+
   // Chụp lần lượt từng ô: đếm ngược, chớp sáng, chụp, nghỉ ngắn.
   // Khi chụp lại riêng một ô thì giữ nguyên các ảnh khác, chỉ thay ảnh của ô đó.
   const runShoot = useCallback(async () => {
@@ -135,7 +167,6 @@ export default function Booth(): React.JSX.Element {
     const order = only !== null ? [only] : tpl.slots.map((_, i) => i)
     const stop = (): boolean => aborted.current
     try {
-      await sleep(800)
       for (const i of order) {
         setCurSlot(i)
         for (let n = ev?.countdownSec ?? 3; n > 0; n--) {
@@ -264,9 +295,23 @@ export default function Booth(): React.JSX.Element {
   }, [motion, ev, filter, settings])
 
   useEffect(() => {
-    if (step === 'shoot' && settings) void (motion ? runMotion() : runShoot())
+    if (step === 'shoot' && settings && (motion || started)) void (motion ? runMotion() : runShoot())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, settings, runShoot])
+  }, [step, settings, runShoot, started])
+
+  // Mỗi lần vào màn chụp (kể cả chụp lại) đều canh dáng trước, hình xem trước cắt theo ô sắp chụp.
+  useEffect(() => {
+    if (step !== 'shoot') return setStarted(false)
+    poseSince.current = Date.now()
+    setCurSlot(redo ?? 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
+
+  const startShoot = (): void => {
+    // Khách chạm đúp lúc chọn khung thì lần chạm thứ hai không được tính là bắt đầu chụp.
+    if (Date.now() - poseSince.current < 600) return
+    setStarted(true)
+  }
 
   // Khách đổi ảnh nền phông xanh ở màn xem lại.
   const pickBg = async (i: number): Promise<void> => {
@@ -301,7 +346,7 @@ export default function Booth(): React.JSX.Element {
     const got: string[] = []
     setPhotos([])
     setUploadErr(null)
-    setUploadUrl(null)
+    setUploadLink(null)
     setQr(null)
     const off = window.ronbooth.upload.onPhoto((dataUrl) => {
       if (!alive || got.length >= need) return
@@ -317,23 +362,54 @@ export default function Booth(): React.JSX.Element {
         })
       }
     })
-    void window.ronbooth.upload.start().then(async (url) => {
+    const show = async (link: UploadLink): Promise<void> => {
+      const code = await QRCode.toDataURL(link.url, { margin: 1, width: 480 })
       if (!alive) return
-      if (!url) return setUploadErr('Chưa bật chia sẻ QR hoặc máy chưa vào mạng Wi‑Fi. Vào Admin, mục Chia sẻ để bật.')
-      setUploadUrl(url)
-      setQr(await QRCode.toDataURL(url, { margin: 1, width: 480 }))
-      setShare(await window.ronbooth.share.info())
+      setUploadLink(link)
+      setQr(code)
+    }
+    const offChange = window.ronbooth.upload.onChange((link) => {
+      if (!alive) return
+      if (link) void show(link)
+      else window.dispatchEvent(new Event('keydown'))
+    })
+    void window.ronbooth.upload.start(need).then(async (link) => {
+      if (!alive) return
+      if (!link) return setUploadErr('Chưa bật chia sẻ QR hoặc máy chưa vào mạng Wi‑Fi. Vào Admin, mục Chia sẻ để bật.')
+      await show(link)
+      const info = await window.ronbooth.share.info()
+      if (alive) setShare(info)
     })
     return () => {
       alive = false
       off()
+      offChange()
       void window.ronbooth.upload.stop()
     }
   }, [step, tpl, ev])
 
+  /** Tạo GIF từ các ảnh của khung ở nền. Khách về màn chờ sớm thì vẫn làm tiếp để ảnh có trong album và mã QR. */
+  const makeFrameGif = async (rec: SessionRecord, t: Template): Promise<void> => {
+    setFrameGif('wait')
+    try {
+      const gif = await buildFrameGif(t, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) })
+      const saved = await window.ronbooth.session.addGif(rec.eventId, rec.id, gif)
+      if (aborted.current || !saved) return
+      setFrameGif(gif)
+      if (settings?.share.qrSource !== 'drive') return
+      const q = await gifQr(rec.id, 480)
+      if (!aborted.current) setFrameGifQr(q)
+    } catch (e) {
+      // Thiếu GIF thì ảnh in vẫn đủ, không làm phiền khách.
+      console.warn('[gif] không tạo được GIF từ khung:', e)
+      if (!aborted.current) setFrameGif(null)
+    }
+  }
+
   const finish = async (print: boolean): Promise<void> => {
     if ((!tpl && !motion) || !ev || !composite || busy) return
     setBusy(true)
+    const withGif = !motion && !phone && wantsFrameGif(ev, photos)
     try {
       const rec = await window.ronbooth.session.save({
         eventId: ev.id,
@@ -341,7 +417,8 @@ export default function Booth(): React.JSX.Element {
         composite,
         photos: motion ? [] : photos,
         source: phone ? 'phone' : 'booth',
-        kind: motion ?? 'photo'
+        kind: motion ?? 'photo',
+        gifPending: withGif
       })
       setRecord(rec)
       setShare(await window.ronbooth.share.info())
@@ -350,13 +427,19 @@ export default function Booth(): React.JSX.Element {
       void sessionQr(rec.id, 480, (t) => !aborted.current && setQrNote(t)).then((r) => {
         if (aborted.current) return
         setQr(r.qr)
-        setViaDrive(r.viaDrive)
+        setOnline(r.online)
       })
       if (print) {
         setPrintMsg('Đang in ảnh…')
-        const r = await window.ronbooth.printer.print({ sessionId: rec.id, eventId: ev.id, copies })
+        // Gửi lệnh in trước, rồi mới tạo GIF song song.
+        const printing = window.ronbooth.printer.print({ sessionId: rec.id, eventId: ev.id, copies })
+        if (withGif && tpl) void makeFrameGif(rec, tpl)
+        const r = await printing
         setPrintMsg(r.ok ? 'Ảnh đang được in, vui lòng chờ ở khay máy in' : `Không in được: ${r.error}`)
-      } else setPrintMsg(null)
+      } else {
+        setPrintMsg(null)
+        if (withGif && tpl) void makeFrameGif(rec, tpl)
+      }
       setStep('done')
     } finally {
       setBusy(false)
@@ -366,6 +449,7 @@ export default function Booth(): React.JSX.Element {
   if (!settings) return <div className="screen center">Đang tải…</div>
 
   const slotAspect = (() => {
+    if (frameOverlay) return frameOverlay.rect.w / frameOverlay.rect.h
     if (ev?.shootCrop === false || motion || !tpl) return undefined
     const sl = tpl.slots[curSlot] ?? tpl.slots[0]
     if (!sl) return undefined
@@ -374,7 +458,7 @@ export default function Booth(): React.JSX.Element {
   })()
 
   return (
-    <div className="screen booth" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }}>
+    <div className="screen booth" style={accentVars(ev?.accentColor) as React.CSSProperties}>
       {step === 'template' && (
         <section className="step">
           <h2>Chọn khung ảnh</h2>
@@ -406,16 +490,22 @@ export default function Booth(): React.JSX.Element {
             settings={settings}
             className="big"
             filter={filterCss(filter)}
-            hidden={ev?.shootLiveView === false}
+            hidden={ev?.shootLiveView === false && !posing}
             aspect={slotAspect}
             chroma={liveChroma}
+            frameOverlay={frameOverlay}
           />
+          {posing && (
+            <button className="pose" onClick={startShoot}>
+              <span>Canh dáng xong, chạm màn hình để chụp</span>
+            </button>
+          )}
           {justShot && (
             <div className="just-shot">
               <img src={justShot} alt="" style={{ filter: filterCss(filter) }} />
             </div>
           )}
-          {count !== null && <div className="countdown">{count}</div>}
+          {count !== null && <div className={`countdown ${frameOverlay && ev?.shootLiveView !== false ? 'aside' : ''}`}>{count}</div>}
           {cheese && ev?.cheeseText !== '' && !shotError && (
             <div className="cheese">{cheeseImg ? <img src={cheeseImg} alt="" /> : <span>{ev?.cheeseText ?? 'Cười lên nào!'}</span>}</div>
           )}
@@ -480,7 +570,7 @@ export default function Booth(): React.JSX.Element {
                 <p>
                   Mở camera điện thoại, quét mã rồi chọn <b>{tpl.slots.length}</b> ảnh. Ảnh sẽ hiện ở đây và được ghép vào khung.
                 </p>
-                {share?.wifiName && (
+                {uploadLink && !uploadLink.web && share?.wifiName && (
                   <p className="wifi">
                     Kết nối Wi‑Fi <b>{share.wifiName}</b>
                     {share.wifiPassword ? (
@@ -492,7 +582,7 @@ export default function Booth(): React.JSX.Element {
                     trước khi quét
                   </p>
                 )}
-                {uploadUrl && <p className="url">{uploadUrl}</p>}
+                {uploadLink && !uploadLink.web && <p className="url">{uploadLink.url}</p>}
               </>
             )}
             <div className="shot-strip static">
@@ -582,6 +672,7 @@ export default function Booth(): React.JSX.Element {
               disabled={busy}
               onClick={() => {
                 setRedo(null)
+                setPhotos([])
                 setComposite(null)
                 setStep(phone ? 'upload' : 'shoot')
               }}
@@ -603,7 +694,22 @@ export default function Booth(): React.JSX.Element {
 
       {step === 'done' && (
         <section className="step done">
-          {composite && <img className="preview small" src={composite} alt="" />}
+          {composite && (
+            <div className={frameGif ? 'pics' : undefined}>
+              <img className="preview small" src={composite} alt="" />
+              {frameGif && (
+                <div className="gif-side">
+                  {frameGif === 'wait' ? <p className="hint">Đang tạo ảnh GIF…</p> : <img src={frameGif} alt="Ảnh GIF" />}
+                  {frameGifQr && (
+                    <>
+                      <img className="qr" src={frameGifQr} alt="QR ảnh GIF" />
+                      <p>Quét mã này để tải ảnh GIF</p>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           <div className="actions">
             <h2>Cảm ơn bạn!</h2>
             {printMsg && <p>{printMsg}</p>}
@@ -612,7 +718,7 @@ export default function Booth(): React.JSX.Element {
               <>
                 <img className="qr" src={qr} alt="QR" />
                 <p>Quét mã để tải ảnh về điện thoại</p>
-                {!viaDrive && share?.wifiName && (
+                {!online && share?.wifiName && (
                   <p className="wifi">
                     Kết nối Wi‑Fi <b>{share.wifiName}</b>
                     {share.wifiPassword ? (
@@ -628,7 +734,7 @@ export default function Booth(): React.JSX.Element {
             ) : (
               record && !qrNote && <p>Ảnh đã được lưu.</p>
             )}
-            <ShareButtons rec={record} ev={ev} qr={qr} share={share} viaDrive={viaDrive} />
+            <ShareButtons rec={record} ev={ev} qr={qr} share={share} online={online} />
             <button className="primary" onClick={home}>
               Xong
             </button>

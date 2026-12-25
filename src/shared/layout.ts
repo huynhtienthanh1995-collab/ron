@@ -6,12 +6,20 @@ export const DPI = 300
 export function paperInches(paper: PaperKind): [number, number] {
   if (paper === '5x7') return [5, 7]
   if (paper === '6x8') return [6, 8]
+  if (paper === 'A4') return [210 / 25.4, 297 / 25.4]
   return [4, 6]
+}
+
+/** Khổ khung ứng với cỡ giấy (inch); cỡ lạ thì coi là 4x6. */
+export function paperOf(inches: [number, number], strip = false): PaperKind {
+  if (strip) return '2x6'
+  return (['5x7', '6x8', 'A4'] as const).find((p) => paperInches(p).every((v, i) => Math.abs(v - inches[i]) < 0.01)) ?? '4x6'
 }
 
 /** Tên khổ cho người dùng, vd. "5x7 dọc". */
 export function paperLabel(paper: PaperKind, orientation: Orientation): string {
   if (paper === '2x6') return 'Dải 2x6 (cắt đôi)'
+  if (paper === 'A4') return orientation === 'portrait' ? 'A4 dọc' : 'A4 ngang'
   const [a, b] = paperInches(paper)
   return orientation === 'portrait' ? `${a}x${b} dọc` : `${b}x${a} ngang`
 }
@@ -19,8 +27,8 @@ export function paperLabel(paper: PaperKind, orientation: Orientation): string {
 /** Kích thước (px) của một "trang thiết kế" của khung: cả tờ, hoặc một dải 2x6. */
 export function designSize(paper: PaperKind, orientation: Orientation): { width: number; height: number } {
   if (paper === '2x6') return { width: 2 * DPI, height: 6 * DPI }
-  const [a, b] = paperInches(paper)
-  return orientation === 'portrait' ? { width: a * DPI, height: b * DPI } : { width: b * DPI, height: a * DPI }
+  const [a, b] = paperInches(paper).map((v) => Math.round(v * DPI))
+  return orientation === 'portrait' ? { width: a, height: b } : { width: b, height: a }
 }
 
 /** Kích thước (px) của tờ in thật. Dải 2x6 được nhân đôi lên giấy 4x6 dọc. */
@@ -44,6 +52,17 @@ export function slotToRect(slot: Slot, width: number, height: number): Rect {
     w: Math.round(slot.w * width),
     h: Math.round(slot.h * height)
   }
+}
+
+/**
+ * Vùng ảnh khách nằm dưới ảnh khung, tính bằng pixel của trang thiết kế.
+ * Có ảnh khung phủ lên thì nới ô ra một chút: ô dò từ ảnh khung có thể lệch vài px so với lỗ trong suốt,
+ * phần ảnh thừa nằm dưới viền khung nên không lộ, còn ô hụt thì lộ nền (khe xám quanh ảnh).
+ */
+export function photoRect(slot: Slot, width: number, height: number, hasOverlay: boolean): Rect {
+  const r = slotToRect(slot, width, height)
+  const bleed = hasOverlay ? Math.round(Math.max(width, height) * 0.006) : 0
+  return { x: r.x - bleed, y: r.y - bleed, w: r.w + 2 * bleed, h: r.h + 2 * bleed }
 }
 
 /**

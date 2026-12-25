@@ -5,9 +5,28 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
+import { messagePage } from './album-page.mjs'
+import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './albums.mjs'
+import { createGuestFiles } from './guest-files.mjs'
+import { createInboxes } from './inbox.mjs'
+import { uploadPage } from './upload-page.mjs'
+import { createPresets } from './presets.mjs'
+import { createLockout, createRemote } from './remote.mjs'
 
 const DAY = 86400000
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Đọc thân yêu cầu, trả về null nếu dài quá mức. */
+async function readBody(req, max) {
+  const chunks = []
+  let size = 0
+  for await (const c of req) {
+    size += c.length
+    if (size > max) return null
+    chunks.push(c)
+  }
+  return Buffer.concat(chunks)
+}
 
 class Db {
   constructor(file) {
@@ -44,6 +63,11 @@ export function createApp(opts) {
   const db = new Db(path.join(opts.dataDir, 'db.json'))
   db.data.config ??= {}
   const cfg = db.data.config
+  const remote = createRemote({ db, now, seen: (...a) => presets.seen(...a), off: (...a) => presets.off(...a) })
+  const lockout = createLockout({ now })
+  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, hashPw: (p) => hashPw(p), pwOk: (p, h) => pwOk(p, h), freeBytes: opts.freeBytes, partMax: opts.partMax })
+  const presets = createPresets({ db, dir: path.join(opts.dataDir, 'dat-san'), now, room: albums.room, remote: () => remote })
+  const inboxes = createInboxes({ now, files: createGuestFiles({ dir: path.join(opts.dataDir, 'khach-gui'), now, room: albums.room }), hold: opts.inboxHold })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
     const [salt, h] = String(stored).split(':')
@@ -70,11 +94,92 @@ export function createApp(opts) {
     return signKey(payload)
   }
 
-  function account(c) {
-    return { email: c.email, name: c.name, trialEnd: c.trialEnd, licenseEnd: c.licenseEnd ?? null }
+  function account(c, machine) {
+    return { manager: c.machines[machine]?.manager === true, email: c.email, name: c.name, trialEnd: c.trialEnd, licenseEnd: c.licenseEnd ?? null }
+  }
+
+  /** Nhận ra booth theo phiên đăng nhập: { email, machine } hoặc { error }. */
+  function boothOf(b) {
+    const email = norm(b?.email)
+    const c = db.data.customers[email]
+    const machine = String(b?.machineCode ?? '').trim().toUpperCase()
+    const m = c?.machines[machine]
+    if (!m || m.tokenHash !== sha(String(b.token ?? ''))) return { error: [401, { error: 'Phiên đăng nhập không hợp lệ, đăng nhập lại.' }] }
+    if (c.disabled) return { error: [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }] }
+    return { email, machine }
+  }
+
+  /**
+   * Booth được đưa ảnh lên trang web của khách: chỉ tài khoản của công ty (hoặc có máy chính),
+   * vì ai cũng tự đăng ký dùng thử được mà ổ đĩa là của NAS.
+   */
+  function webBooth(who) {
+    if (who.error) return who
+    const c = db.data.customers[who.email]
+    if (c.company === true || Object.values(c.machines).some((m) => m.manager === true)) return who
+    return { error: [403, { error: 'Tài khoản này chưa được đánh dấu "Máy của công ty" trên trang quản lý, mục Khách.' }] }
+  }
+
+  // ---- Tên miền riêng cho trang của khách (vd. https://anh.tenmien.vn) ----
+  const hostOf = (h) => {
+    try {
+      return new URL(`http://${h}`).hostname.replace(/\.$/, '')
+    } catch {
+      return ''
+    }
+  }
+  /** Tên miền chỉ dành cho khách: khai báo sẵn (chặn cả khi chưa đặt làm địa chỉ mã QR) hoặc đang dùng cho mã QR. */
+  const isGuestHost = (host) => Boolean(host) && (opts.guestHosts?.includes(host) || (Boolean(cfg.guestUrl) && host === new URL(cfg.guestUrl).hostname))
+  const guestToken = crypto.randomBytes(16).toString('base64url')
+  const checkGuest =
+    opts.checkGuest ??
+    (async (origin) => {
+      const r = await fetch(`${origin}/api/guest-check`, { redirect: 'error', signal: AbortSignal.timeout(8000) })
+      return (await r.json()).token
+    })
+  /** Booth ghi nhớ địa chỉ này để tạo mã QR; không đặt thì booth dùng địa chỉ máy chủ như cũ. */
+  const withBase = ([status, out]) => [status, status === 200 ? { ...out, base: cfg.guestUrl ?? '' } : out]
+  /** Địa chỉ booth đang gọi vào: không được biến thành địa chỉ chỉ dành cho khách. */
+  function noteBoothHost(host) {
+    if (!host || cfg.boothHosts?.includes(host)) return
+    cfg.boothHosts = [...(cfg.boothHosts ?? []), host].slice(-10)
+    db.save()
   }
 
   const api = {
+    /** Trang tải ảnh cho khách: mở lượt chụp mới, xoá lượt đã đưa lên. */
+    async 'POST /api/web/album'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? withBase(albums.open(who, b))
+    },
+    /** Link album cả sự kiện, hoặc đổi link. */
+    async 'POST /api/web/event'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? withBase(albums.event(who, b))
+    },
+    /** Booth mở màn hình "Quét mã để gửi ảnh": tạo link cho khách gửi ảnh. */
+    async 'POST /api/web/inbox'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? withBase(inboxes.open(who, b, { title: cleanTitle(b.title), accent: cleanAccent(b.accent) }))
+    },
+    async 'POST /api/web/inbox/close'(b) {
+      const who = boothOf(b)
+      return who.error ?? inboxes.close(who, String(b.id ?? ''))
+    },
+    /** Booth hỏi có được đưa ảnh lên web không, để tự chọn trang web làm mặc định. */
+    async 'POST /api/web/status'(b) {
+      return webBooth(boothOf(b)).error ?? withBase([200, {}])
+    },
+    /** Booth đặt mật khẩu tải tất cả ảnh của một sự kiện; chuỗi trống là tắt. */
+    async 'POST /api/web/event/password'(b) {
+      const who = webBooth(boothOf(b))
+      return who.error ?? albums.password(who, String(b.id ?? ''), String(b.password ?? ''))
+    },
+    async 'POST /api/web/remove'(b) {
+      const who = boothOf(b)
+      return who.error ?? albums.remove(who, String(b.id ?? ''), !webBooth(who).error)
+    },
+
     async 'POST /api/auth/request'(b) {
       const email = norm(b.email)
       if (!EMAIL_RE.test(email)) return [400, { error: 'Email không hợp lệ.' }]
@@ -118,7 +223,7 @@ export function createApp(opts) {
       const token = crypto.randomBytes(24).toString('base64url')
       c.machines[machine] = { tokenHash: sha(token), addedAt: c.machines[machine]?.addedAt ?? now(), lastSeen: now() }
       db.save()
-      return [200, { token, key: keyFor(c, machine), account: account(c) }]
+      return [200, { token, key: keyFor(c, machine), account: account(c, machine) }]
     },
 
     /** App gọi định kỳ để lấy key mới (khi bạn gia hạn hoặc khoá tài khoản). */
@@ -130,12 +235,61 @@ export function createApp(opts) {
       if (c.disabled) return [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }]
       m.lastSeen = now()
       db.save()
-      return [200, { key: keyFor(c, machine), account: account(c) }]
+      return [200, { key: keyFor(c, machine), account: account(c, machine) }]
+    },
+
+    /** Hỗ trợ từ xa: booth gửi tình trạng, nhận lệnh đang chờ. */
+    async 'POST /api/remote/poll'(b) {
+      const who = boothOf(b)
+      if (who.error) return who.error
+      return [200, remote.poll(who.email, who.machine, b)]
+    },
+    /** Booth đang tắt hỗ trợ từ xa: hỏi xem máy chính có bật giúp không. */
+    async 'POST /api/remote/hello'(b) {
+      const who = boothOf(b)
+      if (who.error) return who.error
+      return [200, remote.hello(who.email, who.machine, b)]
+    },
+    async 'GET /api/admin/booths'(_b, viaApp) {
+      const r = remote.list(viaApp || null)
+      return [200, { ...r, booths: r.booths.map((b) => ({ ...b, preset: presets.view(b) })) }]
+    },
+    /** Đặt khung, màn hình chờ cho nhiều booth; booth mất mạng thì áp dụng khi có mạng lại. */
+    async 'POST /api/admin/presets'(b) {
+      return presets.set(b)
+    },
+    async 'POST /api/admin/preset-cancel'(b) {
+      return presets.cancel(norm(b.email), String(b.machine ?? ''))
+    },
+    async 'POST /api/admin/preset-retry'(b) {
+      return presets.retry(norm(b.email), String(b.machine ?? ''))
+    },
+    /** Chỉ nhận từ app trên máy chính (viaApp): vào bằng mật khẩu quản lý thì không bật thay booth được. */
+    async 'POST /api/admin/booth-allow'(b, viaApp) {
+      return remote.allow(viaApp || null, norm(b.email), String(b.machine ?? ''), b.what, b.on)
+    },
+    async 'GET /api/admin/disk'() {
+      return [200, albums.disk()]
+    },
+    /** Album các sự kiện trên web, cho mục "Ảnh trên web". */
+    async 'GET /api/admin/web-events'() {
+      const name = (e) => db.data.booths?.[`${e.email}|${e.machine}`]?.status?.name || e.email
+      return [200, { ...albums.disk(), guestUrl: cfg.guestUrl ?? '', events: albums.events().map((e) => ({ id: e.id, title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
+    },
+    async 'POST /api/admin/web-password'(b) {
+      return albums.password(null, String(b.id ?? ''), String(b.password ?? ''))
+    },
+    /** Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh. */
+    async 'POST /api/admin/web-all'() {
+      return [200, { booths: remote.webAll((email) => !webBooth({ email }).error) }]
+    },
+    async 'POST /api/admin/booth-command'(b) {
+      return remote.command(norm(b.email), String(b.machine ?? ''), b.type, b.args)
     },
 
     /** Lần đầu chưa có mật khẩu quản lý: cho đặt (không cần đăng nhập). */
-    async 'GET /api/setup'() {
-      return [200, { needsPassword: !cfg.adminHash && !opts.adminPassword }]
+    async 'GET /api/setup'(_b, viaApp) {
+      return [200, { needsPassword: !cfg.adminHash && !opts.adminPassword, viaApp: Boolean(viaApp) }]
     },
     async 'POST /api/setup'(b) {
       if (cfg.adminHash || opts.adminPassword) return [403, { error: 'Đã có mật khẩu quản lý.' }]
@@ -145,7 +299,28 @@ export function createApp(opts) {
       return [200, { ok: true }]
     },
     async 'GET /api/admin/settings'() {
-      return [200, { smtpUser: cfg.smtp?.user ?? '', smtpSet: Boolean(cfg.smtp?.pass) }]
+      return [200, { smtpUser: cfg.smtp?.user ?? '', smtpSet: Boolean(cfg.smtp?.pass), guestUrl: cfg.guestUrl ?? '' }]
+    },
+    /** Đặt tên miền cho mã QR của khách. Trống = dùng địa chỉ máy chủ. Thử mở được rồi mới lưu, trừ khi `force`. */
+    async 'POST /api/admin/guest-url'(b, _viaApp, req) {
+      const text = String(b.url ?? '').trim()
+      if (!text) {
+        delete cfg.guestUrl
+        db.save()
+        return [200, { ok: true, guestUrl: '' }]
+      }
+      let u
+      try {
+        u = new URL(/^[a-z]+:\/\//i.test(text) ? text : `https://${text}`)
+      } catch {
+        return [400, { error: 'Tên miền không hợp lệ.' }]
+      }
+      if (u.protocol !== 'https:' || u.username || !u.hostname.includes('.') || u.pathname !== '/' || u.search || u.hash) return [400, { error: 'Chỉ nhập tên miền, vd. anh.tenmien.vn' }]
+      if (u.hostname === hostOf(req.headers.host) || cfg.boothHosts?.includes(u.hostname)) return [400, { error: 'Địa chỉ này đang dùng cho booth hoặc trang quản lý. Hãy dùng một tên miền phụ riêng.' }]
+      if (b.force !== true && (await checkGuest(u.origin).catch(() => null)) !== guestToken) return [200, { ok: false }]
+      cfg.guestUrl = u.origin
+      db.save()
+      return [200, { ok: true, guestUrl: cfg.guestUrl }]
     },
     /** Gmail gửi mã: địa chỉ + mật khẩu ứng dụng 16 ký tự. Gửi thử trước khi lưu. */
     async 'POST /api/admin/smtp'(b) {
@@ -170,7 +345,7 @@ export function createApp(opts) {
     async 'GET /api/admin/customers'() {
       const list = Object.values(db.data.customers).map((c) => ({
         ...c,
-        machines: Object.entries(c.machines).map(([code, m]) => ({ code, addedAt: m.addedAt, lastSeen: m.lastSeen }))
+        machines: Object.entries(c.machines).map(([code, m]) => ({ code, addedAt: m.addedAt, lastSeen: m.lastSeen, manager: m.manager === true }))
       }))
       list.sort((a, b) => b.createdAt - a.createdAt)
       return [200, { customers: list, now: now() }]
@@ -190,31 +365,178 @@ export function createApp(opts) {
       if (typeof b.disabled === 'boolean') c.disabled = b.disabled
       if (b.maxMachines) c.maxMachines = Math.max(1, Number(b.maxMachines))
       if (b.removeMachine) delete c.machines[b.removeMachine]
+      // Máy của công ty: máy chính bật thay được các mục hỗ trợ từ xa. Tài khoản mới luôn chưa có dấu này.
+      if (typeof b.company === 'boolean') c.company = b.company
+      if (typeof b.manager === 'boolean') {
+        const m = Object.hasOwn(c.machines, String(b.machine)) ? c.machines[b.machine] : null
+        if (!m) return [404, { error: 'Không có máy này.' }]
+        if (b.manager) m.manager = true
+        else delete m.manager
+      }
       if (typeof b.note === 'string') c.note = b.note.slice(0, 500)
       db.save()
       return [200, { ok: true }]
     }
   }
 
+  /** Đường chuyển ảnh, file của hỗ trợ từ xa: chỉ nằm trong bộ nhớ, không ghi ra ổ đĩa. */
+  const boothHeader = (req) => {
+    try {
+      return boothOf(JSON.parse(Buffer.from(String(req.headers['x-booth'] ?? ''), 'base64url').toString('utf8')))
+    } catch {
+      return boothOf({})
+    }
+  }
+  /** Trang của khách để gửi ảnh lên booth: GET /u/<mã> và POST /u/<mã>. */
+  async function guestUpload(req, res, url, send) {
+    const [, , id = '', extra] = url.pathname.split('/')
+    if (extra !== undefined) return albums.nothing(res)
+    if (req.method === 'POST') return send(...(await inboxes.put(id, (url.searchParams.get('k') ?? '').slice(0, 40), Number(req.headers['content-length']) || 0, (max) => readBody(req, max))))
+    const v = inboxes.view(id)
+    if (!v) return sendHtml(res, 410, () => messagePage('Mã này đã hết hạn', 'Hãy quét lại mã trên màn hình quầy chụp ảnh.'))
+    return sendHtml(res, 200, (nonce) => uploadPage({ id, ...v }, nonce))
+  }
+
+  const raw = {
+    async 'GET /api/web/inbox'(req, res, url, send) {
+      const who = webBooth(boothHeader(req))
+      if (who.error) return send(...who.error)
+      const r = await inboxes.next(who, url.searchParams.get('id') ?? '', Number(url.searchParams.get('ack')) || 0, url.searchParams.has('bad'))
+      if (!r) return send(410, { error: 'Màn hình nhận ảnh đã đóng.' })
+      if (!r.photo) {
+        res.writeHead(204, { 'cache-control': 'no-store', ...(r.active ? { 'x-active': '1' } : {}) })
+        return res.end()
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': r.photo.data.length, 'cache-control': 'no-store', 'x-n': String(r.photo.n) })
+      res.end(r.photo.data)
+    },
+    async 'POST /api/web/file'(req, _res, url, send) {
+      const who = webBooth(boothHeader(req))
+      if (who.error) return send(...who.error)
+      const [id, name] = ['id', 'name'].map((k) => url.searchParams.get(k) ?? '')
+      if (!albums.accepts(who, id, name)) return send(410, { error: 'Máy chủ không chờ ảnh này.' })
+      const body = await readBody(req, FILE_MAX)
+      if (!body) return send(413, { error: 'Ảnh quá lớn.' })
+      return send(...albums.put(id, name, body))
+    },
+    async 'POST /api/remote/data'(req, _res, url, send) {
+      const who = boothHeader(req)
+      if (who.error) return send(...who.error)
+      const id = url.searchParams.get('id') ?? ''
+      if (!remote.wants(who.email, who.machine, id)) return send(404, { error: 'Không có ai chờ nội dung này.' })
+      const body = await readBody(req, 20e6)
+      if (!body) return send(413, { error: 'Quá lớn.' })
+      remote.data(id, body)
+      return send(200, { ok: true })
+    },
+    async 'GET /api/remote/file'(req, res, url, send) {
+      const who = boothHeader(req)
+      if (who.error) return send(...who.error)
+      const f = remote.file(who.email, who.machine, url.searchParams.get('id') ?? '')
+      if (!f) return send(404, { error: 'File đã hết hạn.' })
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': f.length, 'cache-control': 'no-store' })
+      res.end(f)
+    },
+    /** Hình trực tiếp từ booth: chỉ giữ khung mới nhất trong bộ nhớ, không ghi lại. */
+    async 'POST /api/remote/live'(req, _res, _url, send) {
+      const who = boothHeader(req)
+      if (who.error) return send(...who.error)
+      const body = await readBody(req, 500000)
+      if (!body) return send(413, { error: 'Quá lớn.' })
+      if (body.length && (body[0] !== 0xff || body[1] !== 0xd8)) return send(400, { error: 'Không phải ảnh JPEG.' })
+      const rotate = Number(req.headers['x-rotate'])
+      return send(200, { watch: remote.putLive(who.email, who.machine, body, [90, 180, 270].includes(rotate) ? rotate : 0) })
+    },
+    async 'GET /api/admin/booth-live'(_req, res, url, send) {
+      const l = await remote.watchLive(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? '', Number(url.searchParams.get('after')))
+      if (!l) return send(404, { error: 'Booth không cho xem hình trực tiếp.' })
+      if (!l.jpeg) {
+        res.writeHead(204, { 'cache-control': 'no-store' })
+        return res.end()
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': l.jpeg.length, 'cache-control': 'no-store', 'x-seq': String(l.seq), 'x-rotate': String(l.rotate) })
+      res.end(l.jpeg)
+    },
+    async 'GET /api/admin/booth-result'(_req, res, url, send) {
+      const r = remote.result(url.searchParams.get('id') ?? '')
+      if (!r) return send(404, { error: 'Kết quả đã hết hạn, làm lại.' })
+      let data = null
+      try {
+        if (r.data) data = JSON.parse(r.data.toString('utf8'))
+      } catch {
+        /* booth gửi nội dung hỏng: coi như không có */
+      }
+      res.setHeader('cache-control', 'no-store')
+      return send(200, { state: r.state, message: r.message, data })
+    },
+    async 'POST /api/admin/preset-file'(req, _res, _url, send) {
+      const body = await readBody(req, 20e6)
+      return body ? send(...(await presets.upload(body))) : send(413, { error: 'File quá lớn (tối đa 20 MB).' })
+    },
+    async 'POST /api/admin/booth-file'(req, _res, url, send) {
+      const body = await readBody(req, 20e6)
+      if (!body) return send(413, { error: 'File quá lớn (tối đa 20 MB).' })
+      const id = remote.putFile(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? '', body)
+      return id ? send(200, { id }) : send(404, { error: 'Booth này không bật hỗ trợ từ xa.' })
+    }
+  }
+
+  /** Yêu cầu từ trang quản lý mở trong app của máy chính: xem lại quyền mỗi lần, nên bỏ quyền là chặn ngay. */
+  const managerOf = (req) => {
+    if (!req.headers['x-booth']) return null
+    const who = boothHeader(req)
+    return !who.error && db.data.customers[who.email].machines[who.machine].manager === true ? who : null
+  }
+  /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
+
+  let lastGood = ''
   const checkAdmin = (req) => {
     const h = req.headers.authorization ?? ''
     const pw = h.replace(/^Bearer /, '')
-    if (cfg.adminHash) return pw.length > 0 && pwOk(pw, cfg.adminHash)
+    if (cfg.adminHash) {
+      // Dò mật khẩu cố ý chậm (scrypt); trang quản lý hỏi nhiều lần mỗi giây nên nhớ lại lần đúng gần nhất.
+      const seen = sha(cfg.adminHash + pw)
+      if (seen === lastGood) return true
+      const ok = pw.length > 0 && pwOk(pw, cfg.adminHash)
+      if (ok) lastGood = seen
+      return ok
+    }
     const given = Buffer.from(pw)
     const want = Buffer.from(opts.adminPassword ?? '')
     return want.length > 0 && given.length === want.length && crypto.timingSafeEqual(given, want)
   }
 
-  return async function handle(req, res) {
+  async function handle(req, res) {
     const url = new URL(req.url, 'http://x')
     const send = (status, obj) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(obj))
     }
+    const host = hostOf(req.headers.host)
+    if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
+    const toUpload = ['GET', 'POST'].includes(req.method) && url.pathname.startsWith('/u/')
+    const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/key$/.exec(url.pathname) : null
+    // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !unlock) return albums.nothing(res)
+    if (toUpload) return guestUpload(req, res, url, send)
+    if (unlock) {
+      const text = await readBody(req, 2000)
+      let password = ''
+      try {
+        password = String(JSON.parse(text.toString('utf8')).password ?? '')
+      } catch {
+        /* nội dung sai: coi như chưa nhập mật khẩu */
+      }
+      return send(...(await albums.unlock(unlock[1], password)))
+    }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return res.end(adminPage())
     }
+    if (req.method === 'GET' && /^\/e\/[^/]+\/zip$/.test(url.pathname)) return albums.zip(url.pathname.split('/')[2], url, res)
+    if (req.method === 'GET' && url.pathname.startsWith('/e/')) return albums.serveEvent(url, res)
+    if (req.method === 'GET' && url.pathname.startsWith('/a/')) return albums.serve(url, res)
     if (req.method === 'GET' && url.pathname === '/api/health') return send(200, { ok: true })
 
     // Bản cập nhật mới nhất cho một nền tảng (manifest kèm chữ ký; app tự kiểm chữ ký).
@@ -272,33 +594,56 @@ export function createApp(opts) {
         return send(500, { error: 'Lỗi phát hành: ' + (e?.message ?? e) })
       }
     }
-    const fn = api[`${req.method} ${url.pathname}`]
+    const fn = api[`${req.method} ${url.pathname}`] ?? raw[`${req.method} ${url.pathname}`]
     if (!fn) return send(404, { error: 'Không tìm thấy.' })
-    if (url.pathname.startsWith('/api/admin/') && !checkAdmin(req)) return send(401, { error: 'Sai mật khẩu quản lý.' })
+    const viaApp = (url.pathname.startsWith('/api/admin/') || url.pathname === '/api/setup') ? managerOf(req) : null
+    if (url.pathname.startsWith('/api/admin/') && !viaApp) {
+      if (lockout.locked(req)) return send(429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' })
+      if (!checkAdmin(req)) {
+        lockout.fail(req)
+        return send(401, { error: 'Sai mật khẩu quản lý.' })
+      }
+      lockout.ok(req)
+    }
+    if (raw[`${req.method} ${url.pathname}`]) return fn(req, res, url, send)
     let body = {}
     if (req.method === 'POST') {
-      let raw = ''
-      for await (const chunk of req) {
-        raw += chunk
-        if (raw.length > 10000) return send(413, { error: 'Quá lớn.' })
-      }
+      // Tình trạng booth và nội dung sự kiện, khung dài hơn các lệnh khác.
+      const text = await readBody(req, ['/api/remote/poll', '/api/admin/booth-command', '/api/admin/presets'].includes(url.pathname) ? 100000 : 10000)
+      if (!text) return send(413, { error: 'Quá lớn.' })
       try {
-        body = JSON.parse(raw || '{}')
+        body = JSON.parse(text.toString('utf8') || '{}')
       } catch {
         return send(400, { error: 'JSON sai.' })
       }
     }
+    if (viaApp && needsPassword(url.pathname, body)) return send(403, { error: 'Việc này cần mật khẩu: mở trang quản lý bằng trình duyệt.' })
     try {
-      const [status, out] = await fn(body)
+      const [status, out] = await fn(body, viaApp, req)
+      if (status === 200 && /^\/api\/(remote|web|license)\//.test(url.pathname)) noteBoothHost(host)
       send(status, out)
     } catch (e) {
       console.error(e)
       send(500, { error: 'Lỗi máy chủ: ' + (e?.message ?? e) })
     }
   }
+  /** Xoá ảnh của booth có đặt số ngày giữ ảnh, khi hết hạn. */
+  handle.sweep = () => {
+    inboxes.sweep()
+    return Promise.all([presets.sweep(), albums.sweep()])
+  }
+  return handle
 }
 
 export function listen(handler, port) {
-  const srv = http.createServer((req, res) => void handler(req, res))
+  // Booth rớt mạng giữa lúc gửi ảnh, ổ đĩa lỗi...: chỉ hỏng yêu cầu đó, không được làm tắt cả máy chủ.
+  const srv = http.createServer((req, res) => {
+    Promise.resolve(handler(req, res)).catch((e) => {
+      if (!req.destroyed) console.error(e)
+      if (res.headersSent) return res.destroy()
+      res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ error: 'Lỗi máy chủ.' }))
+    })
+  })
   return new Promise((resolve) => srv.listen(port, () => resolve(srv)))
 }

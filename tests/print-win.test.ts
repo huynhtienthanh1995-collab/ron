@@ -107,6 +107,19 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
     expect(await wait).toEqual({ printer })
   }, 60000)
 
+  it('A4 tự chọn đúng khổ; máy không có cỡ cần in thì báo lỗi, không in nhầm giấy', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-a4-'))
+    const jpg = path.join(dir, 'a.jpg')
+    execFileSync('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      "Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap 2480,3508; $b.Save($env:RB_JPG, [Drawing.Imaging.ImageFormat]::Jpeg)"
+    ], { env: { ...process.env, RB_JPG: jpg } })
+    const job = { file: jpg, printer, copies: 1, strip: false, mustFit: true }
+    expect(await printWindows({ ...job, inches: [210 / 25.4, 297 / 25.4], printToFile: path.join(dir, '1.pdf') })).toMatchObject({ paper: 'A4', landscape: false })
+    await expect(printWindows({ ...job, inches: [13.3, 57], printToFile: path.join(dir, '2.pdf') })).rejects.toThrow('không có khổ A4')
+  }, 60000)
+
   it('báo lỗi rõ khi không có máy in', async () => {
     await expect(printWindows({ file: 'x', printer: 'Không có', inches: [4, 6], copies: 1 })).rejects.toThrow('Không thấy máy in')
   }, 30000)

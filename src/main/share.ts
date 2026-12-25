@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import type { SessionRecord, ShareInfo } from '@shared/types'
+import { GIF_NAME, type SessionRecord, type ShareInfo } from '@shared/types'
 
 /** Chọn địa chỉ IPv4 trong mạng LAN (ưu tiên 192.168.x.x) để khách quét QR. */
 export function pickLanIp(ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): string | null {
@@ -16,6 +16,9 @@ export function pickLanIp(ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.ne
   return ips.find((ip) => ip.startsWith('192.168.')) ?? ips.find((ip) => ip.startsWith('10.')) ?? ips[0] ?? null
 }
 
+/** GIF ghép từ khung thường xong sau vài giây; quá lâu thì coi như không có, trang của khách thôi chờ. */
+const GIF_WAIT_MS = 2 * 60 * 1000
+
 const ID_RE = /^[a-zA-Z0-9_-]{1,64}$/
 
 function esc(s: string): string {
@@ -25,12 +28,13 @@ function esc(s: string): string {
 /** Trang tải ảnh cho khách: gọn, chạy tốt trên điện thoại, không cần internet. */
 export function sessionPage(rec: SessionRecord, title: string): string {
   const files = [path.basename(rec.compositeFile), ...rec.photoFiles.map((f) => path.basename(f))]
-  const items = files
-    .map(
-      (f, i) => `<figure><img src="/f/${rec.id}/${encodeURIComponent(f)}" loading="lazy" alt="">
-<a class="btn" href="/f/${rec.id}/${encodeURIComponent(f)}?dl=1" download="${esc(`${rec.id}-${f}`)}">${i === 0 ? (f.endsWith('.gif') ? 'Tải ảnh động' : 'Tải ảnh in') : `Tải ảnh ${i}`}</a></figure>`
-    )
-    .join('\n')
+  const figure = (f: string, label: string): string => `<figure><img src="/f/${rec.id}/${encodeURIComponent(f)}" loading="lazy" alt="">
+<a class="btn" href="/f/${rec.id}/${encodeURIComponent(f)}?dl=1" download="${esc(`${rec.id}-${f}`)}">${label}</a></figure>`
+  const list = files.map((f, i) => figure(f, i === 0 ? (f.endsWith('.gif') ? 'Tải ảnh động' : 'Tải ảnh in') : `Tải ảnh ${i}`))
+  const waiting = !rec.gifFile && !!rec.gifPending && Date.now() - rec.createdAt < GIF_WAIT_MS
+  if (rec.gifFile) list.splice(1, 0, figure(path.basename(rec.gifFile), 'Tải ảnh động (GIF)'))
+  else if (waiting) list.splice(1, 0, '<div id="gw"><p>Đang tạo ảnh động (GIF), chờ vài giây nhé…</p></div>')
+  const items = list.join('\n')
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><style>
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#111;color:#fff;text-align:center}
@@ -46,6 +50,12 @@ document.getElementById('zb').onclick=async()=>{const u='/f/${rec.id}/${encodeUR
 try{if(navigator.canShare){const b=await (await fetch(u)).blob();const f=new File([b],${JSON.stringify(`${rec.id}-${files[0]}`)},{type:b.type});
 if(navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}}catch(e){if(e&&e.name==='AbortError')return}
 document.getElementById('zt').style.display='block'};
+${
+  waiting
+    ? `(async()=>{const w=document.getElementById('gw');for(let i=0;i<60;i++){await new Promise(r=>setTimeout(r,2000));
+try{const r=await fetch('/f/${rec.id}/${GIF_NAME}',{cache:'no-store'});if(r.ok){w.innerHTML=${JSON.stringify(figure(GIF_NAME, 'Tải ảnh động (GIF)'))};return}}catch(e){}}w.remove()})();`
+    : ''
+}
 </script></body></html>`
 }
 
@@ -165,7 +175,7 @@ export class ShareServer {
       const rec = this.findSession(parts[1])
       const name = decodeURIComponent(parts[2])
       // Chỉ phục vụ đúng các file thuộc lượt chụp, không cho đọc file khác.
-      const file = rec ? [rec.compositeFile, ...rec.photoFiles].find((f) => path.basename(f) === name) : undefined
+      const file = rec ? [rec.compositeFile, ...(rec.gifFile ? [rec.gifFile] : []), ...rec.photoFiles].find((f) => path.basename(f) === name) : undefined
       if (!file || !fs.existsSync(file)) return this.send(res, 404, 'Không tìm thấy ảnh')
       const type = name.endsWith('.gif') ? 'image/gif' : 'image/jpeg'
       const headers: Record<string, string> = { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400' }

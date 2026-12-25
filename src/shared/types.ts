@@ -14,8 +14,9 @@ export interface Slot {
  * Khổ in:
  * - '4x6': một ảnh 4x6 inch (1200x1800 px @300dpi khi dọc).
  * - '2x6': dải 2x6 inch, in hai dải cạnh nhau trên giấy 4x6 rồi máy DNP cắt đôi.
+ * - 'A4': 210x297 mm, để in báo trên máy in A4 (máy in ảnh DNP không có khổ này).
  */
-export type PaperKind = '4x6' | '2x6' | '5x7' | '6x8'
+export type PaperKind = '4x6' | '2x6' | '5x7' | '6x8' | 'A4'
 export type Orientation = 'portrait' | 'landscape'
 
 export interface Template {
@@ -44,6 +45,12 @@ export interface BoothEvent {
   name: string
   /** Dòng phụ hiện trên màn chào, vd. "Lễ cưới Minh & Lan". */
   welcomeText: string
+  /** Hình nền màn chờ (JPG/PNG trong thư mục dữ liệu). Không có = nền màu chủ đạo. */
+  welcomeImagePath?: string
+  /** Làm tối hình nền màn chờ, 0..80 (%), mặc định WELCOME_DIM. */
+  welcomeDim?: number
+  /** Có hình nền thì ẩn tên sự kiện và lời chào (hình đã có sẵn chữ). */
+  welcomeHideText?: boolean
   date: string
   templateIds: string[]
   countdownSec: number
@@ -60,9 +67,12 @@ export interface BoothEvent {
   guestGallery?: boolean
   /**
    * Link album cả sự kiện (thư mục Google Drive đã chia sẻ "Bất kỳ ai có đường liên kết", album Synology Photos...).
-   * Có link thì màn cảm ơn và màn xem ảnh hiện thêm mã QR mở album. Khách cần có internet để mở.
+   * Có link thì màn xem ảnh hiện thêm mã QR mở album. Khách cần có internet để mở.
+   * Khi mã QR đang mở trang web (share.qrSource = 'web') thì album cũng mở trang web, link này chỉ để dự phòng.
    */
   albumUrl?: string
+  /** Hiện mã QR album cả sự kiện cho khách ở màn xem ảnh. Mặc định bật. */
+  albumQr?: boolean
   /** albumUrl do app tự lấy từ thư mục Google Drive của sự kiện (đổi tên sự kiện thì app tự cập nhật). */
   albumAuto?: boolean
   /** Số giây hiện to ảnh vừa chụp trước khi chụp tấm tiếp theo (mặc định 2, 0 = không hiện). */
@@ -71,6 +81,8 @@ export interface BoothEvent {
   shootLiveView?: boolean
   /** Màn hình chụp: cắt hình xem trước theo đúng tỉ lệ ô ảnh của khung (mặc định bật). */
   shootCrop?: boolean
+  /** Màn hình chụp: phủ phần ảnh khung của ô đang chụp lên hình xem trước để khách canh dáng (mặc định bật). */
+  shootFrame?: boolean
   /** Vị trí dải ảnh nhỏ: dưới (mặc định), trên, trái, phải. */
   thumbPosition?: 'bottom' | 'top' | 'left' | 'right'
   /** Màn hình chụp: chớp trắng khi chụp (mặc định bật). */
@@ -99,6 +111,8 @@ export interface BoothEvent {
   gifMode?: boolean
   /** Chế độ Boomerang (clip ngắn chạy tới rồi lui) trên màn chào. */
   boomerangMode?: boolean
+  /** Chụp theo khung có từ 2 ảnh: ghép thêm các ảnh đó thành một ảnh GIF gửi khách (mặc định bật). */
+  frameGif?: boolean
   /** Ảnh PNG trong suốt phủ lên từng khung hình của GIF/Boomerang (logo, tên sự kiện). */
   motionOverlayPath?: string
 }
@@ -112,6 +126,22 @@ export interface PrinterChoice {
   cupsPageSize?: string
   /** Windows: cài đặt driver đã lưu (DEVMODE, base64), vd. bật "2inch cut" chỉ cho khung dải. */
   devmode?: string
+}
+
+export type RemoteWhat = 'enabled' | 'photos' | 'live'
+
+/** Các công tắc hỗ trợ từ xa, xem remote-allow.ts. */
+export interface RemoteSettings {
+  enabled: boolean
+  /** Cho xem ảnh đã chụp từ xa (công tắc riêng, mặc định tắt). */
+  photos?: boolean
+  /** Cho xem hình máy ảnh trực tiếp từ xa (công tắc riêng, mặc định tắt). */
+  live?: boolean
+  /** Mục do máy chính bật, và tài khoản lúc bật. */
+  byMain?: RemoteWhat[]
+  account?: string
+  /** Mục mà người ở booth đã tắt: máy chính không bật lại được. */
+  refused?: RemoteWhat[]
 }
 
 export interface Settings {
@@ -140,8 +170,8 @@ export interface Settings {
      * Trống = khung dải in ra máy in chính.
      */
     strip?: PrinterChoice
-    /** Máy in cho khổ 5x7 và 6x8 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
-    sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice }
+    /** Máy in cho khổ 5x7, 6x8 và A4 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
+    sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice; A4?: PrinterChoice }
     /** Căn chỉnh khung khi in, riêng cho từng khổ. */
     adjust?: Partial<Record<PaperKind, PrintAdjust>>
   }
@@ -152,9 +182,14 @@ export interface Settings {
     wifiPassword: string
     /**
      * Mã QR từng lượt chụp: 'local' mở trang trên máy này (khách vào cùng Wi‑Fi),
-     * 'drive' mở thẳng ảnh trên Google Drive (khách dùng 4G được, cần thư mục album Google Drive và internet).
+     * 'drive' mở thẳng ảnh trên Google Drive (khách dùng 4G được, cần thư mục album Google Drive và internet),
+     * 'web' mở trang tải ảnh trên máy chủ RonBooth (khách dùng 4G được, booth cần đăng nhập và có internet).
      */
-    qrSource?: 'local' | 'drive'
+    qrSource?: 'local' | 'drive' | 'web'
+    /** Đã áp dụng mặc định trang web, hoặc đã có người tự chọn: từ đó app không tự đổi qrSource nữa. */
+    webDefault?: boolean
+    /** Số ngày giữ ảnh trên trang web, tính từ lúc đưa lên. 0 hoặc trống: không tự xoá. */
+    webKeepDays?: number
   }
   /**
    * Album: sau mỗi lượt chụp, chép ảnh vào các thư mục này (thư mục Google Drive trên Mac,
@@ -165,6 +200,8 @@ export interface Settings {
     /** Chép cả ảnh gốc từng tấm vào album; tắt thì chỉ chép ảnh in (đã ghép khung). Mặc định bật. */
     originals: boolean
   }
+  /** Hỗ trợ từ xa qua trang quản lý trên máy chủ. Mặc định tắt, bật bằng PIN trong Admin > Hệ thống. */
+  remote?: RemoteSettings
   /** Giây không thao tác thì quay về màn chào. */
   idleResetSec: number
   kiosk: boolean
@@ -184,6 +221,9 @@ export interface GreenScreen {
   pick: 'guest' | 'cycle'
 }
 
+/** Tên file GIF ghép từ các ảnh của khung, trong thư mục lượt chụp. */
+export const GIF_NAME = 'ronbooth-gif.gif'
+
 export type SessionKind = 'photo' | 'gif' | 'boomerang'
 
 export interface SessionSaveInput {
@@ -194,6 +234,8 @@ export interface SessionSaveInput {
   photos: string[]
   source?: 'booth' | 'phone'
   kind?: SessionKind
+  /** Lượt ảnh in sẽ có thêm GIF, gửi sau bằng session.addGif. */
+  gifPending?: boolean
 }
 
 export interface SessionRecord {
@@ -208,6 +250,28 @@ export interface SessionRecord {
   source?: 'booth' | 'phone'
   /** Loại lượt: ảnh in (mặc định), GIF hoặc Boomerang. Với ảnh động, compositeFile là file .gif. */
   kind?: SessionKind
+  /** GIF ghép từ các ảnh của khung (chỉ lượt ảnh in). Tạo ở nền nên có sau khi lưu lượt chụp vài giây. */
+  gifFile?: string
+  /** GIF đang được tạo. */
+  gifPending?: boolean
+  /** Mã trang web tải ảnh của lượt này (có khi mã QR từng mở trang web). */
+  webId?: string
+}
+
+/** Link trang web của một lượt chụp; không có link thì `note` nói lý do. */
+export interface WebLink {
+  url: string | null
+  note: string | null
+  /** Album sự kiện: đã đặt mật khẩu để tải tất cả ảnh. */
+  download?: boolean
+}
+
+export interface WebAlbumStatus {
+  signedIn: boolean
+  /** Số lượt chụp chưa gửi xong. */
+  waiting: number
+  error?: string
+  lastOk?: number
 }
 
 export interface CameraStatus {
@@ -258,6 +322,8 @@ export interface LicenseStatus {
   expiresAt?: number
   /** Email tài khoản đã đăng nhập. */
   email?: string
+  /** Máy chính: được mở trang quản lý trong app (máy chủ vẫn kiểm tra lại từng yêu cầu). */
+  manager?: boolean
   /** Có máy chủ tài khoản thì đăng ký bằng email; không thì dùng thử tính trên máy. */
   server?: string
 }
@@ -273,4 +339,10 @@ export interface UpdateStatus {
   canInstall?: boolean
   checkedAt?: number
   error?: string
+}
+
+/** Địa chỉ để khách gửi ảnh lên; `web`: trang trên máy chủ, mở được bằng 4G. */
+export interface UploadLink {
+  url: string
+  web: boolean
 }

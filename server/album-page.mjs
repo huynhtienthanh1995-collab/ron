@@ -1,0 +1,248 @@
+// Giao diện trang tải ảnh của khách. Mở được trong trình duyệt điện thoại lẫn trình duyệt bên trong Zalo.
+import { inkOn } from './accent.mjs'
+
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+const CSS = `*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#111;color:#fff;-webkit-text-size-adjust:100%}
+.wrap{max-width:560px;margin:0 auto;padding:28px 16px 40px;text-align:center}
+h1{font-size:24px;line-height:1.25;margin:0 0 6px;overflow-wrap:anywhere;text-wrap:balance}
+p{margin:0;color:#b8b8b8}
+.btn{display:block;width:100%;min-height:52px;padding:13px 18px;border:0;border-radius:12px;font:inherit;font-weight:600;font-size:17px;text-decoration:none;cursor:pointer}
+.main{background:var(--accent);color:var(--ink);margin:20px 0 8px}
+.main:disabled{opacity:.6}
+.plain{background:#2a2a2a;color:#fff;margin-top:10px}
+[hidden]{display:none!important}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+figure{margin:28px 0 0}
+figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto;border-radius:8px;background:#222}
+.wide{max-width:1080px}
+.grid{list-style:none;margin:24px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.grid a{display:block;border-radius:8px;background:#222;color:#b8b8b8;text-decoration:none;overflow:hidden;font-size:14px;padding-bottom:6px}
+.grid a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#1a1a1a;margin-bottom:6px}
+.pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
+.all{max-width:420px;margin:16px auto 0}.all form{margin-top:14px;text-align:left}.all input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}.all .main{margin:12px 0 0;text-align:center}.all #say{margin-top:12px}
+.pick{position:absolute;width:1px;height:1px;opacity:0}.pick:focus-visible+.btn{outline:3px solid #fff;outline-offset:2px}
+.sent{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}.sent img{width:96px;height:96px;object-fit:cover;border-radius:8px}
+.tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
+.dot{width:36px;height:36px;margin:28px auto 16px;border:3px solid #444;border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.dot{animation-duration:4s}}`
+
+export const shell = (title, accent, body, script = '', wide = false) => `<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#111111">
+<title>${esc(title)}</title><style>:root{--accent:${accent};--ink:${inkOn(accent)}}
+${CSS}</style></head><body><div class="wrap${wide ? ' wide' : ''}">${body}</div>${script}</body></html>`
+
+export const messagePage = (title, text) => shell(title, '#e8505b', `<h1>${esc(title)}</h1><p>${esc(text)}</p>`)
+
+function label(name) {
+  if (name === 'ronbooth.jpg') return 'Tải ảnh in'
+  if (name === 'ronbooth-boomerang.gif') return 'Tải Boomerang'
+  if (name.endsWith('.gif')) return 'Tải ảnh động (GIF)'
+  return `Tải ảnh ${/\d+/.exec(name)[0]}`
+}
+
+/** Album cả sự kiện: lưới ảnh nhỏ, bấm vào là mở trang tải ảnh của lượt đó. */
+export function eventPage(e, nonce) {
+  const time = (t) => {
+    const d = new Date(t + 7 * 3600000).toISOString()
+    return `${d.slice(11, 16)} ngày ${d.slice(8, 10)}/${d.slice(5, 7)}`
+  }
+  const title = e.title || 'Album sự kiện'
+  const link = (p, text) => `<a class="btn plain" href="/e/${e.id}?p=${p}">${text}</a>`
+  const grid = e.items.map((x) => `<li><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${time(x.at)}</a></li>`).join('')
+  const pager = e.pages > 1 ? `<nav class="pager" aria-label="Chuyển trang">${e.page > 1 ? link(e.page - 1, 'Mới hơn') : ''}<span>Trang ${e.page}/${e.pages}</span>${e.page < e.pages ? link(e.page + 1, 'Cũ hơn') : ''}</nav>` : ''
+  const body = `<h1>${esc(title)}</h1>${
+    e.total ? `<p>${e.total} lượt chụp. Bấm vào ảnh để xem và lưu về máy.</p>${e.download ? ALL : ''}<ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
+  }`
+  return shell(title, e.accent, body, e.download ? `<script nonce="${nonce}">(${allClient})(${JSON.stringify(e.id)})</script>` : '', true)
+}
+
+/** Nút tải tất cả ảnh, cần mật khẩu của người tổ chức. */
+const ALL = `<div class="all"><button class="btn plain" id="ask" aria-expanded="false" aria-controls="box">Tải tất cả ảnh</button>
+<form id="box" hidden><label for="pw">Mật khẩu do người tổ chức cung cấp</label><input id="pw" type="password" autocomplete="off" maxlength="100" required>
+<button class="btn main" id="ok">Tiếp tục</button></form><p id="say" role="status"></p><div id="parts"></div></div>`
+
+/** Chạy trên máy của người tải. */
+function allClient(id) {
+  const $ = (s) => document.getElementById(s)
+  const size = (b) => (b >= 1e9 ? (b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB')
+  $('ask').onclick = () => {
+    $('box').hidden = !$('box').hidden
+    $('ask').setAttribute('aria-expanded', String(!$('box').hidden))
+    if (!$('box').hidden) $('pw').focus()
+  }
+  $('box').onsubmit = async (ev) => {
+    ev.preventDefault()
+    $('ok').disabled = true
+    $('say').textContent = 'Đang kiểm tra…'
+    try {
+      const r = await fetch('/e/' + id + '/key', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error)
+      $('box').hidden = true
+      $('ask').hidden = true
+      const many = j.parts.length > 1
+      $('say').textContent = (many ? 'Ảnh được chia thành ' + j.parts.length + ' phần, bấm tải từng phần. Phần nào lỗi thì chỉ cần tải lại phần đó. ' : '') + 'Nên tải bằng máy tính, vì file lớn và cần giải nén.'
+      j.parts.forEach((p, i) => {
+        const a = document.createElement('a')
+        a.className = 'btn main'
+        a.href = '/e/' + id + '/zip?p=' + (i + 1) + '&k=' + encodeURIComponent(j.key)
+        a.textContent = (many ? 'Tải phần ' + (i + 1) : 'Tải về') + ' (' + p.shots + ' lượt chụp, ' + size(p.size) + ')'
+        $('parts').append(a)
+      })
+    } catch (e) {
+      $('say').textContent = e instanceof TypeError || e instanceof SyntaxError ? 'Mạng yếu, hãy thử lại.' : e.message
+    }
+    $('ok').disabled = false
+  }
+}
+
+/** a: { id, title, accent, ready, total, fresh, endsAt }. Chưa có ảnh nào thì trang tự chờ. */
+export function albumPage(a, nonce) {
+  const src = (f) => `/a/${a.id}/${f}`
+  const title = a.title || 'Ảnh của bạn'
+  const missing = !a.ready.length || (a.fresh && a.ready.length < a.total)
+  const figures = a.ready
+    .map((f) => `<figure><img src="${src(f)}" alt="${esc(label(f).replace('Tải ', ''))}"><a class="btn plain" data-one="${f}" href="${src(f)}?dl=1" download="${f}">${label(f)}</a></figure>`)
+    .join('')
+  const until = a.endsAt ? new Date(a.endsAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : ''
+  const body = `<h1>${esc(title)}</h1><div id="m" data-files="${a.ready.join(' ')}" data-wait="${missing ? 1 : ''}">${
+    a.ready.length
+      ? `<p>${a.ready.length} ảnh</p>
+<button class="btn main" id="all">${a.ready.length > 1 ? 'Lưu tất cả ảnh' : 'Lưu ảnh'}</button>
+<button class="btn plain" id="send" hidden>Gửi qua Zalo / chia sẻ</button>
+<p class="tip" id="tip" role="status">Có thể nhấn giữ từng ảnh để lưu.</p>${figures}
+${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang tự cập nhật.</p>' : ''}`
+      : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
+  }${until && a.ready.length ? `<p class="foot">Ảnh được giữ đến ngày ${until}. Hãy lưu về máy trước ngày đó.</p>` : ''}</div>`
+  return shell(title, a.accent, body, `<script nonce="${nonce}">(${client})(${JSON.stringify(a.id)})</script>`)
+}
+
+/** Chạy trên điện thoại của khách. */
+function client(id) {
+  const $ = (s) => document.getElementById(s)
+  const names = () => ($('m').dataset.files || '').split(' ').filter(Boolean)
+  // Trang web không được ghi thẳng vào thư viện ảnh. iPhone: tải về thì ảnh vào ứng dụng Tệp, nên phải mở bảng
+  // chia sẻ, trong đó có mục "Lưu hình ảnh". Android: tải về là ảnh hiện trong thư viện.
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const phone = ios || /Android/.test(navigator.userAgent)
+  // iOS 16 mở được bảng chia sẻ nhưng thiếu mục Lưu hình ảnh (lỗi WebKit 255544): chỉ cho nhấn giữ ảnh.
+  const old = ios && Number((/(?:OS |Version\/)(\d+)/.exec(navigator.userAgent) || [])[1]) < 17
+  const HOLD = 'Nhấn giữ ảnh, rồi chọn Lưu vào Ảnh (hoặc Lưu hình ảnh).'
+  /** Ảnh đã tải sẵn. Phải có trước khi bấm: iPhone chỉ mở bảng chia sẻ ngay trong lúc bấm. */
+  const ready = new Map()
+  const canShare = (() => {
+    try {
+      return phone && !old && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] })
+    } catch (e) {
+      return false
+    }
+  })()
+  const tip = (t) => ($('tip').textContent = t)
+  async function load(n) {
+    for (let i = 0; i < 3 && !ready.has(n); i++) {
+      try {
+        const r = await fetch('/a/' + id + '/' + n)
+        if (!r.ok) throw new Error('http')
+        const b = await r.blob()
+        ready.set(n, new File([b], n, { type: b.type }))
+      } catch (e) {
+        await new Promise((done) => setTimeout(done, 1500))
+      }
+    }
+  }
+  /** Gọi thẳng trong lúc bấm, không chờ gì trước navigator.share. */
+  function share(list) {
+    const files = list.map((n) => ready.get(n)).filter(Boolean)
+    if (files.length < list.length) return tip(ios ? 'Ảnh đang tải, bấm lại sau vài giây. ' + HOLD : 'Ảnh đang tải, bấm lại sau vài giây.')
+    navigator.share({ files }).catch((e) => {
+      if (e && e.name === 'AbortError') return
+      tip(ios ? 'Chưa mở được bảng lưu ảnh. ' + HOLD : 'Chưa chia sẻ được, hãy lưu ảnh về máy rồi gửi.')
+    })
+  }
+  async function download(list) {
+    for (const n of list) {
+      const a = document.createElement('a')
+      a.href = '/a/' + id + '/' + n + '?dl=1'
+      a.download = n
+      document.body.append(a)
+      a.click()
+      a.remove()
+      await new Promise((r) => setTimeout(r, 700))
+    }
+  }
+  function wire() {
+    const all = $('all')
+    if (!all) return
+    const list = names()
+    if (ios) {
+      document.querySelectorAll('[data-one]').forEach((a) => {
+        a.textContent = a.textContent.replace('Tải', 'Lưu')
+        a.onclick = (e) => {
+          e.preventDefault()
+          if (canShare) share([a.dataset.one])
+        }
+        // Trình duyệt trong Zalo, Facebook có thể không có bảng chia sẻ: chỉ còn cách nhấn giữ ảnh.
+        if (!canShare) a.hidden = true
+      })
+      if (!canShare) {
+        all.hidden = true
+        return tip(HOLD)
+      }
+      tip('Bấm nút rồi chọn Lưu hình ảnh, ảnh sẽ vào ứng dụng Ảnh.')
+    } else if (canShare) {
+      $('send').hidden = false
+      $('send').onclick = () => share(list)
+    }
+    all.onclick = () => (ios ? share(list) : download(list))
+    if (!canShare) return
+    const text = all.textContent
+    const step = () => {
+      const n = list.filter((x) => ready.has(x)).length
+      if (ios) {
+        all.disabled = n < list.length
+        all.textContent = all.disabled ? 'Đang chuẩn bị ảnh ' + n + '/' + list.length + '…' : text
+      }
+    }
+    step()
+    Promise.all(list.map((n) => load(n).then(step))).then(() => {
+      if (!ios || !all.disabled) return
+      all.disabled = false
+      all.textContent = text
+    })
+  }
+  wire()
+  // Chờ ảnh còn thiếu: hỏi dày lúc đầu rồi thưa dần, dừng khi trang bị ẩn.
+  const started = Date.now()
+  const again = () => setTimeout(check, Date.now() - started < 120000 ? 3000 : 15000)
+  async function check() {
+    if (!$('m').dataset.wait) return
+    if (Date.now() - started > 3600000) {
+      if (!names().length) $('tip').textContent = 'Ảnh vẫn chưa lên. Hãy mở lại link này sau.'
+      return
+    }
+    if (!document.hidden) {
+      try {
+        const r = await fetch(location.href, { cache: 'no-store' })
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html')
+        const next = doc.getElementById('m')
+        if (!next) return location.reload()
+        if (next.dataset.files !== $('m').dataset.files || next.dataset.wait !== $('m').dataset.wait) {
+          document.title = doc.title
+          document.querySelector('h1').textContent = doc.querySelector('h1').textContent
+          document.documentElement.style.cssText = doc.querySelector('style').textContent.match(/:root\{([^}]*)\}/)[1]
+          $('m').replaceWith(document.importNode(next, true))
+          wire()
+        }
+      } catch (e) {
+        /* mất mạng: lần sau thử lại */
+      }
+    }
+    again()
+  }
+  again()
+}

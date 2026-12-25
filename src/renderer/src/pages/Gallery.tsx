@@ -1,3 +1,4 @@
+import { accentVars } from "@shared/accent";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
@@ -8,7 +9,7 @@ import type {
 } from "@shared/types";
 import AlbumQr from "../components/AlbumQr";
 import { useIdle } from "../lib/useIdle";
-import { sessionQr } from "../lib/qr";
+import { gifQr, sessionQr } from "../lib/qr";
 import { ShareButtons } from "../components/ShareButtons";
 import PinPad from "../components/PinPad";
 
@@ -29,6 +30,7 @@ export default function Gallery(): React.JSX.Element {
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<SessionRecord | null>(null);
   const [showAlbum, setShowAlbum] = useState(false);
+  const [album, setAlbum] = useState<{ url: string | null; note: string | null }>({ url: null, note: null });
 
   useIdle(settings?.idleResetSec ?? 90, home);
 
@@ -41,6 +43,7 @@ export default function Gallery(): React.JSX.Element {
       setSettings(s);
       setEv(e);
       setSessions(e ? await window.ronbooth.session.list(e.id) : []);
+      if (e && e.albumQr !== false) setAlbum(await window.ronbooth.share.albumLink(e.id));
     })();
   }, []);
 
@@ -68,12 +71,12 @@ export default function Gallery(): React.JSX.Element {
   return (
     <div
       className="screen gallery"
-      style={{ ["--accent" as string]: ev?.accentColor ?? "#e8505b" }}
+      style={accentVars(ev?.accentColor) as React.CSSProperties}
     >
       <header className="gallery-head">
         <h2>Ảnh đã chụp</h2>
         <div className="row">
-          {ev?.albumUrl && (
+          {album.url && (
             <button className="primary" onClick={() => setShowAlbum(true)}>
               Album cả sự kiện
             </button>
@@ -112,11 +115,12 @@ export default function Gallery(): React.JSX.Element {
           )}
         </div>
       )}
-      {showAlbum && ev?.albumUrl && (
+      {showAlbum && album.url && (
         <div className="gallery-detail" onClick={() => setShowAlbum(false)}>
           <div className="album-card" onClick={(e) => e.stopPropagation()}>
             <h2>Album ảnh cả sự kiện</h2>
-            <AlbumQr url={ev.albumUrl} size={320} />
+            <AlbumQr url={album.url} size={320} />
+            {album.note && <p className="hint">{album.note}</p>}
             <p className="hint">
               Điện thoại cần có internet (4G hoặc Wi‑Fi có mạng) để mở album.
             </p>
@@ -178,7 +182,17 @@ function Detail({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [qrNote, setQrNote] = useState<string | null>(null);
-  const [viaDrive, setViaDrive] = useState(false);
+  const [online, setOnline] = useState(false);
+  const [gif, setGif] = useState<string | null>(null);
+  const [gifCode, setGifCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    void window.ronbooth.session.gif(ev.id, rec.id).then(async (g) => {
+      setGif(g);
+      if (g && settings.share.qrSource === "drive")
+        setGifCode(await gifQr(rec.id, 400));
+    });
+  }, [ev.id, rec.id, settings.share.qrSource]);
 
   useEffect(() => {
     void (async () => {
@@ -186,7 +200,7 @@ function Detail({
       setShare(await window.ronbooth.share.info());
       const r = await sessionQr(rec.id, 400, setQrNote);
       setQr(r.qr);
-      setViaDrive(r.viaDrive);
+      setOnline(r.online);
     })();
   }, [ev.id, rec.id]);
 
@@ -225,11 +239,24 @@ function Detail({
       )}
       <div className="gallery-detail" onClick={onClose}>
         <div className="gallery-card" onClick={(e) => e.stopPropagation()}>
-          {img ? (
-            <img className="preview" src={img} alt="" />
-          ) : (
-            <div className="preview ph" />
-          )}
+          <div className={gif ? "pics" : undefined}>
+            {img ? (
+              <img className="preview" src={img} alt="" />
+            ) : (
+              <div className="preview ph" />
+            )}
+            {gif && (
+              <div className="gif-side">
+                <img src={gif} alt="Ảnh GIF" />
+                {gifCode && (
+                  <>
+                    <img className="qr" src={gifCode} alt="QR ảnh GIF" />
+                    <p>Quét mã này để tải ảnh GIF</p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
           <div className="actions">
             <h2>Ảnh lúc {timeOf(rec.createdAt)}</h2>
             {qrNote && <p className="hint">{qrNote}</p>}
@@ -237,7 +264,7 @@ function Detail({
               <>
                 <img className="qr" src={qr} alt="QR" />
                 <p>Quét mã để tải ảnh về điện thoại</p>
-                {!viaDrive && share?.wifiName && (
+                {!online && share?.wifiName && (
                   <p className="wifi">
                     Kết nối Wi‑Fi <b>{share.wifiName}</b>
                     {share.wifiPassword ? (
@@ -282,7 +309,7 @@ function Detail({
               ev={ev}
               qr={qr}
               share={share}
-              viaDrive={viaDrive}
+              online={online}
             />
             {msg && <p>{msg}</p>}
             <button className="ghost" onClick={onClose}>

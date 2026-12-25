@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { TrialBadge } from '../components/License'
 import { useNavigate } from 'react-router-dom'
 import type { BoothEvent } from '@shared/types'
+import { accentVars } from '@shared/accent'
+import { useWelcomeImage, WelcomeImage } from '../components/WelcomeImage'
 import PinPad from '../components/PinPad'
 
 export default function Welcome(): React.JSX.Element {
@@ -11,7 +13,10 @@ export default function Welcome(): React.JSX.Element {
   const taps = useRef<number[]>([])
 
   useEffect(() => {
-    void window.ronbooth.events.current().then(setEv)
+    const load = (): void => void window.ronbooth.events.current().then(setEv)
+    load()
+    // Đổi sự kiện từ xa thì màn chào đổi theo ngay.
+    return window.ronbooth.settings.onChanged(load)
   }, [])
 
   // Chạm 5 lần liên tiếp vào góc trên trái để mở trang quản trị.
@@ -31,8 +36,12 @@ export default function Welcome(): React.JSX.Element {
 
   const limitReached = !!ev && ev.printLimit > 0 && ev.printCount >= ev.printLimit
 
+  const bg = useWelcomeImage(ev?.welcomeImagePath)
+  const hideText = !!bg && !!ev?.welcomeHideText
+
   return (
-    <div className="welcome" style={{ ['--accent' as string]: ev?.accentColor ?? '#e8505b' }} onPointerUp={start}>
+    <div className={`welcome${bg ? ' has-img' : ''}${hideText ? ' no-text' : ''}`} style={accentVars(ev?.accentColor) as React.CSSProperties} onPointerUp={start}>
+      {bg && <WelcomeImage src={bg} dim={ev?.welcomeDim} />}
       <div className="corner" onPointerUp={cornerTap} />
       <button
         className="admin-lock"
@@ -50,9 +59,13 @@ export default function Welcome(): React.JSX.Element {
       </button>
       <TrialBadge />
       <div className="welcome-inner">
-        <div className="brand">RonBooth</div>
-        <h1>{ev?.name ?? 'Chưa chọn sự kiện'}</h1>
-        <p className="sub">{ev?.welcomeText}</p>
+        {!hideText && (
+          <>
+            <div className="brand">RonBooth</div>
+            <h1>{ev?.name ?? 'Chưa chọn sự kiện'}</h1>
+            <p className="sub">{ev?.welcomeText}</p>
+          </>
+        )}
         <div className="tap pulse">Chạm để bắt đầu</div>
         {(ev?.gifMode || ev?.boomerangMode) && (
           <div className="motion-btns">

@@ -39,6 +39,31 @@ export const PRINTER_DRIVERS: PrinterDriverInfo[] = [
     match: ['selphy', 'cp1500', 'cp1300'],
     url: 'https://vn.canon/vi/support',
     note: 'Trên Mac thường không cần cài driver: cắm USB rồi thêm máy in trong Cài đặt máy in.'
+  },
+  // Hai máy A4 dùng để in báo, mở thẳng trang của đúng đời máy; đặt trước dòng Brother chung để nhận đúng.
+  {
+    id: 'brother-t236',
+    brand: 'Brother DCP-T236',
+    models: 'máy in A4 để in báo',
+    match: ['dcp-t236'],
+    url: 'https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=dcpt236_all',
+    note: 'Dùng trên Windows (Brother không liệt kê bản cho Mac). Tải "Full Driver & Software Package". Cài xong chọn máy ở ô Máy in khổ A4.'
+  },
+  {
+    id: 'brother-t530',
+    brand: 'Brother DCP-T530DW',
+    models: 'máy in A4 để in báo',
+    match: ['dcp-t530'],
+    url: 'https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=dcpt530dw_us_eu_as',
+    note: 'Tải "Full Driver & Software Package". Cài xong chọn máy ở ô Máy in khổ A4.'
+  },
+  {
+    id: 'brother',
+    brand: 'Brother khác',
+    models: 'DCP, MFC, HL…',
+    match: ['brother'],
+    url: 'https://support.brother.com/g/b/productsearch.aspx?c=vn&lang=en&content=dl',
+    note: 'Gõ tên máy in trên nhãn máy rồi chọn hệ điều hành.'
   }
 ]
 

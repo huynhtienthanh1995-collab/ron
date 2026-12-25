@@ -1,15 +1,22 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, ShareMenu } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { AlbumStatus, BoothEvent, PaperKind, Settings, Template } from '@shared/types'
-import { paperInches, validateSlots } from '@shared/layout'
+import type { AlbumStatus, BoothEvent, Settings, Template, UploadLink } from '@shared/types'
+import { paperInches, paperOf, validateSlots } from '@shared/layout'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
 import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
+import { ManagerView } from './manager-view'
+import { LiveStream } from './live-stream'
+import { dropMain, remoteState, setAtBooth } from '@shared/remote-allow'
+import { EventCounter } from './event-counter'
+import { RemoteClient } from './remote'
+import { noteError, printerTarget, RemoteRunner } from './remote-run'
 import { issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
@@ -17,10 +24,13 @@ import { winDriverSetup } from './print-win'
 import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
-import { Store } from './store'
+import { dataUrlToBuffer, Store } from './store'
+import { hasExifRotation, keepQrChoice, WebAlbum } from './web-album'
+import { WebInbox } from './web-inbox'
 
 let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
+const counter = new EventCounter(store)
 let updater: Updater
 const license = new License(path.join(app.getPath('userData'), 'license.json'))
 const NOT_LICENSED = 'Hết thời gian dùng thử. Vào Admin > Bản quyền để nhập key.'
@@ -47,21 +57,22 @@ function albumStatus(): AlbumStatus {
 const driveLinks = new Map<string, string>()
 
 /**
- * Link Google Drive của ảnh chính một lượt chụp: chờ app chép ảnh vào thư mục Google Drive,
+ * Link Google Drive của ảnh chính (hoặc GIF ghép từ khung) của một lượt chụp: chờ app chép ảnh vào thư mục Google Drive,
  * rồi chờ Google Drive cho máy tính tải lên và gắn mã file. Ảnh xem được nếu thư mục cha đã chia sẻ
  * "Bất kỳ ai có đường liên kết".
  */
-async function driveLink(sessionId: string): Promise<string | null> {
-  const hit = driveLinks.get(sessionId)
+async function driveLink(sessionId: string, what?: 'gif'): Promise<string | null> {
+  const key = `${sessionId}/${what ?? ''}`
+  const hit = driveLinks.get(key)
   if (hit) return hit
   const rec = store.findSession(sessionId)
   const ev = rec && store.getEvent(rec.eventId)
-  if (!rec || !ev) return null
+  if (!rec || !ev || (what === 'gif' && !rec.gifFile)) return null
   const { folders, originals } = store.getSettings().album
   const roots = folders.filter((f) => f && isGoogleDrivePath(f))
   if (!roots.length) return null
   await albumBusy
-  const name = albumFiles(rec, originals)[0].name
+  const name = albumFiles(rec, originals).find((f) => f.src === (what === 'gif' ? rec.gifFile : rec.compositeFile))!.name
   const files = roots.map((r) => path.join(r, folderName(ev), name))
   if (!files.some((f) => fs.existsSync(f))) await albumJob((fs2, orig) => syncSession(rec, ev, fs2, orig))
   for (const f of files) {
@@ -69,7 +80,7 @@ async function driveLink(sessionId: string): Promise<string | null> {
     const id = await readDriveId(f, 60000)
     if (id) {
       const url = driveFileUrl(id)
-      driveLinks.set(sessionId, url)
+      driveLinks.set(key, url)
       return url
     }
   }
@@ -130,6 +141,117 @@ async function autoDetectCamera(): Promise<void> {
     autoBusy = false
   }
 }
+
+/** Ghi lại lần in khung dải gần nhất để tra khi máy không cắt. */
+function logCut(printer: string | undefined, r: { cut?: string; cutDetail?: string; paper?: string }): void {
+  if (process.platform !== 'win32') return
+  const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, printer ?? '(mặc định)', r.paper ?? '', r.cut ?? '', r.cutDetail ?? ''].join('\n')
+  fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
+}
+
+/** In tờ thử do giao diện vẽ sẵn. */
+async function testPrint(
+  printerName?: string,
+  cupsPageSize?: string,
+  strip?: boolean,
+  inches?: [number, number],
+  image?: string,
+  devmode?: string
+): Promise<{ ok: boolean; error?: string; note?: string }> {
+  const s = store.getSettings()
+  const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
+  try {
+    // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
+    if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
+    fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
+    const size = inches ?? [4, 6]
+    const paper = paperOf(size, strip)
+    const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
+    const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
+    if (strip) logCut(printerName || s.printer.name, r)
+    const note =
+      strip && r.cut === 'on'
+        ? 'đã yêu cầu driver cắt đôi. Nếu tờ in vẫn chưa cắt, bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
+        : strip && (r.cut === 'none' || r.cut === 'error')
+          ? 'app không tự bật được cắt đôi với driver này. Bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
+          : undefined
+    return { ok: true, note }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message }
+  }
+}
+
+/** Lưu cài đặt rồi áp dụng ngay những phần đang chạy. */
+async function applySettings(patch: Partial<Settings>): Promise<void> {
+  const next = store.setSettings(keepQrChoice(store.getSettings(), patch))
+  if (patch.camera?.driver) camera.setKind(next.camera.driver)
+  if (patch.share) await startShare()
+  if (patch.album) for (const ev of store.listEvents()) void linkEventAlbum(ev.id)
+  if (patch.kiosk !== undefined) mainWindow?.setKiosk(patch.kiosk)
+}
+
+function saveEvent(ev: BoothEvent): BoothEvent {
+  const saved = store.saveEvent(ev)
+  void linkEventAlbum(saved.id)
+  return saved
+}
+
+const allow = (): ReturnType<typeof remoteState> => remoteState(store.getSettings().remote, license.session()?.email)
+const runner: RemoteRunner = new RemoteRunner({ allow, account: () => license.session()?.email, store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start(), webAlbum: (id) => web.eventUrl(id) })
+const live: LiveStream = new LiveStream({
+  session: () => license.session(),
+  allowed: () => allow().live,
+  busy: () => runner.busy(),
+  native: () => camera.status().driver !== 'webcam',
+  rotate: () => store.getSettings().camera.rotate ?? 0,
+  watch: (cb) => camera.watch(cb),
+  unwatch: () => camera.unwatch(),
+  webcam: async () => dataUrlToBuffer(await runner.draw<string>({ kind: 'live' })),
+  webcamStop: () => void (mainWindow && runner.draw({ kind: 'live-stop' }).catch(() => undefined)),
+  shrink: (jpeg) => {
+    if (jpeg.length < 50000) return jpeg
+    const img = nativeImage.createFromBuffer(jpeg)
+    return img.isEmpty() ? jpeg : (img.getSize().width > 640 ? img.resize({ width: 640, quality: 'good' }) : img).toJPEG(60)
+  },
+  onWatching: (on) => mainWindow?.webContents.send(IPC.remoteWatching, on)
+})
+const remote = new RemoteClient({
+  session: () => license.session(),
+  enabled: () => allow().enabled,
+  status: () => runner.status(),
+  allow,
+  revoke: () => {
+    store.setSettings({ remote: dropMain(allow()) })
+    mainWindow?.webContents.send(IPC.settingsChanged)
+  },
+  about: () => ({ name: os.hostname(), version: app.getVersion() }),
+  run: (cmd, file) => runner.run(cmd, file)
+})
+
+const web: WebAlbum = new WebAlbum({
+  store,
+  session: () => license.session(),
+  shrink: (jpeg) => {
+    if (jpeg.length < 1_200_000 || hasExifRotation(jpeg)) return jpeg
+    const img = nativeImage.createFromBuffer(jpeg)
+    if (img.isEmpty()) return jpeg
+    const { width, height } = img.getSize()
+    const k = 2400 / Math.max(width, height)
+    return (k < 1 ? img.resize({ width: Math.round(width * k), quality: 'good' }) : img).toJPEG(88)
+  },
+  thumb: (jpeg) => {
+    const img = nativeImage.createFromBuffer(jpeg)
+    if (img.isEmpty()) return jpeg
+    return (img.getSize().width > 480 ? img.resize({ width: 480, quality: 'good' }) : img).toJPEG(78)
+  }
+})
+
+const inbox = new WebInbox(web, (jpeg) => !nativeImage.createFromBuffer(jpeg).isEmpty())
+
+async function adoptWeb(): Promise<void> {
+  if (await web.adoptDefault(() => runner.busy())) mainWindow?.webContents.send(IPC.settingsChanged)
+}
+const manager = new ManagerView(() => mainWindow, () => license.session())
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
 function albumJob(run: (folders: string[], originals: boolean) => Promise<{ copied: number; errors: string[] }>): Promise<AlbumStatus> {
@@ -203,6 +325,10 @@ function createWindow(): void {
   if (process.env.ELECTRON_RENDERER_URL) void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
   mainWindow.on('closed', () => (mainWindow = null))
+  // Giao diện tải lại thì trang quản lý đang mở phải biến mất theo.
+  mainWindow.webContents.on('did-start-navigation', (d) => {
+    if (d.isMainFrame && !d.isSameDocument) manager.hide()
+  })
 }
 
 async function startShare(): Promise<void> {
@@ -224,21 +350,16 @@ function registerIpc(): void {
   ipcMain.handle(IPC.settingsSet, async (_e, patch: Partial<Settings>) => {
     const clean = { ...patch }
     if (!clean.adminPin) delete clean.adminPin
-    const next = store.setSettings(clean)
-    if (patch.camera?.driver) camera.setKind(next.camera.driver)
-    if (patch.share) await startShare()
-    if (patch.album) for (const ev of store.listEvents()) void linkEventAlbum(ev.id)
-    return { ...next, adminPin: '' }
+    // Hỗ trợ từ xa chỉ bật/tắt được qua remoteSetEnabled (có hỏi PIN).
+    delete clean.remote
+    await applySettings(clean)
+    return { ...store.getSettings(), adminPin: '' }
   })
   ipcMain.handle(IPC.settingsCheckPin, (_e, pin: string) => String(pin) === store.getSettings().adminPin)
 
   // Sự kiện
   ipcMain.handle(IPC.eventsList, () => store.listEvents())
-  ipcMain.handle(IPC.eventsSave, (_e, ev: BoothEvent) => {
-    const saved = store.saveEvent(ev)
-    void linkEventAlbum(saved.id)
-    return saved
-  })
+  ipcMain.handle(IPC.eventsSave, (_e, ev: BoothEvent) => saveEvent(ev))
   ipcMain.handle(IPC.eventsRemove, (_e, id: string) => store.removeEvent(id))
   ipcMain.handle(IPC.eventsCurrent, () => store.getEvent(store.getSettings().currentEventId))
   ipcMain.handle(IPC.eventsSetCurrent, (_e, id: string) => void store.setSettings({ currentEventId: id }))
@@ -292,6 +413,21 @@ function registerIpc(): void {
     })
   })
 
+  ipcMain.handle(IPC.templatesPickWelcome, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Chọn hình nền màn hình chờ',
+      filters: [{ name: 'Ảnh', extensions: ['jpg', 'jpeg', 'png'] }],
+      properties: ['openFile']
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    if (nativeImage.createFromPath(r.filePaths[0]).isEmpty()) throw new Error('Không đọc được ảnh này.')
+    const dir = path.join(store.dataDir, 'overlays')
+    fs.mkdirSync(dir, { recursive: true })
+    const dst = path.join(dir, `${Date.now()}-${path.basename(r.filePaths[0])}`)
+    fs.copyFileSync(r.filePaths[0], dst)
+    return dst
+  })
+
   // Máy ảnh
   ipcMain.handle(IPC.cameraStatus, () => camera.status())
   ipcMain.handle(IPC.cameraConnect, () => camera.connect())
@@ -307,7 +443,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cameraSonyDriver, () => installSonyDriver(helperRoot))
   ipcMain.handle(IPC.cameraCapture, async () => {
     requireLicense()
-    return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`
+    try {
+      return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`
+    } catch (e) {
+      noteError(`Chụp lỗi: ${(e as Error).message}`)
+      throw e
+    }
   })
 
   // Lượt chụp
@@ -318,14 +459,31 @@ function registerIpc(): void {
     if (ev) void albumJob((folders, originals) => syncSession(rec, ev, folders, originals))
     return rec
   })
+  ipcMain.handle(IPC.sessionAddGif, (_e, eventId: string, sessionId: string, gif: string) => {
+    const rec = store.addGif(eventId, sessionId, gif)
+    if (rec) web.changed(rec)
+    const ev = rec && store.getEvent(rec.eventId)
+    if (ev) void albumJob((folders, originals) => syncSession(rec, ev, folders, originals))
+    return rec
+  })
+  ipcMain.handle(IPC.sessionGif, (_e, eventId: string, sessionId: string) => {
+    const f = store.getSession(eventId, sessionId)?.gifFile
+    return f && fs.existsSync(f) ? `data:image/gif;base64,${fs.readFileSync(f).toString('base64')}` : null
+  })
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
   ipcMain.handle(IPC.sessionRemove, async (_e, eventId: string, ids: string[]) => {
     let n = 0
-    for (const id of ids) {
-      if (!store.getSession(eventId, id)) continue
-      // Vào Thùng rác chứ không xoá hẳn, lỡ tay còn lấy lại được.
-      await shell.trashItem(store.sessionDir(eventId, id))
-      n++
+    try {
+      for (const id of ids) {
+        const rec = store.getSession(eventId, id)
+        if (!rec) continue
+        // Vào Thùng rác chứ không xoá hẳn, lỡ tay còn lấy lại được.
+        await shell.trashItem(store.sessionDir(eventId, id))
+        web.removed(rec)
+        n++
+      }
+    } finally {
+      counter.forget(eventId)
     }
     return n
   })
@@ -358,12 +516,6 @@ function registerIpc(): void {
   })
 
   // Máy in
-  /** Ghi lại lần in khung dải gần nhất để tra khi máy không cắt. */
-  const logCut = (printer: string | undefined, r: { cut?: string; cutDetail?: string; paper?: string }): void => {
-    if (process.platform !== 'win32') return
-    const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, printer ?? '(mặc định)', r.paper ?? '', r.cut ?? '', r.cutDetail ?? ''].join('\n')
-    fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
-  }
   ipcMain.handle(IPC.printerDriverSetup, async (_e, name?: string, devmode?: string) => {
     if (process.platform !== 'win32') return {}
     try {
@@ -391,11 +543,7 @@ function registerIpc(): void {
     const tpl = store.getTemplate(rec.templateId)
     // Khung dải 2x6 ra máy in thứ 2 (cắt đôi) nếu đã cài; khung riêng của từng khung vẫn được ưu tiên.
     const paper = tpl?.paper ?? '4x6'
-    const alt = paper === '2x6' ? s.printer.strip : paper === '5x7' || paper === '6x8' ? s.printer.sizes?.[paper] : undefined
-    const dest =
-      alt?.name || alt?.cupsPageSize
-        ? { name: alt.name || s.printer.name, size: alt.cupsPageSize, devmode: alt.devmode }
-        : { name: s.printer.name, size: s.printer.cupsPageSize, devmode: paper === '2x6' ? undefined : s.printer.devmode }
+    const dest = printerTarget(s.printer, paper)
     const ownPrinter = input.printerName || tpl?.printerName
     try {
       const r = await printImage({
@@ -403,7 +551,7 @@ function registerIpc(): void {
         orientation: tpl?.orientation ?? 'portrait',
         copies,
         printerName: ownPrinter || dest.name,
-        cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.size),
+        cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.cupsPageSize),
         inches: paperInches(paper),
         strip: paper === '2x6',
         // Cài đặt driver chỉ đúng cho máy in đã lưu.
@@ -411,9 +559,10 @@ function registerIpc(): void {
       })
       if (paper === '2x6') logCut(ownPrinter || dest.name, r)
       const updated = store.addPrints(ev.id, copies)
-      store.updateSession({ ...rec, printed: rec.printed + copies })
+      store.patchSession(ev.id, rec.id, (r) => ({ printed: r.printed + copies }))
       return { ok: true, printCount: updated?.printCount }
     } catch (e) {
+      noteError(`In lỗi: ${(e as Error).message}`)
       return { ok: false, error: (e as Error).message }
     }
   })
@@ -423,7 +572,8 @@ function registerIpc(): void {
     if (process.platform !== 'darwin' || !mainWindow) return false
     const rec = store.getSession(input.eventId, input.sessionId)
     if (!rec || !fs.existsSync(rec.compositeFile)) return false
-    new ShareMenu({ filePaths: [rec.compositeFile] }).popup({ window: mainWindow })
+    const files = [rec.compositeFile, rec.gifFile].filter((f): f is string => !!f && fs.existsSync(f))
+    new ShareMenu({ filePaths: files }).popup({ window: mainWindow })
     return true
   })
   ipcMain.handle(IPC.printerDriverPage, (_e, id: string) => {
@@ -435,32 +585,7 @@ function registerIpc(): void {
       process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.Print-Scanner-Settings.extension' : 'ms-settings:printers'
     )
   )
-  ipcMain.handle(
-    IPC.printerTest,
-    async (_e, printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string) => {
-      const s = store.getSettings()
-      const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
-      try {
-        // Ảnh thử do giao diện vẽ sẵn bằng canvas (cửa sổ ẩn chụp màn hình hay lỗi UnknownVizError trên Mac).
-        if (!image?.startsWith('data:image/')) throw new Error('Thiếu ảnh in thử')
-        fs.writeFileSync(sample, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
-        const size = inches ?? [4, 6]
-        const paper = strip ? '2x6' : (`${size[0]}x${size[1]}` as PaperKind)
-        const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
-        const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
-        if (strip) logCut(printerName || s.printer.name, r)
-        const note =
-          strip && r.cut === 'on'
-            ? 'đã yêu cầu driver cắt đôi. Nếu tờ in vẫn chưa cắt, bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
-            : strip && (r.cut === 'none' || r.cut === 'error')
-              ? 'app không tự bật được cắt đôi với driver này. Bấm "Cài đặt driver" ở trên, bật "2inch cut" rồi bấm OK'
-              : undefined
-        return { ok: true, note }
-      } catch (e) {
-        return { ok: false, error: (e as Error).message }
-      }
-    }
-  )
+  ipcMain.handle(IPC.printerTest, (_e, ...a: Parameters<typeof testPrint>) => testPrint(...a))
 
   ipcMain.handle(IPC.printerModel, (_e, name?: string) => {
     const n = name || store.getSettings().printer.name
@@ -486,16 +611,50 @@ function registerIpc(): void {
     return share.info(s.share.wifiName, s.share.wifiPassword)
   })
   ipcMain.handle(IPC.shareUrlFor, (_e, id: string) => share.urlFor(id))
-  ipcMain.handle(IPC.shareDriveLink, (_e, id: string) => driveLink(id))
+  ipcMain.handle(IPC.shareDriveLink, (_e, id: string, what?: 'gif') => driveLink(id, what))
+  ipcMain.handle(IPC.shareWebLink, (_e, id: string) => web.link(id))
+  ipcMain.handle(IPC.shareWebStatus, () => web.status())
+  ipcMain.handle(IPC.shareAlbumLink, async (_e, id: string) => {
+    const ev = store.getEvent(id)
+    if (!ev) return { url: null, note: null, web: false }
+    if (store.getSettings().share.qrSource === 'web') {
+      const w = await web.eventLink(id)
+      if (w.url) return { ...w, web: true }
+      return { url: ev.albumUrl ?? null, note: w.note, web: false }
+    }
+    return { url: ev.albumUrl ?? null, note: null, web: false }
+  })
+  ipcMain.handle(IPC.shareAlbumPassword, (_e, id: string, password: string) => web.eventPassword(id, password))
+  ipcMain.handle(IPC.shareAlbumRenew, (_e, id: string) => web.renewEvent(id))
 
   // Khách gửi ảnh từ điện thoại
-  ipcMain.handle(IPC.uploadStart, (e) => {
-    const ev = store.getEvent(store.getSettings().currentEventId)
-    return share.openInbox(ev?.name ?? 'RonBooth', (jpeg) => {
-      if (!e.sender.isDestroyed()) e.sender.send(IPC.uploadPhoto, `data:image/jpeg;base64,${jpeg.toString('base64')}`)
-    })
+  ipcMain.handle(IPC.uploadStart, async (e, need: number): Promise<UploadLink | null> => {
+    const s = store.getSettings()
+    const ev = store.getEvent(s.currentEventId)
+    const title = ev?.name ?? 'RonBooth'
+    const tell = (channel: string, value: unknown): void => {
+      if (!e.sender.isDestroyed()) e.sender.send(channel, value)
+    }
+    const photo = (jpeg: Buffer): void => tell(IPC.uploadPhoto, `data:image/jpeg;base64,${jpeg.toString('base64')}`)
+    // Trang trong Wi‑Fi luôn mở sẵn để dùng khi booth mất mạng.
+    const local = share.openInbox(title, photo)
+    if (s.share.enabled && s.share.qrSource === 'web') {
+      const url = await inbox.open(
+        { title, accent: ev?.accentColor, need },
+        {
+          photo,
+          active: () => tell(IPC.uploadChange, null),
+          lost: (on) => local && tell(IPC.uploadChange, on ? { url: local, web: false } : { url, web: true })
+        }
+      )
+      if (url) return { url, web: true }
+    }
+    return local ? { url: local, web: false } : null
   })
-  ipcMain.handle(IPC.uploadStop, () => share.closeInbox())
+  ipcMain.handle(IPC.uploadStop, () => {
+    share.closeInbox()
+    inbox.close()
+  })
 
   // App
   // Album
@@ -524,7 +683,9 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.licenseVerifyCode, async (_e, input: { email: string; code: string; name?: string; phone?: string }) => {
     try {
-      return { ok: true, status: await license.verifyCode(input) }
+      const status = await license.verifyCode(input)
+      void adoptWeb()
+      return { ok: true, status }
     } catch (e) {
       return { ok: false, error: (e as Error).message }
     }
@@ -536,11 +697,32 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateCheck, () => updater.check())
   ipcMain.handle(IPC.updateInstall, () => updater.install())
 
+  ipcMain.handle(IPC.remoteInfo, () => remote.info())
+  ipcMain.handle(IPC.remoteSetEnabled, async (_e, on: boolean, pin: string) => {
+    if (String(pin) !== store.getSettings().adminPin) return 'Sai mã PIN'
+    store.setSettings({ remote: setAtBooth(allow(), 'enabled', on === true) })
+    if (on === true) void remote.poke()
+    else void remote.signOff()
+    return null
+  })
+
+  ipcMain.handle(IPC.remoteSetAllow, (_e, what: 'photos' | 'live', on: boolean, pin: string) => {
+    if (String(pin) !== store.getSettings().adminPin) return 'Sai mã PIN'
+    if (what !== 'photos' && what !== 'live') return 'Không có mục này'
+    if (!allow().enabled) return 'Bật hỗ trợ từ xa trước'
+    store.setSettings({ remote: setAtBooth(allow(), what, on === true) })
+    void remote.poke()
+    return null
+  })
+
+  ipcMain.handle(IPC.managerShow, (_e, r: Rectangle) => manager.show(r))
+  ipcMain.handle(IPC.managerMove, (_e, r: Rectangle) => manager.move(r))
+  ipcMain.handle(IPC.managerHide, () => manager.hide())
+
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)
   ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
-    store.setSettings({ kiosk: on })
-    mainWindow?.setKiosk(on)
+    void applySettings({ kiosk: on })
   })
   ipcMain.handle(IPC.appQuit, () => app.quit())
 }
@@ -549,7 +731,7 @@ app.whenReady().then(async () => {
   updater = new Updater()
   updater.cleanOldDownloads()
   // Cho phép giao diện dùng camera (webcam / HDMI capture).
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'))
   camera.setKind(store.getSettings().camera.driver)
   registerIpc()
   await startShare()
@@ -565,6 +747,12 @@ app.whenReady().then(async () => {
   // Kiểm tra bản mới lúc mở app và mỗi 6 giờ (chỉ báo, không tự cài giữa sự kiện).
   void updater.check()
   setInterval(() => void updater.check(), 6 * 60 * 60 * 1000)
+  void remote.poke()
+  // Gửi tiếp ảnh còn chờ từ lần mở app trước.
+  void web.run()
+  // Máy của công ty tự dùng trang web tải ảnh; tài khoản được đánh dấu sau thì vài phút sau tự đổi.
+  void adoptWeb()
+  setInterval(() => void adoptWeb(), 5 * 60 * 1000)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

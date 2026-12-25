@@ -1,3 +1,4 @@
+import type { RemoteDrawJob, RemoteInfo } from './remote'
 import type { CameraProp, CameraPropKey } from './camera-props'
 import type { UsbPrinter } from './printer-drivers'
 import type {
@@ -11,15 +12,27 @@ import type {
   SessionSaveInput,
   Settings,
   ShareInfo,
-  Template
+  Template,
+  UploadLink,
+  WebAlbumStatus,
+  WebLink
 } from './types'
 
 /** API mà preload đưa ra cho giao diện qua window.ronbooth. */
+export interface ManagerRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface RonBoothApi {
   settings: {
     get(): Promise<Settings>
     set(patch: Partial<Settings>): Promise<Settings>
     checkPin(pin: string): Promise<boolean>
+    /** Cài đặt vừa bị đổi từ xa: các màn đang mở cần đọc lại. */
+    onChanged(cb: () => void): () => void
   }
   events: {
     list(): Promise<BoothEvent[]>
@@ -38,6 +51,8 @@ export interface RonBoothApi {
     readOverlay(path: string): Promise<string | null>
     /** Chọn nhiều ảnh nền (JPG/PNG) cho phông xanh, chép vào thư mục dữ liệu; trả về đường dẫn mới. */
     pickBackgrounds(): Promise<string[]>
+    /** Chọn hình nền màn chờ (JPG/PNG), chép vào thư mục dữ liệu; null nếu bấm huỷ. */
+    pickWelcome(): Promise<string | null>
   }
   camera: {
     status(): Promise<CameraStatus>
@@ -60,10 +75,14 @@ export interface RonBoothApi {
     /** Đưa các lượt chụp vào Thùng rác (lấy lại được). Trả về số lượt đã xoá. */
     remove(eventId: string, sessionIds: string[]): Promise<number>
     save(input: SessionSaveInput): Promise<SessionRecord>
+    /** Thêm GIF (data URL) ghép từ các ảnh của khung vào lượt đã lưu; null nếu lượt đã bị xoá. */
+    addGif(eventId: string, sessionId: string, gif: string): Promise<SessionRecord | null>
     list(eventId: string): Promise<SessionRecord[]>
     openFolder(eventId: string): Promise<void>
     /** Ảnh in của một lượt, thu nhỏ còn cạnh rộng `width` px, dạng data URL (null nếu không có). */
     image(eventId: string, sessionId: string, width: number): Promise<string | null>
+    /** GIF ghép từ các ảnh của khung, null nếu lượt không có. */
+    gif(eventId: string, sessionId: string): Promise<string | null>
     /** Lưu file CSV báo cáo (hỏi nơi lưu). Trả về đường dẫn đã lưu, null nếu huỷ. */
     exportCsv(fileName: string, csv: string): Promise<string | null>
   }
@@ -89,16 +108,27 @@ export interface RonBoothApi {
     restart(): Promise<ShareInfo>
     urlFor(sessionId: string): Promise<string | null>
     /** Link Google Drive của ảnh lượt chụp (chờ chép và đồng bộ xong, tối đa ~1 phút), null nếu không lấy được. */
-    driveLink(sessionId: string): Promise<string | null>
+    driveLink(sessionId: string, what?: 'gif'): Promise<string | null>
+    /** Link trang web tải ảnh (khách dùng 4G), ảnh được đưa lên ở nền. */
+    webLink(sessionId: string): Promise<WebLink>
+    webStatus(): Promise<WebAlbumStatus>
+    /** Link album cả sự kiện cho khách: trang web khi mã QR mở trang web, không thì link Drive hoặc link tự dán. */
+    albumLink(eventId: string): Promise<WebLink & { web: boolean }>
+    /** Mật khẩu để tải tất cả ảnh của sự kiện trên web, trống là tắt. Trả về lỗi, hoặc null nếu xong. */
+    albumPassword(eventId: string, password: string): Promise<string | null>
+    /** Đổi link album trên web, link cũ thôi dùng được. */
+    albumRenew(eventId: string): Promise<WebLink>
     /** Mac: mở menu chia sẻ (AirDrop) với ảnh của lượt chụp. */
     airdrop(input: { sessionId: string; eventId: string }): Promise<boolean>
   }
   /** Khách gửi ảnh từ điện thoại qua mã QR (máy chủ chia sẻ phải đang bật). */
   upload: {
-    /** Mở một "hộp nhận" mới, trả về địa chỉ để làm mã QR; null nếu máy chủ chia sẻ chưa chạy. */
-    start(): Promise<string | null>
+    /** Mở một "hộp nhận" mới cho `need` ảnh, trả về địa chỉ để làm mã QR; null nếu máy chủ chia sẻ chưa chạy. */
+    start(need: number): Promise<UploadLink | null>
     stop(): Promise<void>
     onPhoto(cb: (dataUrl: string) => void): () => void
+    /** Mã QR phải đổi (mất hoặc có lại mạng), hoặc null: khách vừa mở trang hay đang gửi ảnh. */
+    onChange(cb: (link: UploadLink | null) => void): () => void
   }
   /** Album trên Google Drive / NAS qua thư mục đồng bộ. */
   album: {
@@ -127,6 +157,26 @@ export interface RonBoothApi {
     status(): Promise<UpdateStatus>
     check(): Promise<UpdateStatus>
     install(): Promise<UpdateStatus>
+  }
+  /** Hỗ trợ từ xa. */
+  remote: {
+    info(): Promise<RemoteInfo>
+    /** Bật/tắt, cần đúng PIN. Trả về câu báo lỗi hoặc null. */
+    setEnabled(on: boolean, pin: string): Promise<string | null>
+    /** Bật/tắt riêng phần xem ảnh đã chụp hoặc hình trực tiếp từ xa. */
+    setAllow(what: 'photos' | 'live', on: boolean, pin: string): Promise<string | null>
+    /** Báo khi có người bắt đầu / thôi xem hình trực tiếp. */
+    onWatching(cb: (on: boolean) => void): () => void
+    onDraw(cb: (id: number, job: RemoteDrawJob) => void): () => void
+    drawDone(id: number, result: { ok: boolean; value: unknown }): Promise<void>
+    onHome(cb: () => void): () => void
+  }
+  /** Trang quản lý trên máy chủ, chỉ mở được ở máy chính. Vùng hiển thị tính theo px của giao diện. */
+  manager: {
+    /** Trả về câu báo lỗi hoặc null. */
+    show(rect: ManagerRect): Promise<string | null>
+    move(rect: ManagerRect): Promise<void>
+    hide(): Promise<void>
   }
   app: {
     version(): Promise<string>
@@ -163,8 +213,11 @@ export const IPC = {
   cameraFrame: 'camera:frame',
   cameraAuto: 'camera:auto',
   sessionSave: 'session:save',
+  sessionAddGif: 'session:add-gif',
+  sessionGif: 'session:gif',
   shareAirdrop: 'share:airdrop',
   templatesPickBackgrounds: 'templates:pick-backgrounds',
+  templatesPickWelcome: 'templates:pick-welcome',
   sessionExportCsv: 'session:export-csv',
   sessionList: 'session:list',
   sessionRemove: 'session:remove',
@@ -183,9 +236,15 @@ export const IPC = {
   shareRestart: 'share:restart',
   shareUrlFor: 'share:url-for',
   shareDriveLink: 'share:drive-link',
+  shareWebLink: 'share:web-link',
+  shareWebStatus: 'share:web-status',
+  shareAlbumLink: 'share:album-link',
+  shareAlbumPassword: 'share:album-password',
+  shareAlbumRenew: 'share:album-renew',
   uploadStart: 'upload:start',
   uploadStop: 'upload:stop',
   uploadPhoto: 'upload:photo',
+  uploadChange: 'upload:change',
   albumStatus: 'album:status',
   albumPickFolder: 'album:pick-folder',
   albumSyncNow: 'album:sync-now',
@@ -201,6 +260,17 @@ export const IPC = {
   updateStatus: 'update:status',
   updateCheck: 'update:check',
   updateInstall: 'update:install',
+  settingsChanged: 'settings:changed',
+  remoteInfo: 'remote:info',
+  remoteSetEnabled: 'remote:set-enabled',
+  remoteSetAllow: 'remote:set-allow',
+  remoteWatching: 'remote:watching',
+  remoteDraw: 'remote:draw',
+  remoteDrawDone: 'remote:draw-done',
+  remoteHome: 'remote:home',
+  managerShow: 'manager:show',
+  managerMove: 'manager:move',
+  managerHide: 'manager:hide',
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',

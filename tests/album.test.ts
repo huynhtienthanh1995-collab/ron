@@ -39,6 +39,15 @@ describe('album', () => {
     expect(again).toEqual({ copied: 0, skipped: 6, errors: [] })
   })
 
+  it('chép cả GIF từ khung, kể cả khi tắt chép ảnh gốc', async () => {
+    const d = path.join(tmp, 'co-gif')
+    fs.mkdirSync(d)
+    const gifFile = path.join(src, 'ronbooth-gif.gif')
+    fs.writeFileSync(gifFile, 'GIF')
+    expect((await syncSession({ ...rec, gifFile }, ev, [d], false)).copied).toBe(2)
+    expect(fs.readdirSync(path.join(d, folderName(ev))).sort()).toEqual(['20261221-abc-gif.gif', '20261221-abc-in.jpg'])
+  })
+
   it('báo lỗi khi thư mục NAS chưa kết nối, vẫn chép vào thư mục còn lại', async () => {
     const ok = path.join(tmp, 'ok')
     fs.mkdirSync(ok)

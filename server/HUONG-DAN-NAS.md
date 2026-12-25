@@ -36,5 +36,104 @@ Thử trong mạng nhà: mở `http://<IP-của-NAS>:8787/admin` trên trình du
 
 Gửi địa chỉ đó cho Claude để gắn vào app RonBooth.
 
+## Cập nhật máy chủ
+1. Chép đè các file `.mjs`, `Dockerfile`, `package.json`, `package-lock.json` mới vào `docker/ronbooth-license`.
+   Giữ nguyên thư mục `data` và file `docker-compose.yml` đang dùng.
+2. Container Manager → Dự án → `ronbooth-license` → Dừng, rồi Hành động → **Xây dựng (Build)** để tạo lại và chạy.
+3. Mở `/admin`: thấy hai mục **Khách** và **Booth từ xa** là xong.
+
+## Booth từ xa
+Trên booth: Admin → Hệ thống → **Bật hỗ trợ từ xa**, nhập PIN. Booth phải có internet và đã đăng nhập bằng email (mục Bản quyền).
+Sau đó mở `/admin` → **Booth từ xa**, bấm vào booth:
+- **Tổng quan**: tình trạng, máy in, căn chỉnh, in thử, thông số máy ảnh (ISO, khẩu độ, tốc độ, cân bằng trắng...), cập nhật app.
+- **Khung**: thay ảnh PNG, thêm khung, kéo ô ảnh, chọn khung cho sự kiện.
+- **Sự kiện**: đổi sự kiện đang chạy, tạo, sửa, xoá.
+- **Album**: xem ảnh khách chụp. Phải bật riêng trên booth: Admin → Hệ thống → **Cho xem ảnh từ xa**.
+- **Cài đặt**: xoay/lật hình, chia sẻ QR, Wi-Fi, kiosk, mã PIN, mở lại app.
+
+Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở lên.
+
+- Ảnh và file chỉ đi qua bộ nhớ của máy chủ tối đa vài phút, không ghi vào ổ đĩa. Ai có mật khẩu quản lý đều xem được album của booth đã bật.
+
+- Booth tự gọi ra máy chủ, không cần mở cổng ở nơi đặt booth.
+- Lệnh booth chưa nhận trong 2 phút thì tự huỷ. Mỗi lệnh chỉ giao một lần.
+- Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.
+- Không làm được từ xa: booth mất mạng, app không mở, kẹt giấy, bảng cài đặt driver của Windows, nút xoay chế độ và zoom của máy ảnh, thư mục lưu album.
+
+## Đặt khung, màn hình chờ và màu cho nhiều booth cùng lúc
+Mở `/admin` → **Đặt nhiều booth**. Chọn sự kiện, ảnh khung PNG, hình nền màn hình chờ, đánh dấu các booth rồi bấm **Áp dụng**. Kết quả hiện ở từng booth.
+
+- **Màu chủ đạo** đi theo sự kiện: nút và điểm nhấn trên màn hình khách, trang web tải ảnh. App từ 0.1.23 tự đổi chữ sang đen khi màu nhạt; app cũ hơn chỉ có chữ trắng nên màu nhạt được làm đậm hơn.
+- Khung cần booth bản 0.1.10 trở lên, hình nền màn hình chờ cần bản 0.1.22 trở lên. Không phải cập nhật app nếu booth đã ở bản này.
+- Khung đang có trên booth không bị xoá. Chỉ thay ảnh khung trùng tên khi đánh dấu mục đó.
+- Booth mất kết nối vẫn đánh dấu được, khi có mạng lại thì tự áp dụng. Bấm Áp dụng xong là đóng trang được. Khởi động lại máy chủ cũng không mất.
+- Đặt lại cho một booth thì cài đặt mới thay cái đang chờ. Mỗi booth có nút **Huỷ**, và **Thử lại** khi bị lỗi.
+- Quá ngày hết hạn chờ thì tự bỏ. Khi chọn sửa sự kiện đang chạy, booth đã chuyển sang sự kiện khác thì không đổi.
+- Khách đang chụp thì đợi khách chụp xong. App bản cũ: làm phần làm được, hình nền chờ tới khi app được cập nhật.
+- Ảnh đang chờ nằm trong `data/dat-san`, tự dọn khi không còn booth nào cần.
+
+## Hình trực tiếp từ booth
+Booth cần bản 0.1.13 trở lên. Trên booth: Admin → Hệ thống → **Cho xem hình trực tiếp**, nhập PIN. Sau đó mở `/admin` → **Hình trực tiếp**.
+
+- Khoảng 5 hình/giây, còn 3 hình/giây khi khách đang chụp. Mỗi booth tốn chừng 1 đến 2 Mbps tải lên khi có người xem, không ai xem thì không gửi.
+- Máy chủ chỉ giữ khung hình mới nhất trong bộ nhớ, không ghi lại. Mỗi lần xem có ghi vào nhật ký thao tác.
+- Góc trên bên phải màn hình booth hiện biểu tượng máy ảnh nhỏ khi có người xem. Trang tự dừng sau 30 phút.
+
+## Bật hỗ trợ từ xa cho máy phụ ngay từ máy chính
+Booth cần bản 0.1.16 trở lên và đã đăng nhập bằng email. Không phải nhập PIN tại booth.
+
+1. Mở `/admin` bằng trình duyệt → **Khách**, tìm tài khoản của công ty, bấm **Máy của công ty**. Làm một lần cho mỗi tài khoản (booth cùng tài khoản với máy chính thì không cần).
+2. Trên máy chính: RonBooth → Admin → **Quản lý** → **Booth từ xa**. Booth chưa bật hiện ở đầu trang sau khoảng 1 phút, bấm **Bật hỗ trợ từ xa**.
+3. Mở booth đó, phần **Quyền xem từ xa**, bật thêm **xem ảnh** hoặc **xem hình trực tiếp**.
+
+- Chỉ bật được từ app trên máy chính. Vào trang bằng mật khẩu thì không bật thay booth được.
+- Mục nào người ở booth đã tắt thì chỉ bật lại được tại booth, bằng PIN.
+- Tài khoản mới đăng ký luôn chưa có dấu này. Đừng đánh dấu tài khoản ngoài công ty. Bán hoặc cho lại máy thì bỏ dấu, hoặc đăng xuất tài khoản trên máy đó: các mục máy chính đã bật sẽ tự tắt.
+
+## Tổng quan sự kiện
+Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ảnh, tờ in, GIF của từng sự kiện, cộng tất cả booth và riêng từng booth. Chỉ cần booth bật **Hỗ trợ từ xa** và dùng bản mới; mục này không có ảnh của khách.
+
+- Các booth cùng tài khoản, chạy sự kiện **cùng tên và cùng ngày** thì được cộng chung. Nếu tên hoặc ngày khác nhau thì hiện thành hai sự kiện.
+- Booth mất kết nối vẫn giữ số ở lần kết nối cuối, có ghi rõ giờ.
+- Xoá ảnh trong album của booth thì số của lượt đó cũng mất, giống mục Báo cáo trong Admin.
+
+## Mở trang quản lý ngay trong app (máy chính)
+1. Trên máy của bạn: RonBooth 0.1.11 trở lên, Admin → Bản quyền, đăng nhập bằng email và xem **Mã máy**.
+2. Mở `/admin` bằng trình duyệt → **Khách**, tìm đúng mã máy đó, bấm **đặt làm máy chính**.
+3. Trong app, rời Admin rồi vào lại: có mục **Quản lý**, không cần mật khẩu quản lý.
+
+- Quyền gắn với từng máy, không phải cả tài khoản. Bấm **máy chính (bỏ)** là máy đó bị chặn ngay.
+- Đăng xuất rồi đăng nhập lại email trên máy đó thì phải đặt lại.
+- Đổi Gmail gửi mã, mật khẩu và chọn máy chính chỉ làm được khi mở bằng trình duyệt với mật khẩu.
+- Ai vào được Admin trên máy chính đều quản lý được khách, nên đặt PIN riêng cho máy này.
+
+## Trang web tải ảnh cho khách
+Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng email. Khách quét mã QR là mở được trang tải ảnh bằng 4G.
+
+1. Mở `/admin` → **Khách**, bấm **Máy của công ty** cho tài khoản của booth (nếu chưa). Tài khoản khác không đưa ảnh lên NAS được.
+2. Booth bản 0.1.19 trở lên tự chuyển sang **Trang web tải ảnh** trong vài phút, một lần duy nhất, kể cả booth đang dùng Google Drive hoặc Wi‑Fi. Đổi sang cách khác sau đó thì booth giữ nguyên lựa chọn mới. Booth đang tắt chia sẻ QR thì không bị đổi.
+3. Booth bản 0.1.17 và 0.1.18: mở `/admin` → **Booth từ xa**, bấm **Dùng trang web tải ảnh cho mọi booth**. Chỉ các booth đang kết nối và đã bật hỗ trợ từ xa nhận được lệnh.
+
+Đổi riêng từng booth, hoặc đổi số ngày giữ ảnh: Admin → Chia sẻ QR trên booth, hoặc `/admin` → Booth từ xa → Cài đặt.
+
+- Ảnh nằm trong `docker/ronbooth-license/data/albums` trên NAS, mỗi lượt chụp một thư mục tên ngẫu nhiên. Ảnh không tự xoá, kể cả ảnh đã đưa lên trước bản 0.1.21. Muốn tự xoá sau một số ngày thì đặt ở mục Chia sẻ QR của booth (từ 0.1.21), chỉ áp dụng cho lượt chụp mới.
+- Đừng xoá hay đổi tên thư mục trong `data/albums` bằng File Station; muốn xoá một lượt thì xoá trong Admin của booth.
+- **Tải tất cả ảnh của sự kiện:** mở `/admin` → **Ảnh trên web**, bấm **Đặt mật khẩu tải tất cả** (hoặc trên booth 0.1.21: Admin → Sự kiện → Sửa). Trang album khi đó có nút **Tải tất cả ảnh**, ai có mật khẩu thì tải được. File zip chia thành từng phần khoảng 500 MB, gồm `anh-in`, `anh-dong` (GIF) và `anh-le` (từng tấm). Xem album và lưu từng ảnh vẫn không cần mật khẩu.
+- Mỗi lượt có một link ngẫu nhiên, không có trang nào liệt kê. Ai có link thì xem được, nên khách gửi link cho ai là người đó xem được.
+- Booth mất mạng vẫn hiện mã QR, ảnh tự lên khi có mạng lại, kể cả sau khi mở lại app.
+- Xoá ảnh trong Admin của booth thì ảnh trên web cũng bị xoá.
+- Khi chọn **Trang web tải ảnh**, mã QR **Album cả sự kiện** (màn xem ảnh đã chụp) cũng mở trang web, thay cho Google Drive. Ai có link album đều xem được ảnh của mọi khách. Trong Admin → Sự kiện có thể ẩn mã này, chép link gửi chủ tiệc, hoặc đổi link (cần booth và máy chủ 0.1.18 trở lên).
+- Album chỉ có các lượt chụp đã đưa lên web. Mỗi booth có album riêng cho sự kiện của nó.
+- Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi được giữ trong `docker/ronbooth-license/data/khach-gui/<tên sự kiện>/`, đặt tên theo ngày giờ, kể cả khi khách huỷ giữa chừng. Thư mục này không mở được từ web. Xoá lượt chụp trong Admin không xoá ảnh ở đây, cần xoá thì dùng File Station. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
+- Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
+
+### Dùng tên miền riêng cho trang ảnh
+1. Trỏ tên miền phụ (vd. `anh.tenmien.vn`) về NAS, thêm chứng chỉ và một reverse proxy cho tên miền đó về cùng cổng `8787`. Reverse proxy phải giữ nguyên header Host (mặc định của Synology).
+2. Mở `/admin` bằng trình duyệt → **Khách**, nhập tên miền ở ô **Tên miền trang ảnh của khách**, bấm **Kiểm tra và lưu**. Cổng khác 443 thì ghi kèm, vd. `anh.tenmien.vn:8443`.
+
+Tên miền này chỉ mở trang ảnh, không mở trang quản lý. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
+
+- Ổ đĩa NAS còn dưới 100 GB thì trang quản lý hiện lời nhắc. Còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
+
 ## Sao lưu
-Thư mục `data` chứa `db.json` (danh sách khách) và `private.pem`. Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.
+Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh trên web (`albums`, `album-events`) và ảnh khách gửi (`khach-gui`). Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.

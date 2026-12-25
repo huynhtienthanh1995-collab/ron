@@ -89,6 +89,8 @@ interface LicenseFile {
   server?: string
   /** Tài khoản email đã đăng nhập trên máy chủ. */
   account?: { email: string; token: string }
+  /** Máy chủ báo máy này là máy chính. */
+  manager?: boolean
 }
 
 /**
@@ -145,7 +147,7 @@ export class License {
     const t = Math.max(now, d.lastSeen ?? 0)
     if (t - (d.lastSeen ?? 0) > 60000 && (d.key || d.trialStart)) this.write({ ...d, lastSeen: t })
     const server = this.server(d) || undefined
-    const base = { machineCode: this.code, name: d.name, phone: d.phone, email: d.account?.email, server }
+    const base = { machineCode: this.code, name: d.name, phone: d.phone, email: d.account?.email, manager: !!d.account && d.manager === true, server }
     if (d.key) {
       const r = verifyKey(d.key, this.code, t, this.publicKey)
       const p = r.payload
@@ -161,6 +163,13 @@ export class License {
     const endsAt = start + TRIAL_DAYS * DAY
     if (t < endsAt) return { ...base, state: 'trial', trialEndsAt: endsAt, daysLeft: Math.ceil((endsAt - t) / DAY) }
     return { ...base, state: 'expired', trialEndsAt: endsAt }
+  }
+
+  /** Tài khoản đang đăng nhập trên máy này, dùng cho hỗ trợ từ xa. */
+  session(): { server: string; email: string; token: string; machineCode: string } | null {
+    const d = this.read()
+    const server = this.server(d)
+    return d.account && server ? { server, ...d.account, machineCode: this.code } : null
   }
 
   private async call(path: string, body: object): Promise<Record<string, unknown>> {
@@ -182,6 +191,15 @@ export class License {
     return j
   }
 
+  /** Key nhập tay (không gắn tài khoản) còn hạn thì giữ, không để key dùng thử của tài khoản thay mất. */
+  private pickKey(next: string): string {
+    const old = this.read().key
+    if (!old) return next
+    const a = verifyKey(old, this.code, Date.now(), this.publicKey)
+    const b = verifyKey(next, this.code, Date.now(), this.publicKey)
+    return a.ok && !a.payload.a && !a.payload.t && (!b.ok || b.payload.t) ? old : next
+  }
+
   /** Gửi mã 6 số vào email. */
   async requestCode(email: string): Promise<void> {
     await this.call('/api/auth/request', { email })
@@ -190,8 +208,8 @@ export class License {
   /** Xác nhận mã: đăng nhập tài khoản, nhận key (dùng thử hoặc bản quyền) cho máy này. */
   async verifyCode(input: { email: string; code: string; name?: string; phone?: string }): Promise<LicenseStatus> {
     const j = await this.call('/api/auth/verify', { ...input, machineCode: this.code })
-    const acc = j.account as { email: string }
-    this.write({ ...this.read(), key: String(j.key), account: { email: acc.email, token: String(j.token) }, name: input.name ?? this.read().name, phone: input.phone ?? this.read().phone })
+    const acc = j.account as { email: string; manager?: boolean }
+    this.write({ ...this.read(), key: this.pickKey(String(j.key)), manager: acc.manager === true, account: { email: acc.email, token: String(j.token) }, name: input.name ?? this.read().name, phone: input.phone ?? this.read().phone })
     return this.status()
   }
 
@@ -201,13 +219,14 @@ export class License {
     if (!d.account) return this.status()
     try {
       const j = await this.call('/api/license/refresh', { ...d.account, machineCode: this.code })
-      this.write({ ...this.read(), key: String(j.key) })
+      this.write({ ...this.read(), key: this.pickKey(String(j.key)), manager: (j.account as { manager?: boolean })?.manager === true })
     } catch (e) {
       const status = (e as { status?: number }).status
       // Bị khoá hoặc phiên không còn hợp lệ: bỏ key để app khoá lại.
       if (status === 401 || status === 403) {
         const cur = this.read()
         delete cur.key
+        delete cur.manager
         if (status === 401) delete cur.account
         this.write(cur)
       }
@@ -219,6 +238,7 @@ export class License {
     const d = this.read()
     delete d.account
     delete d.key
+    delete d.manager
     this.write(d)
     return this.status()
   }

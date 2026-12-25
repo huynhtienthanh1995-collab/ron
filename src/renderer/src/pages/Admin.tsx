@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
-import { paperLabel } from '@shared/layout'
+import { paperInches, paperLabel, paperOf } from '@shared/layout'
 import type { PrintAdjust } from '@shared/print-adjust'
 import { ReportTab } from '../components/Report'
 import { CameraControls } from '../components/CameraControls'
@@ -8,20 +8,29 @@ import { PrintAdjustBox } from '../components/PrintAdjust'
 import { PrinterDrivers } from '../components/PrinterDrivers'
 import { UpdateBadge, UpdateSection } from '../components/Update'
 import { LicenseTab } from '../components/License'
+import { WelcomeImageEditor } from '../components/WelcomeImage'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template } from '@shared/types'
+import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template, WebAlbumStatus, WebLink } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
+import { testPage } from '../lib/test-page'
+import { RemoteSection } from '../components/Remote'
+import { ManagerTab } from '../components/Manager'
 
 const isWin = navigator.userAgent.includes('Windows')
 
 export default function Admin(): React.JSX.Element {
   const nav = useNavigate()
   const [version, setVersion] = useState('')
+  const [manager, setManager] = useState(false)
   useEffect(() => {
     void window.ronbooth.app.version().then(setVersion)
+    const { license } = window.ronbooth
+    void license.status().then((s) => setManager(s.manager === true))
+    // Hỏi lại máy chủ để thấy ngay khi máy này vừa được đặt làm máy chính hoặc vừa bị bỏ quyền.
+    void license.refresh().then((s) => setManager(s.manager === true))
   }, [])
   return (
     <div className="admin">
@@ -41,6 +50,7 @@ export default function Admin(): React.JSX.Element {
         <NavLink to="/admin/album">Album Drive / NAS</NavLink>
         <NavLink to="/admin/license">Bản quyền</NavLink>
         <NavLink to="/admin/system">Hệ thống</NavLink>
+        {manager && <NavLink to="/admin/manager">Quản lý</NavLink>}
         <div className="spacer" />
         <button className="primary" onClick={() => nav('/')}>
           Vào chế độ chụp
@@ -59,6 +69,7 @@ export default function Admin(): React.JSX.Element {
           <Route path="album" element={<AlbumTab />} />
           <Route path="license" element={<LicenseTab />} />
           <Route path="system" element={<SystemTab />} />
+          {manager && <Route path="manager" element={<ManagerTab />} />}
         </Routes>
       </main>
     </div>
@@ -68,7 +79,9 @@ export default function Admin(): React.JSX.Element {
 function useSettings(): [Settings | null, (p: Partial<Settings>) => Promise<void>, () => Promise<void>] {
   const [s, setS] = useState<Settings | null>(null)
   useEffect(() => {
-    void window.ronbooth.settings.get().then(setS)
+    const load = (): void => void window.ronbooth.settings.get().then(setS)
+    load()
+    return window.ronbooth.settings.onChanged(load)
   }, [])
   const save = async (p: Partial<Settings>): Promise<void> => setS(await window.ronbooth.settings.set(p))
   const reload = async (): Promise<void> => setS(await window.ronbooth.settings.get())
@@ -175,6 +188,7 @@ function EventsTab(): React.JSX.Element {
   }
   useEffect(() => {
     void load()
+    return window.ronbooth.settings.onChanged(() => void load())
   }, [])
 
   const blank = (): BoothEvent => ({
@@ -239,18 +253,24 @@ function EventsTab(): React.JSX.Element {
             <input type="number" min={0} value={edit.printLimit} onChange={(e) => set('printLimit', Number(e.target.value))} />
           </label>
         </div>
+        <WelcomeImageEditor value={edit} onChange={(p) => setEdit((e) => e && { ...e, ...p })} />
         <label className="check">
           <input type="checkbox" checked={!!edit.phoneUpload} onChange={(e) => set('phoneUpload', e.target.checked)} />
           Cho khách in ảnh từ điện thoại (nút &quot;In ảnh từ điện thoại&quot; trên màn chào, khách quét mã QR để gửi ảnh; cần bật chia sẻ QR)
         </label>
         <label>
-          Link album cả sự kiện cho khách. Để trống: nếu đã chọn thư mục Google Drive ở tab Album, app tự tạo thư mục sự kiện và tự điền link
+          Link album cả sự kiện cho khách (không dùng khi mã QR đang mở trang web tải ảnh). Để trống: nếu đã chọn thư mục Google Drive ở tab Album, app tự tạo thư mục sự kiện và tự điền link
           sau khi lưu (vài giây). Có thể dán link khác (Synology Photos…)
           <input
             placeholder="https://drive.google.com/drive/folders/…"
             value={edit.albumUrl ?? ''}
             onChange={(e) => setEdit({ ...edit, albumUrl: e.target.value.trim() || undefined, albumAuto: false })}
           />
+        </label>
+        {events.some((e) => e.id === edit.id) && <EventWebAlbum eventId={edit.id} />}
+        <label className="check">
+          <input type="checkbox" checked={edit.albumQr !== false} onChange={(e) => set('albumQr', e.target.checked)} />
+          Cho khách thấy mã QR album cả sự kiện (ai quét được đều xem được ảnh của mọi khách; tắt thì bạn tự gửi link)
         </label>
         <label className="check">
           <input type="checkbox" checked={edit.guestGallery !== false} onChange={(e) => set('guestGallery', e.target.checked)} />
@@ -265,6 +285,10 @@ function EventsTab(): React.JSX.Element {
           <label className="check">
             <input type="checkbox" checked={edit.shootCrop !== false} onChange={(e) => set('shootCrop', e.target.checked)} />
             Cắt hình xem trước đúng tỉ lệ ô ảnh của khung (khách thấy đúng phần sẽ in)
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={edit.shootFrame !== false} onChange={(e) => set('shootFrame', e.target.checked)} />
+            Hiện khung lên hình lúc chụp để canh góc (khung có ảnh PNG; hình tự cắt theo ô ảnh)
           </label>
           <label className="check">
             <input type="checkbox" checked={edit.shootFlash !== false} onChange={(e) => set('shootFlash', e.target.checked)} />
@@ -361,6 +385,10 @@ function EventsTab(): React.JSX.Element {
         <GreenScreenEditor value={edit.greenScreen} onChange={(g) => set('greenScreen', g)} settings={gsSettings} />
         <fieldset>
           <legend>Ảnh động</legend>
+          <label className="check">
+            <input type="checkbox" checked={edit.frameGif !== false} onChange={(e) => set('frameGif', e.target.checked)} />
+            Khung có từ 2 ảnh: tạo thêm ảnh GIF từ các ảnh vừa chụp, khách tải cùng ảnh in
+          </label>
           <label className="check">
             <input type="checkbox" checked={!!edit.gifMode} onChange={(e) => set('gifMode', e.target.checked)} />
             Nút &quot;Ảnh GIF&quot; trên màn chào (chụp 4 tấm nối thành ảnh động)
@@ -508,6 +536,7 @@ function TemplatesTab(): React.JSX.Element {
   useEffect(() => {
     void load()
     void window.ronbooth.events.current().then(setEv)
+    return window.ronbooth.settings.onChanged(() => void load())
   }, [])
 
   if (edit)
@@ -753,18 +782,18 @@ function PrinterTab(): React.JSX.Element {
           onChange={(v) => void save({ printer: { ...s.printer, strip: v.name || v.cupsPageSize ? v : undefined } })}
           emptyLabel="Không dùng (in ra máy in chính)"
         />
-        {(['5x7', '6x8'] as const).map((k) => (
+        {(['5x7', '6x8', 'A4'] as const).map((k) => (
           <PrinterBox
             key={k}
             title={`Máy in khổ ${k}`}
-            sub={`Khung ${k} (${k === '5x7' ? '13x18' : '15x20'} cm)`}
+            sub={k === 'A4' ? 'Khung A4 để in báo (21x29,7 cm)' : `Khung ${k} (${k === '5x7' ? '13x18' : '15x20'} cm)`}
             printers={printers}
             value={s.printer.sizes?.[k] ?? {}}
             onChange={(v) =>
               void save({ printer: { ...s.printer, sizes: { ...s.printer.sizes, [k]: v.name || v.cupsPageSize ? v : undefined } } })
             }
             emptyLabel="Không dùng (in ra máy in chính)"
-            inches={k === '5x7' ? [5, 7] : [6, 8]}
+            inches={paperInches(k)}
             {...adjust(k)}
           />
         ))}
@@ -773,38 +802,12 @@ function PrinterTab(): React.JSX.Element {
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:
         trên Mac chọn cùng máy in, khổ giấy có &quot;div2&quot; (cắt đôi) cho máy in thứ 2. Trên Windows app tự bật cắt đôi cho khung dải và tắt cho khung khác.
         Nếu máy vẫn không cắt, bấm Cài đặt driver ở máy in thứ 2, bật &quot;2inch cut&quot;; ở máy in chính cũng bấm Cài đặt driver và để &quot;2inch cut&quot; tắt. Khung nào đã chọn &quot;Máy in riêng&quot; trong mục Khung ảnh
-        thì vẫn theo máy in riêng đó.
+        thì vẫn theo máy in riêng đó. Khung A4 cần máy in có khổ A4; máy in thường chừa lề trắng khoảng 3 mm nên viền khung sát mép sẽ mất:
+        thu nhỏ khung trong Căn chỉnh khi in (thử 96%), hoặc bấm Cài đặt driver ở ô Máy in khổ A4 rồi bật &quot;Borderless&quot; để in tràn viền.
       </p>
       <PrinterDrivers onChanged={() => void window.ronbooth.printer.list().then(setPrinters)} />
     </div>
   )
-}
-
-/** Vẽ tờ in thử (khung viền + chữ), dải 2x6 thì vẽ 2 dải cạnh nhau để xem dao cắt. */
-function testPage([iw, ih]: [number, number], strip: boolean): string {
-  const c = document.createElement('canvas')
-  c.width = iw * 300
-  c.height = ih * 300
-  const g = c.getContext('2d')!
-  g.fillStyle = '#fff'
-  g.fillRect(0, 0, c.width, c.height)
-  g.strokeStyle = '#000'
-  g.fillStyle = '#000'
-  g.lineWidth = 24
-  g.textAlign = 'center'
-  g.textBaseline = 'middle'
-  const cols = strip ? 2 : 1
-  const w = c.width / cols
-  for (let i = 0; i < cols; i++) {
-    g.strokeRect(i * w + 12, 12, w - 24, c.height - 24)
-    g.save()
-    g.translate(i * w + w / 2, c.height / 2)
-    if (strip) g.rotate(Math.PI / 2)
-    g.font = 'bold 90px sans-serif'
-    g.fillText(strip ? `Dải ${i + 1} - in thử cắt đôi` : `RonBooth - in thử ${iw}x${ih}`, 0, 0)
-    g.restore()
-  }
-  return c.toDataURL('image/jpeg', 0.92)
 }
 
 function PrinterBox({
@@ -908,12 +911,102 @@ function PrinterBox({
         In thử
       </button>
       {msg && <p>{msg}</p>}
-      <PrintAdjustBox paper={strip ? '2x6' : inches ? (inches[0] === 5 ? '5x7' : '6x8') : '4x6'} value={adjust} onChange={onAdjust} onTest={test} />
+      <PrintAdjustBox paper={paperOf(inches ?? [4, 6], strip)} value={adjust} onChange={onAdjust} onTest={test} />
+    </div>
+  )
+}
+
+/** Link album cả sự kiện trên trang web: chép gửi chủ tiệc, hoặc đổi link khi lỡ gửi nhầm. */
+function EventWebAlbum({ eventId }: { eventId: string }): React.JSX.Element | null {
+  const [link, setLink] = useState<WebLink | null>(null)
+  const [pw, setPw] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    void window.ronbooth.settings.get().then(async (s) => {
+      if (s.share.qrSource !== 'web') return
+      const r = await window.ronbooth.share.albumLink(eventId)
+      setLink(r.web ? r : { url: null, note: r.note })
+    })
+  }, [eventId])
+  if (!link) return null
+  const savePassword = async (password: string): Promise<void> => {
+    const err = await window.ronbooth.share.albumPassword(eventId, password)
+    setMsg(err ?? (password ? 'Đã lưu mật khẩu. Trang album có nút Tải tất cả ảnh.' : 'Đã tắt nút tải tất cả ảnh.'))
+    if (err) return
+    setPw('')
+    setLink({ ...link, download: !!password })
+  }
+  return (
+    <div>
+      <p className="hint">Album cả sự kiện trên trang web, gồm các lượt chụp đã đưa lên web:</p>
+      {link.url && (
+        <div className="row">
+          <code className="album-link">{link.url}</code>
+          <button
+            className="ghost"
+            onClick={() => void navigator.clipboard.writeText(link.url!).then(() => setMsg('Đã chép link.'), () => setMsg('Không chép được, hãy chọn link rồi chép tay.'))}
+          >
+            Chép link
+          </button>
+          <button
+            className="ghost"
+            onClick={async () => {
+              if (!window.confirm('Đổi link album? Link và mã QR album cũ sẽ không mở được nữa.')) return
+              const r = await window.ronbooth.share.albumRenew(eventId)
+              setLink({ ...link, url: r.url, note: null })
+              setMsg(r.note ?? 'Đã đổi link album.')
+            }}
+          >
+            Đổi link
+          </button>
+        </div>
+      )}
+      {link.url && !link.note && (
+        <>
+          <label>
+            Mật khẩu để tải tất cả ảnh của album một lần ({link.download ? 'đang bật, nhập để đổi' : 'chưa đặt nên nút tải tất cả đang ẩn'})
+            <input type="text" value={pw} maxLength={100} placeholder="Ít nhất 6 ký tự" onChange={(e) => setPw(e.target.value)} />
+          </label>
+          <div className="row">
+            <button className="ghost" disabled={pw.trim().length < 6} onClick={() => void savePassword(pw.trim())}>
+              Lưu mật khẩu
+            </button>
+            {link.download && (
+              <button className="ghost" onClick={() => void savePassword('')}>
+                Tắt tải tất cả
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {link.note && <p className="err">{link.note}</p>}
+      {msg && <p className="hint">{msg}</p>}
     </div>
   )
 }
 
 // ---------------- Chia sẻ ----------------
+/** Tình trạng gửi ảnh lên trang web, tự làm mới. */
+function WebStatus(): React.JSX.Element | null {
+  const [st, setSt] = useState<WebAlbumStatus | null>(null)
+  useEffect(() => {
+    const load = (): void => void window.ronbooth.share.webStatus().then(setSt)
+    load()
+    const t = setInterval(load, 3000)
+    return () => clearInterval(t)
+  }, [])
+  if (!st) return null
+  if (!st.signedIn) return <p className="err">Booth chưa đăng nhập bằng email, vào tab Bản quyền để đăng nhập.</p>
+  return (
+    <>
+      {st.error && <p className="err">{st.error}</p>}
+      <p className={st.waiting ? 'hint' : 'ok'}>
+        {st.waiting ? `Còn ${st.waiting} lượt chụp đang chờ đưa lên web.` : st.lastOk ? 'Mọi lượt chụp đã lên web.' : 'Không có lượt chụp nào đang chờ.'}
+      </p>
+    </>
+  )
+}
+
 function ShareTab(): React.JSX.Element {
   const [s, save] = useSettings()
   const [info, setInfo] = useState<ShareInfo | null>(null)
@@ -926,6 +1019,9 @@ function ShareTab(): React.JSX.Element {
   useEffect(() => {
     if (s && !draft) setDraft(s.share)
   }, [s, draft])
+  // Booth vừa được chuyển sang trang web trong lúc đang mở mục này: bấm Lưu không được đổi ngược lại.
+  const source = s?.share.qrSource
+  useEffect(() => setDraft((d) => d && { ...d, qrSource: source }), [source])
   useEffect(() => {
     if (!info?.wifiName) return setQr(null)
     // Mã QR Wi‑Fi chuẩn: điện thoại quét là tự kết nối.
@@ -948,9 +1044,35 @@ function ShareTab(): React.JSX.Element {
       <fieldset>
         <legend>Mã QR từng tấm ảnh mở tới</legend>
         <label className="check">
-          <input type="radio" checked={draft.qrSource !== 'drive'} onChange={() => setDraft({ ...draft, qrSource: 'local' })} />
+          <input type="radio" checked={(draft.qrSource ?? 'local') === 'local'} onChange={() => setDraft({ ...draft, qrSource: 'local' })} />
           Trang tải ảnh trên máy này: khách phải vào cùng Wi‑Fi, không cần internet
         </label>
+        <label className="check">
+          <input type="radio" checked={draft.qrSource === 'web'} onChange={() => setDraft({ ...draft, qrSource: 'web' })} />
+          Trang web tải ảnh: khách dùng 4G hay Wi‑Fi nào cũng mở được
+        </label>
+        {draft.qrSource === 'web' && (
+          <>
+            <p className="hint">
+              Mỗi lượt chụp có một link riêng, chỉ người có mã QR mới mở được. Booth cần có internet và đã đăng nhập ở tab Bản quyền. Mất mạng thì mã QR
+              vẫn hiện, ảnh tự lên khi có mạng lại. Ảnh lẻ được thu nhỏ còn cạnh dài 2400 px. Xoá ảnh trong Admin thì ảnh trên web cũng bị xoá.
+              Đổi thời gian giữ ảnh chỉ áp dụng cho lượt chụp mới.
+            </p>
+            <label>
+              Giữ ảnh trên web
+              <select value={draft.webKeepDays ?? 0} onChange={(e) => setDraft({ ...draft, webKeepDays: Number(e.target.value) })}>
+                {[...new Set([0, 30, 90, 180, 365, draft.webKeepDays ?? 0])]
+                  .sort((a, b) => a - b)
+                  .map((d) => (
+                    <option key={d} value={d}>
+                      {d ? `${d} ngày rồi tự xoá` : 'Không tự xoá'}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <WebStatus />
+          </>
+        )}
         <label className="check">
           <input type="radio" checked={draft.qrSource === 'drive'} onChange={() => setDraft({ ...draft, qrSource: 'drive' })} />
           Ảnh trên Google Drive: khách dùng 4G hay Wi‑Fi nào cũng mở được
@@ -983,7 +1105,7 @@ function ShareTab(): React.JSX.Element {
           await save({ share: draft })
           setInfo(await window.ronbooth.share.restart())
           setSaved(
-            `Đã lưu lúc ${new Date().toLocaleTimeString('vi-VN')}. Mã QR từng ảnh sẽ mở ${draft.qrSource === 'drive' ? 'ảnh trên Google Drive' : 'trang tải ảnh trên máy này'}.`
+            `Đã lưu lúc ${new Date().toLocaleTimeString('vi-VN')}. Mã QR từng ảnh sẽ mở ${draft.qrSource === 'drive' ? 'ảnh trên Google Drive' : draft.qrSource === 'web' ? 'trang web tải ảnh' : 'trang tải ảnh trên máy này'}.`
           )
         }}
       >
@@ -1096,7 +1218,10 @@ function GalleryTab(): React.JSX.Element {
                 <SessionThumb rec={s} />
               </td>
               <td>{new Date(s.createdAt).toLocaleString('vi-VN')}</td>
-              <td>{s.photoFiles.length}</td>
+              <td>
+                {s.photoFiles.length}
+                {s.gifFile ? ' + GIF' : ''}
+              </td>
               <td>{s.printed}</td>
               <td>
                 <code>{s.id}</code>
@@ -1132,6 +1257,7 @@ function SystemTab(): React.JSX.Element {
     <div className="panel">
       <h2>Hệ thống</h2>
       <UpdateSection />
+      <RemoteSection />
       <label>
         Tự quay về màn chào sau (giây không thao tác)
         <input type="number" min={15} value={s.idleResetSec} onChange={(e) => void save({ idleResetSec: Number(e.target.value) })} />

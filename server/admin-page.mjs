@@ -1,4 +1,11 @@
 // Trang quản lý khách (một file HTML, gọi API bằng mật khẩu quản lý).
+import { boothsCss, boothsJs } from './admin-booths.mjs'
+import { bulkCss, bulkJs } from './admin-bulk.mjs'
+import { editorCss, editorJs } from './admin-editor.mjs'
+import { liveCss, liveJs } from './admin-live.mjs'
+import { statsCss, statsJs } from './admin-stats.mjs'
+import { webCss, webJs } from './admin-web.mjs'
+
 export const adminPage = () => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RonBooth · Quản lý khách</title>
@@ -16,15 +23,31 @@ th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vert
 .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}.trial{background:#3a2a10;color:#ffb347}.lic{background:#103a22;color:#5fe39a}.exp{background:#3a1414;color:#ff8a8a}.off{background:#333;color:#aaa}
 .small{color:var(--muted);font-size:12px}.acts{display:flex;flex-wrap:wrap;gap:6px}.acts button{padding:4px 9px;font-size:13px}
 code{font-size:12px}
-</style></head><body>
+.ask{background:var(--panel);color:#eee;border:1px solid var(--line);border-radius:14px;padding:20px;width:min(380px,90vw)}.ask::backdrop{background:rgba(0,0,0,.6)}.ask form,.ask label{display:flex;flex-direction:column;gap:12px}
+${boothsCss}${editorCss}${liveCss}${statsCss}${webCss}${bulkCss}</style></head><body>
 <div id="app"></div>
 <script>
 const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d }
+// Tên, email, tên máy in... do máy khách gửi lên: luôn đổi ký tự HTML trước khi đưa vào trang.
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
 const fmt = (t) => t ? new Date(t).toLocaleDateString('vi-VN') : ''
 let pw = sessionStorage.getItem('pw') || ''
+/** Trang đang mở trong app RonBooth của máy chính: app tự gắn phiên đăng nhập, không cần mật khẩu. */
+let viaApp = false
+/** Hỏi một dòng chữ (app RonBooth không có hộp prompt của trình duyệt). Bấm Huỷ thì trả về null. */
+function askText(title, value) {
+  return new Promise((done) => {
+    const d = $('<dialog class="ask"><form method="dialog"><label>' + esc(title) + '<input value="' + esc(value) + '"></label><div class="acts"><button class="pri" value="ok">Đồng ý</button><button value="" formnovalidate>Huỷ</button></div></form></dialog>').firstChild
+    d.onclose = () => { d.remove(); done(d.returnValue === 'ok' ? d.querySelector('input').value : null) }
+    document.body.append(d)
+    d.showModal()
+    d.querySelector('input').select()
+  })
+}
 async function call(method, url, body) {
   const r = await fetch(url, { method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + pw }, body: body ? JSON.stringify(body) : undefined })
   const j = await r.json()
+  if (r.status === 429) { stopBooths(); login(j.error); throw new Error('429') }
   if (r.status === 401) { sessionStorage.removeItem('pw'); pw = ''; login('Sai mật khẩu'); throw new Error('401') }
   if (!r.ok) { alert(j.error); throw new Error(j.error) }
   return j
@@ -46,18 +69,38 @@ async function setup() {
 async function settings() {
   const s = await call('GET', '/api/admin/settings')
   const box = $('<div style="background:var(--panel);border-radius:12px;padding:16px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;max-width:640px"><b>Gmail gửi mã cho khách</b>'
-    + '<div class="small">' + (s.smtpSet ? 'Đang gửi bằng <b>' + s.smtpUser + '</b>. Nhập lại bên dưới nếu muốn đổi.' : '<span style="color:#ffb347">Chưa cài: khách chưa nhận được mã.</span>') + ' Mật khẩu ứng dụng (16 ký tự) tạo ở <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color:var(--acc)">myaccount.google.com/apppasswords</a>, tài khoản phải bật xác minh 2 bước.</div>'
-    + '<input id="su" placeholder="Địa chỉ Gmail" value="' + s.smtpUser + '"><input id="sp" type="password" placeholder="Mật khẩu ứng dụng 16 ký tự"><div><button class="pri" id="ss">Lưu và gửi thư thử</button> <span class="small" id="sm"></span></div></div>').firstChild
+    + '<div class="small">' + (s.smtpSet ? 'Đang gửi bằng <b>' + esc(s.smtpUser) + '</b>. Nhập lại bên dưới nếu muốn đổi.' : '<span style="color:#ffb347">Chưa cài: khách chưa nhận được mã.</span>') + ' Mật khẩu ứng dụng (16 ký tự) tạo ở <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color:var(--acc)">myaccount.google.com/apppasswords</a>, tài khoản phải bật xác minh 2 bước.</div>'
+    + '<input id="su" placeholder="Địa chỉ Gmail" value="' + esc(s.smtpUser) + '"><input id="sp" type="password" placeholder="Mật khẩu ứng dụng 16 ký tự"><div><button class="pri" id="ss">Lưu và gửi thư thử</button> <span class="small" id="sm"></span></div></div>').firstChild
   box.querySelector('#ss').onclick = async () => {
     box.querySelector('#sm').textContent = 'Đang gửi thử…'
     try { await call('POST', '/api/admin/smtp', { user: box.querySelector('#su').value, pass: box.querySelector('#sp').value }); box.querySelector('#sm').textContent = 'Đã lưu. Kiểm tra hộp thư để thấy thư thử.' } catch { box.querySelector('#sm').textContent = '' }
   }
-  return box
+  const g = $('<div style="background:var(--panel);border-radius:12px;padding:16px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;max-width:640px"><b>Tên miền trang ảnh của khách</b>'
+    + '<div class="small">Mã QR của khách mở tên miền này thay cho địa chỉ máy chủ. Cần trỏ tên miền phụ và cài reverse proxy trên NAS trước. Mã QR đã phát vẫn dùng được. Để trống là dùng địa chỉ máy chủ.</div>'
+    + '<input id="gu" placeholder="anh.tenmien.vn" value="' + esc(s.guestUrl) + '"><div><button class="pri" id="gs">Kiểm tra và lưu</button> <span class="small" id="gm"></span></div></div>').firstChild
+  g.querySelector('#gs').onclick = async () => {
+    const say = (t) => { g.querySelector('#gm').textContent = t }
+    const url = g.querySelector('#gu').value
+    say('Đang kiểm tra…')
+    try {
+      let r = await call('POST', '/api/admin/guest-url', { url })
+      if (!r.ok) {
+        if (!confirm('NAS chưa mở được tên miền này. Nếu lưu mà tên miền chưa chạy thì khách sẽ không xem được ảnh. Hãy thử mở bằng điện thoại dùng 4G trước. Vẫn lưu?')) return say('Chưa lưu.')
+        r = await call('POST', '/api/admin/guest-url', { url, force: true })
+      }
+      g.querySelector('#gu').value = r.guestUrl
+      say(r.guestUrl ? 'Đã lưu. Lượt chụp tiếp theo dùng tên miền này.' : 'Đã lưu. Đang dùng địa chỉ máy chủ.')
+    } catch { say('Chưa lưu.') }
+  }
+  const all = document.createElement('div')
+  all.append(box, g)
+  return all
 }
 function login(err) {
   const app = document.getElementById('app')
-  app.innerHTML = '<form class="login"><b style="color:var(--acc);letter-spacing:.3em;font-size:13px">RONBOOTH</b><h2 style="margin:0">Quản lý khách</h2><input type="password" placeholder="Mật khẩu quản lý" autofocus><button class="pri">Vào</button><div class="small" style="color:#ff8a8a">' + (err || '') + '</div></form>'
-  app.querySelector('form').onsubmit = (e) => { e.preventDefault(); pw = app.querySelector('input').value; sessionStorage.setItem('pw', pw); load() }
+  if (viaApp) { app.innerHTML = '<div class="login"><h2 style="margin:0">Không mở được trang quản lý</h2><div>Máy này không còn là máy chính, hoặc phiên đăng nhập đã đổi. Mở trang quản lý bằng trình duyệt để đặt lại.</div></div>'; return }
+  app.innerHTML = '<form class="login"><b style="color:var(--acc);letter-spacing:.3em;font-size:13px">RONBOOTH</b><h2 style="margin:0">Quản lý khách</h2><input type="password" placeholder="Mật khẩu quản lý" autofocus><button class="pri">Vào</button><div class="small" style="color:#ff8a8a">' + esc(err) + '</div></form>'
+  app.querySelector('form').onsubmit = (e) => { e.preventDefault(); pw = app.querySelector('input').value; sessionStorage.setItem('pw', pw); open_() }
 }
 function state(c, now) {
   if (c.disabled) return ['off', 'Đã khoá']
@@ -66,14 +109,36 @@ function state(c, now) {
   return c.trialEnd > now ? ['trial', 'Dùng thử đến ' + fmt(c.trialEnd)] : ['exp', 'Hết dùng thử ' + fmt(c.trialEnd)]
 }
 async function act(email, body) { await call('POST', '/api/admin/update', { email, ...body }); load() }
+function head(tab) {
+  const h = $('<header><b>RONBOOTH</b><h1>' + ({ booths: 'Booth từ xa', live: 'Hình trực tiếp', stats: 'Tổng quan sự kiện', web: 'Ảnh trên web', bulk: 'Đặt nhiều booth' }[tab] || 'Quản lý khách') + '</h1>' + (tab ? '' : '<input id="q" placeholder="Tìm email, tên, số điện thoại">') + '<button data-out>Thoát</button></header><nav class="tabs"><button data-t1>Khách</button><button data-t2>Booth từ xa</button><button data-t6>Đặt nhiều booth</button><button data-t3>Hình trực tiếp</button><button data-t4>Tổng quan sự kiện</button><button data-t5>Ảnh trên web</button></nav>')
+  if (viaApp) h.querySelector('[data-out]').remove()
+  else h.querySelector('[data-out]').onclick = () => { sessionStorage.removeItem('pw'); location.reload() }
+  h.querySelector('[data-t1]').onclick = () => go('')
+  h.querySelector('[data-t2]').onclick = () => go('booths')
+  h.querySelector('[data-t3]').onclick = () => go('live')
+  h.querySelector('[data-t4]').onclick = () => go('stats')
+  h.querySelector('[data-t5]').onclick = () => go('web')
+  h.querySelector('[data-t6]').onclick = () => go('bulk')
+  lowDisk(h.querySelector('nav'))
+  h.querySelector({ booths: '[data-t2]', live: '[data-t3]', stats: '[data-t4]', web: '[data-t5]', bulk: '[data-t6]' }[tab] || '[data-t1]').className = 'on'
+  return h
+}
+function go(tab) { history.replaceState(null, '', location.pathname + (tab ? '#' + tab : '')); open_() }
+function open_() { stopBooths(); if (location.hash === '#booths') loadBooths(); else if (location.hash === '#live') loadLive(); else if (location.hash === '#stats') loadStats(); else if (location.hash === '#web') loadWeb(); else if (location.hash === '#bulk') loadBulk(); else load().catch(() => {}) }
+${boothsJs}
+${editorJs}
+${liveJs}
+${statsJs}
+${webJs}
+${bulkJs}
 async function load() {
   const { customers, now } = await call('GET', '/api/admin/customers')
   const n = (f) => customers.filter(f).length
   const app = document.getElementById('app')
   app.innerHTML = ''
-  app.append($('<header><b>RONBOOTH</b><h1>Quản lý khách</h1><input id="q" placeholder="Tìm email, tên, số điện thoại"><button onclick="sessionStorage.removeItem(\\'pw\\');location.reload()">Thoát</button></header>'))
+  app.append(...head('').childNodes)
   const main = document.createElement('main'); app.append(main)
-  main.append(await settings())
+  if (!viaApp) main.append(await settings())
   main.append($('<div class="stats">' + [['Tổng khách', customers.length], ['Đang dùng thử', n(c => !c.disabled && c.licenseEnd == null && c.trialEnd > now)], ['Đã mua', n(c => c.licenseEnd === 0 || c.licenseEnd > now)], ['Hết hạn', n(c => state(c, now)[0] === 'exp')]].map(([l, v]) => '<div class="stat"><span>' + l + '</span><b>' + v + '</b></div>').join('') + '</div>'))
   const t = $('<table><thead><tr><th>Khách</th><th>Trạng thái</th><th>Máy</th><th>Thao tác</th></tr></thead><tbody></tbody></table>').firstChild
   main.append(t)
@@ -82,17 +147,24 @@ async function load() {
     for (const c of customers.filter(c => !q || [c.email, c.name, c.phone].join(' ').toLowerCase().includes(q))) {
       const [cls, label] = state(c, now)
       const tr = document.createElement('tr')
-      tr.innerHTML = '<td><b>' + (c.name || '') + '</b><br>' + c.email + '<br><span class="small">' + (c.phone || '') + ' · đăng ký ' + fmt(c.createdAt) + '</span></td>'
+      tr.innerHTML = '<td><b>' + esc(c.name) + '</b><br>' + esc(c.email) + '<br><span class="small">' + esc(c.phone) + ' · đăng ký ' + fmt(c.createdAt) + '</span>' + (c.company ? '<br><span class="tag lic">Máy của công ty</span>' : '') + '</td>'
         + '<td><span class="tag ' + cls + '">' + label + '</span></td>'
-        + '<td class="small">' + c.machines.map(m => '<div><code>' + m.code + '</code> · ' + fmt(m.lastSeen) + ' <a href="#" data-rm="' + m.code + '" style="color:#ff8a8a">gỡ</a></div>').join('') + 'Tối đa ' + (c.maxMachines || 1) + ' máy</td>'
-        + '<td><div class="acts"><button data-d="30">+1 tháng</button><button data-d="90">+3 tháng</button><button data-d="365">+1 năm</button><button data-p>Vĩnh viễn</button><button data-t>+7 ngày thử</button><button data-m>Số máy</button><button data-r>Thu hồi</button><button data-x>' + (c.disabled ? 'Mở khoá' : 'Khoá') + '</button></div></td>'
+        + '<td class="small">' + c.machines.map(m => '<div><code>' + esc(m.code) + '</code> · ' + fmt(m.lastSeen) + ' <a href="#" data-rm="' + esc(m.code) + '" style="color:#ff8a8a">gỡ</a>' + (viaApp ? (m.manager ? ' · <b>máy chính</b>' : '') : ' · <a href="#" data-mg="' + esc(m.code) + '" data-on="' + (m.manager ? 1 : '') + '" style="color:var(--acc)">' + (m.manager ? 'máy chính (bỏ)' : 'đặt làm máy chính') + '</a>') + '</div>').join('') + 'Tối đa ' + (c.maxMachines || 1) + ' máy</td>'
+        + '<td><div class="acts"><button data-d="30">+1 tháng</button><button data-d="90">+3 tháng</button><button data-d="365">+1 năm</button><button data-p>Vĩnh viễn</button><button data-t>+7 ngày thử</button><button data-m>Số máy</button><button data-r>Thu hồi</button><button data-x>' + (c.disabled ? 'Mở khoá' : 'Khoá') + '</button>' + (viaApp ? '' : '<button data-c>' + (c.company ? 'Bỏ dấu máy công ty' : 'Máy của công ty') + '</button>') + '</div></td>'
+      const co = tr.querySelector('[data-c]')
+      if (co) co.onclick = () => confirm(c.company ? 'Bỏ dấu máy của công ty? Các mục hỗ trợ từ xa do máy chính bật trên booth của tài khoản này sẽ tự tắt.' : 'Đánh dấu ' + c.email + ' là máy của công ty? Máy chính sẽ bật được hỗ trợ từ xa, xem ảnh và xem hình trực tiếp trên mọi booth của tài khoản này mà không cần nhập PIN tại booth. Chỉ đánh dấu tài khoản của công ty bạn.') && act(c.email, { company: !c.company })
       tr.querySelectorAll('[data-d]').forEach(b => b.onclick = () => act(c.email, { licenseDays: Number(b.dataset.d) }))
       tr.querySelector('[data-p]').onclick = () => act(c.email, { permanent: true })
       tr.querySelector('[data-t]').onclick = () => act(c.email, { trialDays: 7 })
       tr.querySelector('[data-r]').onclick = () => confirm('Thu hồi bản quyền, quay về dùng thử?') && act(c.email, { revoke: true })
       tr.querySelector('[data-x]').onclick = () => act(c.email, { disabled: !c.disabled })
-      tr.querySelector('[data-m]').onclick = () => { const v = prompt('Số máy tối đa cho tài khoản này', c.maxMachines || 1); if (v) act(c.email, { maxMachines: Number(v) }) }
+      tr.querySelector('[data-m]').onclick = async () => { const v = await askText('Số máy tối đa cho tài khoản này', c.maxMachines || 1); if (v) act(c.email, { maxMachines: Number(v) }) }
       tr.querySelectorAll('[data-rm]').forEach(a => a.onclick = (e) => { e.preventDefault(); confirm('Gỡ máy ' + a.dataset.rm + '?') && act(c.email, { removeMachine: a.dataset.rm }) })
+      tr.querySelectorAll('[data-mg]').forEach(a => a.onclick = (e) => {
+        e.preventDefault()
+        const on = !a.dataset.on
+        if (confirm(on ? 'Đặt ' + a.dataset.mg + ' (' + c.email + ') làm máy chính? Ai vào được Admin trên máy đó sẽ quản lý được mọi khách, mọi booth và xem ảnh của booth cho phép, không cần mật khẩu.' : 'Bỏ quyền máy chính của ' + a.dataset.mg + '?')) act(c.email, { machine: a.dataset.mg, manager: on })
+      })
       tb.append(tr)
     }
     if (!tb.children.length) tb.innerHTML = '<tr><td colspan="4" class="small">Chưa có khách nào.</td></tr>'
@@ -100,5 +172,5 @@ async function load() {
   render('')
   app.querySelector('#q').oninput = (e) => render(e.target.value.toLowerCase())
 }
-fetch('/api/setup').then(r => r.json()).then(j => j.needsPassword ? setup() : pw ? load().catch(() => {}) : login())
+fetch('/api/setup').then(r => r.json()).then(j => { viaApp = j.viaApp === true; return j.needsPassword ? setup() : pw || viaApp ? open_() : login() })
 </script></body></html>`

@@ -1,10 +1,11 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { Settings } from '@shared/types'
 import { grabFrame, openWebcam, stopStream } from '../lib/webcam'
+import { setShownVideo } from '../lib/live-source'
 import { friendlyError } from '../lib/errors'
 import { rotateDataUrl } from '../lib/rotate'
 import { keyCanvas } from '../lib/chroma'
-import { coverCrop } from '@shared/layout'
+import { coverCrop, type Rect } from '@shared/layout'
 import type { KeyOptions } from '@shared/chroma'
 
 export interface LiveViewHandle {
@@ -25,13 +26,23 @@ interface Props {
   hidden?: boolean
   /** Phông xanh: xem trước đã tách phông trên ảnh nền. */
   chroma?: (KeyOptions & { bg: HTMLImageElement | null }) | null
+  /** Ảnh khung phủ lên hình xem trước, chỉ để canh dáng, không có trong ảnh chụp. */
+  frameOverlay?: FrameOverlay | null
+}
+
+export interface FrameOverlay {
+  img: HTMLImageElement
+  /** Kích thước trang thiết kế và vùng của ô đang chụp trên trang đó. */
+  width: number
+  height: number
+  rect: Rect
 }
 
 /**
  * Khung live view. Webcam/HDMI capture: dùng getUserMedia.
  * Canon/Sony: nhận ảnh JPEG từ main process và hiện lên thẻ img.
  */
-const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className, filter, aspect, hidden, chroma }, ref) {
+const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings, className, filter, aspect, hidden, chroma, frameOverlay }, ref) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [frame, setFrame] = useState<string | null>(null)
   const frameRef = useRef<string | null>(null)
@@ -43,6 +54,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
   const boxRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const overlayRef = useRef<HTMLCanvasElement>(null)
   const frameSize = useRef({ w: 0, h: 0 })
   const [box, setBox] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -66,6 +78,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
           if (videoRef.current) {
             videoRef.current.srcObject = s
             void videoRef.current.play()
+            setShownVideo(videoRef.current)
           }
         })
         .catch((e: Error) => setError(`Không mở được camera: ${e.message}`))
@@ -75,6 +88,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     }
     return () => {
       cancelled = true
+      if (driver === 'webcam') setShownVideo(null)
       stopStream(stream)
       off?.()
       if (driver !== 'webcam') void window.ronbooth.camera.stopLiveView()
@@ -167,6 +181,17 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     return () => cancelAnimationFrame(raf)
   }, [chroma, driver, rotate, mirror])
 
+  // Cắt sẵn phần khung của ô đang chụp, chỉ vẽ lại khi đổi ô nên không làm chậm hình trực tiếp.
+  const showOverlay = !!frameOverlay && !hidden
+  useLayoutEffect(() => {
+    const c = overlayRef.current
+    if (!c || !frameOverlay) return
+    const { img, width, height, rect } = frameOverlay
+    c.width = rect.w
+    c.height = rect.h
+    c.getContext('2d')!.drawImage(img, -rect.x, -rect.y, width, height)
+  }, [frameOverlay, showOverlay])
+
   const swap = rotate === 90 || rotate === 270
   const style: React.CSSProperties = {
     position: 'absolute',
@@ -201,6 +226,14 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
             transform: 'translate(-50%, -50%)',
             filter: filter && filter !== 'none' ? filter : undefined
           }}
+        />
+      )}
+      {showOverlay && (
+        // Hình xem trước lật gương thì khung cũng lật theo, để khách đứng đúng bên so với nhân vật như trên ảnh in.
+        <canvas
+          ref={overlayRef}
+          className="lv-overlay"
+          style={{ width: fw, height: fh, transform: `translate(-50%, -50%)${mirror ? ' scaleX(-1)' : ''}` }}
         />
       )}
       {error && <div className="lv-error">{error}</div>}

@@ -1,5 +1,6 @@
 :root {
   --accent: #e8505b;
+  --ink: #fff;
   --bg: #0d0d0f;
   --panel: #18181c;
   --line: #2a2a31;
@@ -17,7 +18,7 @@ button {
 }
 button:hover { filter: brightness(1.15); }
 button:disabled { opacity: 0.5; cursor: default; }
-button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+button.primary { background: var(--accent); color: var(--ink); font-weight: 600; }
 button.ghost { background: transparent; border: 1px solid var(--line); }
 button.danger { background: #5a1f24; }
 button.link { background: none; color: var(--muted); }
@@ -38,8 +39,21 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .welcome .brand { letter-spacing: 0.4em; text-transform: uppercase; color: var(--muted); font-size: 14px; }
 .welcome h1 { font-size: clamp(40px, 7vw, 96px); margin: 16px 0 8px; }
 .welcome .sub { font-size: clamp(18px, 2.4vw, 30px); color: #ddd; margin: 0 0 60px; }
-.welcome .tap { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 480px; height: 84px; padding: 0 32px; border-radius: 999px; background: var(--accent); font-size: 28px; font-weight: 600; }
+.welcome .tap { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 480px; height: 84px; padding: 0 32px; border-radius: 999px; background: var(--accent); color: var(--ink); font-size: 28px; font-weight: 600; }
 .welcome .warn { color: #ffb4b4; margin-top: 24px; }
+/* Hình nền màn chờ: phủ kín, lớp tối nằm giữa hình và chữ. */
+.welcome-img, .welcome-img > * { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.welcome-img img { object-fit: cover; }
+.welcome-img div { background: #000; }
+.welcome.has-img { position: relative; }
+.welcome.has-img .welcome-inner { position: relative; }
+.welcome.has-img .brand, .welcome.has-img h1, .welcome.has-img .sub, .welcome.has-img .warn { color: #fff; text-shadow: 0 2px 6px #000b, 0 4px 28px #000b; }
+.welcome.has-img .phone-btn { background: #0009; }
+.welcome.has-img .phone-btn:hover, .welcome.has-img .phone-btn:active { background: var(--accent); color: var(--ink); }
+.welcome.has-img .admin-lock { background: #0009; opacity: 0.6; }
+.welcome.no-text { align-items: flex-end; padding-bottom: 7vh; }
+.welcome-preview { position: relative; height: 240px; max-width: 100%; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; align-self: flex-start; }
+.welcome-preview b { position: relative; font-size: 20px; color: #fff; text-shadow: 0 1px 8px #000c; overflow-wrap: anywhere; }
 .pulse { animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.06); } }
 
@@ -103,6 +117,10 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .admin aside .spacer { flex: 1; }
 .admin aside small { color: var(--muted); margin-top: 8px; text-align: center; }
 .admin main { flex: 1; overflow: auto; padding: 28px 36px; }
+.admin main:has(.manager) { padding: 0; overflow: hidden; }
+.manager { height: 100%; display: flex; flex-direction: column; }
+.manager-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 24px; border-bottom: 1px solid var(--line); }
+.manager-box { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .panel { display: flex; flex-direction: column; gap: 16px; max-width: 1000px; }
 .panel h2 { margin: 0; }
 .panel label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 14px; }
@@ -137,7 +155,7 @@ tr.current td { background: #1f1f26; }
 
 /* In ảnh từ điện thoại */
 .welcome .phone-btn { margin: 22px auto 0; display: flex; box-sizing: border-box; width: 480px; height: 84px; align-items: center; justify-content: center; gap: 12px; padding: 0 32px; border-radius: 999px; border: 2px solid var(--accent); background: #ffffff12; color: #fff; font: inherit; font-size: 28px; font-weight: 600; cursor: pointer; position: relative; z-index: 4; box-shadow: 0 8px 30px #0006; backdrop-filter: blur(6px); transition: background 0.2s, transform 0.2s; }
-.welcome .phone-btn:hover, .welcome .phone-btn:active { background: var(--accent); transform: scale(1.03); }
+.welcome .phone-btn:hover, .welcome .phone-btn:active { background: var(--accent); color: var(--ink); transform: scale(1.03); }
 .welcome .phone-btn svg { flex: none; }
 .step.upload { display: flex; align-items: center; justify-content: center; gap: 48px; }
 .upload-qr .qr { width: 360px; height: 360px; background: #fff; padding: 12px; border-radius: 16px; }
@@ -247,7 +265,7 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .cheese img { max-width: 70%; max-height: 70%; animation: cheese-pop 0.35s ease-out; }
 @keyframes cheese-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .shoot-cancel { position: absolute; top: 24px; left: 24px; z-index: 8; background: #000a; border: 1px solid #fff4; font-size: 22px; padding: 12px 22px; border-radius: 999px; }
-.mode-tag { position: absolute; top: 24px; right: 24px; z-index: 8; background: var(--accent); color: #fff; font-weight: 700; font-size: 22px; padding: 10px 20px; border-radius: 999px; }
+.mode-tag { position: absolute; top: 44px; right: 24px; z-index: 8; background: var(--accent); color: var(--ink); font-weight: 700; font-size: 22px; padding: 10px 20px; border-radius: 999px; }
 
 /* Chọn bộ lọc ở màn xem lại */
 .filter-pick { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; max-width: 100%; }
@@ -265,6 +283,7 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .just-shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
 @keyframes just-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
 .liveview .lv-frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; box-shadow: 0 0 0 100vmax #000; }
+.liveview .lv-overlay { position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 1; }
 .liveview video, .liveview img { max-width: none; }
 .lv-wait, .lv-error { z-index: 2; }
 .shot-strip.pos-top { bottom: auto; top: 20px; }
@@ -274,6 +293,9 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 /* Số đếm ngược trong vòng tròn */
 .countdown { z-index: 4; }
 .countdown::before { content: ''; position: absolute; width: 46vh; height: 46vh; border-radius: 50%; border: 1.6vh solid #fff; background: #0003; box-shadow: 0 0 40px #0006; z-index: -1; }
+/* Đang hiện khung để canh góc: số đếm nhỏ lại ở góc trên bên phải, không che khách và nhân vật trên khung */
+.countdown.aside { inset: 24px 24px auto auto; width: 24vmin; height: 24vmin; font-size: 15vmin; transform-origin: top right; }
+.countdown.aside::before { box-sizing: border-box; width: 100%; height: 100%; border-width: 1vmin; background: #0009; }
 .gs-color { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .gs-color input[type='color'] { width: 60px; height: 36px; padding: 0; border: none; }
 .gs-bgs { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
@@ -308,3 +330,25 @@ p.ok { color: #5fd38d; }
 .del-btn { font-size: 16px !important; padding: 10px 18px !important; margin-top: 8px; }
 .gallery-detail ~ .modal, .modal { z-index: 100; }
 .printer-box .warn { color: #ffb84d; background: #3a2a10; padding: 8px 10px; border-radius: 6px; margin: 0; }
+
+/* Biểu tượng nhỏ báo có người đang xem hình máy ảnh từ xa: nằm sát góc, không bắt chạm. */
+.watching { position: fixed; right: 8px; top: 8px; z-index: 60; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #000a; color: #fff; pointer-events: none; }
+/* Canh dáng trước khi đếm ngược: cả màn hình là nút bấm, chữ nằm trên dải ảnh nhỏ */
+.pose, .pose:hover, .pose:active { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; padding: 0 24px 116px; display: flex; align-items: flex-end; justify-content: center; background: none; border: 0; border-radius: 0; transform: none; }
+.pose span { padding: 14px 34px; border-radius: 999px; background: #000a; color: #fff; font-size: 32px; font-weight: 700; text-align: center; animation: pulse 2s infinite; }
+/* Viền đen quanh hình xem trước chỉ nằm trong live view, không che dải ảnh nhỏ */
+.liveview { isolation: isolate; }
+
+/* GIF ghép từ các ảnh của khung, đặt cạnh ảnh in */
+.pics { display: flex; align-items: center; gap: 20px; }
+.pics .preview, .gallery-card .pics .preview { max-width: 38vw; }
+.gif-side { width: 18vw; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.gif-side > img:first-child { max-width: 100%; max-height: 40vh; border-radius: 6px; box-shadow: 0 6px 24px #000; }
+.gif-side .qr, .gallery-card .gif-side .qr { width: 160px; height: 160px; padding: 8px; }
+.gif-side p { margin: 0; }
+.album-link {
+  flex: 1 1 320px;
+  align-self: center;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

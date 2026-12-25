@@ -43,7 +43,7 @@ function MachineCode({ code }: { code: string }): React.JSX.Element {
 }
 
 /** Đăng ký / đăng nhập bằng email: nhận mã 6 số qua mail rồi nhập vào. */
-function EmailLogin({ onDone, onHaveKey }: { onDone: (s: LicenseStatus) => void; onHaveKey: () => void }): React.JSX.Element {
+function EmailLogin({ onDone, onHaveKey }: { onDone: (s: LicenseStatus) => void; onHaveKey?: () => void }): React.JSX.Element {
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -70,8 +70,12 @@ function EmailLogin({ onDone, onHaveKey }: { onDone: (s: LicenseStatus) => void;
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
   return !sent ? (
     <>
-      <h1>Đăng ký dùng thử</h1>
-      <p className="hint">Dùng thử đầy đủ tính năng trong 7 ngày. Đã có tài khoản thì nhập đúng email cũ để đăng nhập.</p>
+      {onHaveKey && (
+        <>
+          <h1>Đăng ký dùng thử</h1>
+          <p className="hint">Dùng thử đầy đủ tính năng trong 7 ngày. Đã có tài khoản thì nhập đúng email cũ để đăng nhập.</p>
+        </>
+      )}
       <label>
         Email (Gmail hoặc email bất kỳ)
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
@@ -88,9 +92,11 @@ function EmailLogin({ onDone, onHaveKey }: { onDone: (s: LicenseStatus) => void;
       <button disabled={!emailOk || busy} onClick={() => void send()}>
         {busy ? 'Đang gửi…' : 'Gửi mã xác nhận vào email'}
       </button>
-      <button className="link" onClick={onHaveKey}>
-        Tôi đã có key
-      </button>
+      {onHaveKey && (
+        <button className="link" onClick={onHaveKey}>
+          Tôi đã có key
+        </button>
+      )}
     </>
   ) : (
     <>
@@ -257,6 +263,13 @@ export function LicenseTab(): React.JSX.Element {
             Đăng xuất, dùng email khác
           </button>
         </div>
+      )}
+      {!st.email && st.server && (
+        <>
+          <h3>Đăng nhập bằng email</h3>
+          <p className="hint">Cần đăng nhập để dùng hỗ trợ từ xa và trang quản lý. Key đang dùng trên máy này vẫn giữ nguyên.</p>
+          <EmailLogin onDone={setSt} />
+        </>
       )}
       <h3>{st.state === 'licensed' ? 'Nhập key khác (gia hạn)' : 'Nhập key'}</h3>
       <ActivateForm onDone={setSt} />

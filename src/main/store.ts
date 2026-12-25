@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { defaultTemplates } from '@shared/layout'
-import type { BoothEvent, SessionRecord, SessionSaveInput, Settings, Template } from '@shared/types'
+import { GIF_NAME, type BoothEvent, type SessionRecord, type SessionSaveInput, type Settings, type Template } from '@shared/types'
 
 /** Lưu dữ liệu dạng JSON trong thư mục dữ liệu của app. Ghi qua file tạm để không hỏng khi mất điện. */
 export class JsonFile<T> {
@@ -33,7 +33,7 @@ export function defaultSettings(): Settings {
     currentEventId: null,
     camera: { driver: 'webcam', mirrorLiveView: true },
     printer: { enabled: true },
-    share: { enabled: true, port: 8686, wifiName: '', wifiPassword: '' },
+    share: { enabled: true, port: 8686, wifiName: '', wifiPassword: '', webKeepDays: 0 },
     album: { folders: [], originals: true },
     idleResetSec: 90,
     kiosk: false
@@ -61,6 +61,8 @@ export function newEvent(partial: Partial<BoothEvent> = {}): BoothEvent {
 export class Store {
   readonly dataDir: string
   readonly photosDir: string
+  /** Gọi sau mỗi lần lưu hoặc sửa một lượt chụp. */
+  onSession?: (rec: SessionRecord) => void
   private settingsFile: JsonFile<Settings>
   private eventsFile: JsonFile<BoothEvent[]>
   private templatesFile: JsonFile<Template[]>
@@ -197,9 +199,11 @@ export class Store {
       photoFiles,
       printed: 0,
       source: input.source === 'phone' ? 'phone' : 'booth',
-      kind: motion ? input.kind : 'photo'
+      kind: motion ? input.kind : 'photo',
+      ...(input.gifPending && !motion ? { gifPending: true } : {})
     }
     fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(rec, null, 2))
+    this.onSession?.(rec)
     return rec
   }
 
@@ -221,8 +225,23 @@ export class Store {
     return null
   }
 
-  updateSession(rec: SessionRecord): void {
-    fs.writeFileSync(path.join(this.sessionDir(rec.eventId, rec.id), 'session.json'), JSON.stringify(rec, null, 2))
+  /** Sửa vài trường của lượt chụp. Luôn đọc lại file: việc in và việc tạo GIF chạy song song, không được ghi đè nhau. */
+  patchSession(eventId: string, sessionId: string, patch: (rec: SessionRecord) => Partial<SessionRecord>): SessionRecord | null {
+    const rec = this.getSession(eventId, sessionId)
+    if (!rec) return null
+    const next = { ...rec, ...patch(rec) }
+    fs.writeFileSync(path.join(this.sessionDir(eventId, sessionId), 'session.json'), JSON.stringify(next, null, 2))
+    this.onSession?.(next)
+    return next
+  }
+
+  /** Thêm GIF ghép từ các ảnh của khung vào lượt đã lưu. */
+  addGif(eventId: string, sessionId: string, gif: string): SessionRecord | null {
+    if (!gif.startsWith('data:image/gif;')) throw new Error('Ảnh động không hợp lệ')
+    if (!this.getSession(eventId, sessionId)) return null
+    const gifFile = path.join(this.sessionDir(eventId, sessionId), GIF_NAME)
+    fs.writeFileSync(gifFile, dataUrlToBuffer(gif))
+    return this.patchSession(eventId, sessionId, () => ({ gifFile, gifPending: undefined }))
   }
 
   listSessions(eventId: string): SessionRecord[] {
