@@ -1,5 +1,5 @@
 {
- "id": "2026-12-25-0.1.23",
+ "id": "2026-12-25-0.1.23-win-retry",
  "server": {
   "commit": "51fd7ec288c83f821f686591ef8d09ba7daf4c03",
   "files": {
@@ -30,6 +30,6 @@
   "version": "0.1.23",
   "commit": "51fd7ec288c83f821f686591ef8d09ba7daf4c03",
   "appAsarSha256": "65bf7a9ff6cf1c240240caf192c9bf6b1975c69ae7fb6274b73ab9623daf2561",
-  "notes": "Hiện khung lên hình lúc chụp để khách canh góc. Đổi màu chủ đạo cho nhiều booth cùng lúc."
+  "notes": "Hiện khung lúc chụp để canh góc, đổi màu chủ đạo cho tất cả các máy"
  }
 }
