@@ -96,6 +96,9 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .preview.small { max-height: 70vh; }
 .actions { display: flex; flex-direction: column; gap: 16px; min-width: 320px; align-items: stretch; text-align: center; }
 .actions button { font-size: 22px; padding: 16px 24px; }
+/* Màn xem lại nhiều nút: màn hình thấp thì cuộn, không cắt mất nút. */
+.review .actions { max-height: 100%; overflow-y: auto; }
+.review .actions > * { flex-shrink: 0; }
 .copies { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 22px; }
 .copies button { width: 56px; height: 56px; padding: 0; font-size: 28px; }
 .qr { width: 260px; height: 260px; background: #fff; padding: 10px; border-radius: 12px; align-self: center; }
