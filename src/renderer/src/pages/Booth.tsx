@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { accentVars } from '@shared/accent'
-import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink } from '@shared/types'
+import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink, WebReserve } from '@shared/types'
 import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { ShareButtons } from '../components/ShareButtons'
@@ -89,6 +89,18 @@ export default function Booth(): React.JSX.Element {
   )
 
   const home = useCallback(() => nav('/'), [nav])
+
+  // Mã trang web giữ trước cho lượt này để in QR lên ảnh. Chụp lại hay đổi bộ lọc vẫn dùng một mã; mỗi lần vào màn chụp một mã mới.
+  const reserved = useRef<Promise<WebReserve | null> | null>(null)
+  const reserveWeb = (t: Template): Promise<WebReserve | null> => {
+    if (!t.qr) return Promise.resolve(null)
+    return (reserved.current ??= window.ronbooth.share.reserveWeb().catch(() => null))
+  }
+  const printUrl = async (t: Template): Promise<string | null> => (await reserveWeb(t))?.url ?? null
+  // Hỏi ngay khi có khung: lúc chụp xong đã có sẵn mã, khách không phải chờ.
+  useEffect(() => {
+    if (tpl) void reserveWeb(tpl)
+  }, [tpl])
   useIdle(settings?.idleResetSec ?? 90, home, step !== 'shoot' || posing)
 
   useEffect(() => {
@@ -203,7 +215,7 @@ export default function Booth(): React.JSX.Element {
           await sleep(300)
         } else await sleep(1200)
       }
-      setComposite(await composeFinal(tpl, shots, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
+      setComposite(await composeFinal(tpl, shots, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
       setRedo(null)
       setStep('review')
     } catch (e) {
@@ -319,7 +331,7 @@ export default function Booth(): React.JSX.Element {
     setBgIdx(i)
     setRecomposing(true)
     try {
-      setComposite(await composeFinal(tpl, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(i) }))
+      setComposite(await composeFinal(tpl, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(i) }, await printUrl(tpl)))
     } finally {
       setRecomposing(false)
     }
@@ -332,7 +344,7 @@ export default function Booth(): React.JSX.Element {
     if (motion) return
     setRecomposing(true)
     try {
-      setComposite(await composeFinal(tpl, photos, ev, { filter: id, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }))
+      setComposite(await composeFinal(tpl, photos, ev, { filter: id, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
     } finally {
       setRecomposing(false)
     }
@@ -355,7 +367,7 @@ export default function Booth(): React.JSX.Element {
       // Có ảnh mới là khách vẫn đang dùng: báo cho bộ đếm "không thao tác" đếm lại từ đầu.
       window.dispatchEvent(new Event('keydown'))
       if (got.length === need) {
-        void composeFinal(tpl, got, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }).then((c) => {
+        void printUrl(tpl).then((url) => composeFinal(tpl, got, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }, url)).then((c) => {
           if (!alive) return
           setComposite(c)
           setStep('review')
@@ -418,7 +430,8 @@ export default function Booth(): React.JSX.Element {
         photos: motion ? [] : photos,
         source: phone ? 'phone' : 'booth',
         kind: motion ?? 'photo',
-        gifPending: withGif
+        gifPending: withGif,
+        webId: tpl ? (await reserveWeb(tpl))?.webId : undefined
       })
       setRecord(rec)
       setShare(await window.ronbooth.share.info())

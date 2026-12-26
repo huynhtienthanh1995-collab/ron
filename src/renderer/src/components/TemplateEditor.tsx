@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { guessPaper } from '@shared/detect'
-import { gridSlots, paperLabel, validateSlots } from '@shared/layout'
+import { defaultQr, gridSlots, paperLabel, validateSlots } from '@shared/layout'
 import type { BoothEvent, Slot, Template } from '@shared/types'
 import { analyzeOverlay } from '../lib/overlay'
+import QrPlacer, { QrFields } from './QrPlacer'
 import TemplateThumb from './TemplateThumb'
 
 interface Props {
@@ -24,7 +25,9 @@ const PRESETS: { label: string; cols: number; rows: number }[] = [
 const pct = (v: number): number => Math.round(v * 1000) / 10
 
 export default function TemplateEditor({ value, event, onSave, onCancel }: Props): React.JSX.Element {
-  const [t, setT] = useState<Template>(value)
+  const [t, setT] = useState<Template>({ ...value, qr: undefined })
+  // Mã QR để riêng: kéo mã thì không phải ghép lại cả hình xem trước.
+  const [qr, setQr] = useState(value.qr)
   const [printers, setPrinters] = useState<string[]>([])
   const [platform, setPlatform] = useState('')
   const [pageSizes, setPageSizes] = useState<{ value: string; label: string; isDefault: boolean }[]>([])
@@ -124,6 +127,11 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
           <input type="checkbox" checked={t.showCaption} onChange={(e) => set('showCaption', e.target.checked)} />
           Ghi tên sự kiện và ngày ở chân khung (khi không có ảnh khung)
         </label>
+        <label className="check">
+          <input type="checkbox" checked={!!qr} onChange={(e) => setQr(e.target.checked ? defaultQr(t) : undefined)} />
+          In mã QR tải ảnh lên tờ ảnh (mỗi lượt chụp một mã)
+        </label>
+        {qr && <QrFields qr={qr} template={t} onChange={setQr} />}
         <label>
           Máy in riêng cho khung này
           <select value={t.printerName ?? ''} onChange={(e) => set('printerName', e.target.value || undefined)}>
@@ -198,7 +206,7 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
               const e = validateSlots(t.slots)
               if (e) return setErr(e)
               try {
-                await onSave(t)
+                await onSave({ ...t, qr })
               } catch (x) {
                 setErr((x as Error).message)
               }
@@ -212,7 +220,10 @@ export default function TemplateEditor({ value, event, onSave, onCancel }: Props
         </div>
       </div>
       <div className="editor-preview">
-        <TemplateThumb template={t} event={event} scale={0.4} />
+        <div className="qr-stage">
+          <TemplateThumb template={t} event={event} scale={0.4} />
+          {qr && <QrPlacer qr={qr} template={t} onChange={setQr} />}
+        </div>
         <small>Xem trước tờ in{t.paper === '2x6' ? ' (2 dải, cắt ở giữa)' : ''}</small>
       </div>
     </div>

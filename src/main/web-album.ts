@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { GIF_NAME, type SessionRecord, type Settings, type WebAlbumStatus, type WebLink } from '@shared/types'
+import { GIF_NAME, type SessionRecord, type Settings, type WebAlbumStatus, type WebLink, type WebReserve } from '@shared/types'
 import type { RemoteSession } from './remote'
 import { JsonFile, type Store } from './store'
 
@@ -108,6 +108,26 @@ export class WebAlbum {
     const { share } = store.getSettings()
     store.setSettings({ share: { ...share, qrSource: 'web', webDefault: true } })
     return share.qrSource !== 'web'
+  }
+
+  /**
+   * Giữ trước mã trang web cho lượt đang chụp để in thành QR trên ảnh. Mất mạng vẫn có mã, ảnh lên sau.
+   * Máy chủ trả lời là không nhận thì trả về null: thà không in mã còn hơn in mã không bao giờ mở được.
+   */
+  async reserve(): Promise<WebReserve | null> {
+    const { share } = this.deps.store.getSettings()
+    if (!share.enabled || share.qrSource !== 'web' || !this.deps.session()) return null
+    try {
+      this.noteBase(await this.post('/api/web/status', {}, QR_WAIT))
+    } catch (e) {
+      if (e instanceof Refused && e.status < 500) {
+        this.error = e.message
+        return null
+      }
+    }
+    if (!this.deps.session()) return null
+    const webId = newId()
+    return { webId, url: this.guestUrl(`/a/${webId}`) }
   }
 
   /** Link trang web của lượt chụp, kèm việc đưa ảnh lên ở nền. url null thì `note` nói lý do. */

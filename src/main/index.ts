@@ -454,6 +454,8 @@ function registerIpc(): void {
   // Lượt chụp
   ipcMain.handle(IPC.sessionSave, (_e, input) => {
     const rec = store.saveSession(input)
+    // Mã QR đã nằm trên tờ in: đưa ảnh lên ngay, không chờ màn cảm ơn hỏi link.
+    web.changed(rec)
     const ev = store.getEvent(rec.eventId)
     // Chép vào album ở nền, không bắt khách chờ.
     if (ev) void albumJob((folders, originals) => syncSession(rec, ev, folders, originals))
@@ -613,6 +615,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.shareUrlFor, (_e, id: string) => share.urlFor(id))
   ipcMain.handle(IPC.shareDriveLink, (_e, id: string, what?: 'gif') => driveLink(id, what))
   ipcMain.handle(IPC.shareWebLink, (_e, id: string) => web.link(id))
+  ipcMain.handle(IPC.shareReserveWeb, () => web.reserve())
   ipcMain.handle(IPC.shareWebStatus, () => web.status())
   ipcMain.handle(IPC.shareAlbumLink, async (_e, id: string) => {
     const ev = store.getEvent(id)

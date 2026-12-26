@@ -1,4 +1,4 @@
-import type { Orientation, PaperKind, Slot, Template } from './types'
+import type { Orientation, PaperKind, PrintQr, Slot, Template } from './types'
 
 export const DPI = 300
 
@@ -155,6 +155,47 @@ export function defaultTemplates(): Template[] {
       showCaption: true
     }
   ]
+}
+
+/** Cỡ mã QR in trên ảnh (mm). Ở 8 mm mỗi ô vuông của mã chỉ còn khoảng 2,5 chấm của máy in 300 dpi. */
+export const QR_MM = { min: 8, max: 40, normal: 16 }
+
+/** Lời nhắc khi mã nhỏ tới mức có thể khó quét, null nếu đủ lớn. */
+export function qrSizeWarning(mm: number): string | null {
+  if (mm < 11) return 'Mã dưới 11 mm rất nhỏ, chỉ quét được khi tờ in sắc nét. Hãy in thử và quét trước khi dùng.'
+  if (mm < 14) return 'Mã nhỏ hơn 14 mm, một số điện thoại cũ có thể khó quét.'
+  return null
+}
+
+/** Ô trắng chứa mã QR, tính bằng pixel của trang thiết kế, luôn nằm trọn trong trang. */
+export function qrRect(qr: PrintQr, paper: PaperKind, orientation: Orientation): Rect {
+  const { width, height } = designSize(paper, orientation)
+  const side = Math.round((Math.min(QR_MM.max, Math.max(QR_MM.min, qr.mm)) / 25.4) * DPI)
+  const at = (v: number, len: number): number => Math.round(Math.min(Math.max(v * len, 0), len - side))
+  return { x: at(qr.x, width), y: at(qr.y, height), w: side, h: side }
+}
+
+/** Mã QR có đè lên ô ảnh nào không. */
+export function qrHitsPhoto(qr: PrintQr, tpl: Pick<Template, 'paper' | 'orientation' | 'slots'>): boolean {
+  const { width, height } = designSize(tpl.paper, tpl.orientation)
+  const q = qrRect(qr, tpl.paper, tpl.orientation)
+  return tpl.slots.some((s) => {
+    const r = slotToRect(s, width, height)
+    return q.x < r.x + r.w && r.x < q.x + q.w && q.y < r.y + r.h && r.y < q.y + q.h
+  })
+}
+
+/** Chỗ đặt mã QR lúc mới bật: góc đầu tiên không đè lên ảnh khách, ưu tiên góc dưới bên phải. */
+export function defaultQr(tpl: Pick<Template, 'paper' | 'orientation' | 'slots'>): PrintQr {
+  const { width, height } = designSize(tpl.paper, tpl.orientation)
+  const side = (QR_MM.normal / 25.4) * DPI
+  // Lề 4 mm: máy in tràn viền cắt mất một ít ở mép giấy.
+  const edge = (4 / 25.4) * DPI
+  const right = (width - side - edge) / width
+  const bottom = (height - side - edge) / height
+  const corners = [[right, bottom], [edge / width, bottom], [right, edge / height], [edge / width, edge / height]]
+  const all = corners.map(([x, y]): PrintQr => ({ x, y, mm: QR_MM.normal }))
+  return all.find((q) => !qrHitsPhoto(q, tpl)) ?? all[0]
 }
 
 /** Kiểm tra ô hợp lệ: nằm trong khung và có kích thước dương. */

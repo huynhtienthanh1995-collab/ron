@@ -502,6 +502,34 @@ describe('Trang web tải ảnh', () => {
     expect((await web.link(a.id)).url).toBe(before)
   })
 
+  it('giữ trước mã để in QR lên ảnh: ảnh lên đúng trang đó, mất mạng vẫn có mã', async () => {
+    expect(await web.reserve()).toBeNull()
+    store.setSettings({ share: { ...store.getSettings().share, qrSource: 'web' } })
+    const a = (await web.reserve())!
+    expect(a.url).toBe(`${base}/a/${a.webId}`)
+    const rec = shoot({ webId: a.webId })
+    web.changed(rec)
+    expect((await web.link(rec.id)).url).toBe(a.url)
+    await idle()
+    expect((await page(a.url)).html).toContain('3 ảnh')
+
+    const port = srv.address().port
+    stopServer()
+    const b = (await web.reserve())!
+    expect(b.webId).not.toBe(a.webId)
+    web.changed(shoot({ webId: b.webId }))
+    await start(port)
+    await idle()
+    expect((await page(b.url)).html).toContain('3 ảnh')
+  })
+
+  it('không giữ mã khi máy chủ không nhận booth, và không lưu mã lạ', async () => {
+    store.setSettings({ share: { ...store.getSettings().share, qrSource: 'web' } })
+    await admin({ email: 'booth@ron.vn', company: false })
+    expect(await web.reserve()).toBeNull()
+    expect(shoot({ webId: '../x' }).webId).toBeUndefined()
+  })
+
   it('máy của công ty tự dùng trang web một lần, đổi lại sau đó thì giữ', async () => {
     const free = (): boolean => false
     const share = (): ReturnType<Store['getSettings']>['share'] => store.getSettings().share

@@ -12,6 +12,7 @@ Phần mềm photobooth chạy trên Windows và macOS, dành cho dịch vụ ch
 - **In**: in thẳng không hiện hộp thoại, khổ 4x6, 300 dpi, đếm số tờ đã in theo sự kiện.
 - **Chia sẻ QR**: app tự mở một trang web nhỏ trong mạng Wi‑Fi tại sự kiện, khách quét QR là tải được ảnh in và từng ảnh lẻ, không cần internet.
 - **Trang web tải ảnh**: máy của công ty dùng cách này mặc định (đổi trong Admin > Chia sẻ QR), khách quét mã và tải ảnh bằng 4G, không cần vào Wi‑Fi tại quầy. Khách gửi ảnh từ điện thoại để in cũng đi qua trang này. Ảnh nằm trên máy chủ NAS, không tự xoá trừ khi có đặt số ngày (xem `server/HUONG-DAN-NAS.md`).
+- **QR in trên ảnh**: bật cho từng khung trong Admin > Khung ảnh hoặc trang quản lý, kéo để dời và đổi cỡ (8 đến 40 mm). Mỗi lượt chụp một mã, mở đúng trang tải ảnh của lượt đó, mất mạng vẫn in được. Cần mã QR đang mở Trang web tải ảnh.
 - **Quản lý trong app**: máy được đặt làm máy chính mở được trang quản lý ngay trong Admin (xem `server/HUONG-DAN-NAS.md`).
 - **Hỗ trợ từ xa**: bật trong Admin > Hệ thống, rồi chỉnh máy in, máy ảnh, khung, sự kiện, cài đặt và xem album từ trang quản lý trên NAS (xem `server/HUONG-DAN-NAS.md`).
 - **Quản trị**: chạm 5 lần vào góc trên bên trái màn chào, nhập PIN (mặc định `1234`).

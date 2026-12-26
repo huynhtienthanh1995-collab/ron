@@ -1,10 +1,11 @@
-import { composeScale, coverCrop, designSize, photoRect, printSize } from '@shared/layout'
+import { composeScale, coverCrop, designSize, photoRect, printSize, qrRect } from '@shared/layout'
 import type { BoothEvent, Template } from '@shared/types'
 import { filterCss } from '@shared/filters'
 import { sharpenPixels } from '@shared/sharpen'
 import { smoothSkin } from './effects'
 import type { KeyOptions } from '@shared/chroma'
 import { keyCanvas, overBackground } from './chroma'
+import { drawQr, SAMPLE_QR } from './print-qr'
 
 export interface Look {
   /** Mã bộ lọc màu (FILTERS). */
@@ -69,7 +70,8 @@ async function drawDesign(
   ox: number,
   look: Look,
   cache: Map<string, HTMLCanvasElement>,
-  scale: number
+  scale: number,
+  qr: string | null
 ): Promise<void> {
   const { width, height } = designSize(tpl.paper, tpl.orientation)
   ctx.save()
@@ -122,18 +124,20 @@ async function drawDesign(
     ctx.font = `${Math.round(titleSize * 0.5)}px "Segoe UI", system-ui, sans-serif`
     ctx.fillText(formatDate(ev.date), width / 2, footerTop + footerH * 0.74)
   }
+  if (tpl.qr && qr) drawQr(ctx, qr, qrRect(tpl.qr, tpl.paper, tpl.orientation), scale)
   ctx.restore()
 }
 
 /**
  * Ghép ảnh thành tờ in hoàn chỉnh (JPEG data URL).
  * Dải 2x6 được vẽ 2 lần cạnh nhau trên khổ 4x6 để máy in cắt đôi.
+ * `qr`: link in thành mã QR nếu khung có đặt; bỏ trống thì vẽ mã mẫu (xem trước), null thì không vẽ.
  */
 export async function composePrint(
   tpl: Template,
   photoUrls: (string | null)[],
   ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
-  opts: { scale?: number; quality?: number } & Look = {}
+  opts: { scale?: number; quality?: number; qr?: string | null } & Look = {}
 ): Promise<string> {
   const scale = opts.scale ?? 1
   const { width, height } = printSize(tpl.paper, tpl.orientation)
@@ -154,7 +158,7 @@ export async function composePrint(
   const copies = tpl.paper === '2x6' ? 2 : 1
   const stripW = designSize(tpl.paper, tpl.orientation).width
   const cache = new Map<string, HTMLCanvasElement>()
-  for (let k = 0; k < copies; k++) await drawDesign(ctx, tpl, photos, overlay, ev, k * stripW, opts, cache, scale)
+  for (let k = 0; k < copies; k++) await drawDesign(ctx, tpl, photos, overlay, ev, k * stripW, opts, cache, scale, opts.qr === undefined ? SAMPLE_QR : opts.qr)
   return canvas.toDataURL('image/jpeg', opts.quality ?? 0.93)
 }
 
@@ -163,9 +167,10 @@ export function composeFinal(
   tpl: Template,
   photoUrls: (string | null)[],
   ev: Pick<BoothEvent, 'name' | 'date' | 'accentColor'> | null,
-  look: Look
+  look: Look,
+  qr: string | null
 ): Promise<string> {
-  return composePrint(tpl, photoUrls, ev, { ...look, sharpen: true, scale: composeScale(tpl.paper, tpl.orientation) })
+  return composePrint(tpl, photoUrls, ev, { ...look, qr, sharpen: true, scale: composeScale(tpl.paper, tpl.orientation) })
 }
 
 function isDark(hex: string): boolean {
