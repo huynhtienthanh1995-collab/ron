@@ -1,7 +1,7 @@
 {
- "id": "2026-12-26-luu-anh-khuon-mat",
+ "id": "2026-12-26-chon-anh",
  "server": {
-  "commit": "fe1f22edec72f0f5515807288bc04d0433f8a00c",
+  "commit": "e7f5086473518d55908fb60408df1c4325a15448",
   "files": {
    "Dockerfile": "74550b2fd85baa68e97f04fc0558b2d298f4d1438c3efbd1306c8e75faba3699",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -13,9 +13,9 @@
    "admin-page.mjs": "cd7d48df33a478c6ffe0e98429de34849cdadbf6dff28b2debdbccd3126638a8",
    "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
    "admin-web.mjs": "3f32023ef68ff5f7009b48697c3fbbeefc6f73c106ff9b8c4e609417b46ba1d4",
-   "album-page.mjs": "64276db4bcedae8df179fb586988b5a0152de48ce0db51f293fb760726faa171",
-   "albums.mjs": "6fc76ad58979f7a3b8daf57b419dc8064820e4ce0838209f304b52f119b1457f",
-   "app.mjs": "e35de8704bc33b0d32c119193d0d11937b56e3c41795b7d30c2a15ebe1858980",
+   "album-page.mjs": "683656c14e3738cc3490bfc381a400b281497bebb772a03cdeb32c4e279238f4",
+   "albums.mjs": "cd733e7d26bae563d830a7069f1d6ff59e416905a7d1a044f55e72904ca4b362",
+   "app.mjs": "1e7667fb5f1f99779c857a0a23fdd66ab380c4226cb15e5e3c4fea2d26e81f27",
    "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
    "face-detect.onnx": "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
    "face-embed.onnx": "a97cf0092e92f9a882a42c3ea4c0e5135186a9fe2bfc403dd8c6cb772f5340fd",
@@ -28,7 +28,7 @@
    "index.mjs": "3c2bfd0320a85d440dffcacbea77d86609a8b48da99b83373cfe9c135b06c325",
    "package-lock.json": "3ec2e526b21a78e4a1b13920048f765320aa48fd4d254dd21a5a3e327d090c78",
    "package.json": "2f944e22543ffdc98d62f05470219fa567303e659bff14674f5f2ab9f97532d8",
-   "photos-page.mjs": "d0a725904e951d7f7fe520dc98448c6d716cc58cf980d98e47b39c305030d6b3",
+   "photos-page.mjs": "bbd100fa74b77218726e0074effa3c3297964e727ba801794b0479edb51137d8",
    "photos.mjs": "0741ffacbdb552fb5c443ef4d960458183f0daef894c9b9ca73e354beaf70661",
    "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
    "remote.mjs": "9e59324e49aa04d81c917854573fb7939b04dec1e77b1a65307c69200ba39ed2",
