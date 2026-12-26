@@ -1,6 +1,6 @@
 /** Thông số chụp chỉnh từ app: đổi mã thô của SDK Canon/Sony ra chữ dễ đọc. */
 
-export type CameraPropKey = 'mode' | 'iso' | 'av' | 'tv' | 'ev' | 'wb' | 'kelvin' | 'tint'
+export type CameraPropKey = 'mode' | 'iso' | 'av' | 'tv' | 'ev' | 'wb' | 'kelvin' | 'warm' | 'tint'
 
 export const PROP_LABELS: Record<CameraPropKey, string> = {
   mode: 'Chế độ chụp',
@@ -10,12 +10,18 @@ export const PROP_LABELS: Record<CameraPropKey, string> = {
   ev: 'Bù sáng',
   wb: 'Cân bằng trắng',
   kelvin: 'Nhiệt độ màu (K)',
+  warm: 'Ấm / lạnh (xanh dương ↔ vàng)',
   tint: 'Tint (xanh lá ↔ hồng)'
 }
 
 /** Tint trục G/M của Canon: số dương lệch hồng (M), số âm lệch xanh lá (G). Đã thử trên EOS M50. */
 export function tintLabel(v: number): string {
   return v === 0 ? '0' : v > 0 ? `M${v} (hồng)` : `G${-v} (xanh lá)`
+}
+
+/** Ấm/lạnh trục B/A của Canon: số dương lệch vàng (A), số âm lệch xanh dương (B). Chưa thử trên máy thật. */
+export function warmLabel(v: number): string {
+  return v === 0 ? '0' : v > 0 ? `A${v} (vàng, ấm hơn)` : `B${-v} (xanh dương, lạnh hơn)`
 }
 
 /** Mã "Nhiệt độ màu" trong mục cân bằng trắng của từng hãng. */
@@ -97,9 +103,25 @@ function canonLabel(key: CameraPropKey, v: number): string {
     case 'wb': return CANON_WB[v] ?? `Khác (${v})`
     case 'mode': return CANON_MODE[v] ?? `Khác (${v})`
     case 'kelvin': return `${v}K`
+    case 'warm': return warmLabel(v)
     case 'tint': return tintLabel(v)
   }
 }
+
+/**
+ * Máy phổ thông (600D, 700D...) không có mục K trong menu nên không liệt kê "Nhiệt độ màu".
+ * Vẫn cho thử nếu SDK đọc được số K: helper đọc lại sau khi đổi, máy không nhận thì trả về như cũ và báo lỗi.
+ * Có 'warm' nghĩa là helper bản mới, đã biết đọc lại; helper cũ thì không cho thử.
+ */
+function offerKelvin(raw: RawProp[]): RawProp[] {
+  const has = (k: CameraPropKey): boolean => raw.some((p) => p.key === k)
+  if (!has('kelvin') || !has('warm')) return raw
+  return raw.map((p) =>
+    p.key === 'wb' && p.options.length > 1 && !p.options.includes(KELVIN_WB.canon) ? { ...p, options: [...p.options, KELVIN_TRY] } : p
+  )
+}
+/** Đánh dấu mục "Nhiệt độ màu" do app thêm; gửi xuống máy vẫn là mã 9. */
+const KELVIN_TRY = -9
 
 // ---------- Sony Camera Remote SDK ----------
 const SONY_MODE: Record<number, string> = {
@@ -135,6 +157,7 @@ export function sonyLabel(key: CameraPropKey, v: number): string {
     case 'wb': return SONY_WB[v] ?? `Khác (${v})`
     case 'mode': return SONY_MODE[v] ?? `Khác (0x${v.toString(16)})`
     case 'kelvin': return `${v}K`
+    case 'warm': return warmLabel(v)
     case 'tint': return tintLabel(v)
   }
 }
@@ -142,8 +165,8 @@ export function sonyLabel(key: CameraPropKey, v: number): string {
 /** Đổi phản hồi thô của helper ra danh sách để hiện trên giao diện. */
 export function describeProps(brand: 'canon' | 'sony', raw: RawProp[]): CameraProp[] {
   const fmt = brand === 'canon' ? canonLabel : sonyLabel
-  const order: CameraPropKey[] = ['mode', 'iso', 'av', 'tv', 'ev', 'wb', 'kelvin', 'tint']
-  return raw
+  const order: CameraPropKey[] = ['mode', 'iso', 'av', 'tv', 'ev', 'wb', 'kelvin', 'warm', 'tint']
+  return (brand === 'canon' ? offerKelvin(raw) : raw)
     .filter((p) => order.includes(p.key))
     .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
     .map((p) => {
@@ -152,7 +175,11 @@ export function describeProps(brand: 'canon' | 'sony', raw: RawProp[]): CameraPr
       const raw =
         p.key === 'kelvin' && p.options.length < 4 ? Array.from({ length: 76 }, (_, i) => 2500 + i * 100) : p.options
       const options = raw
-        .map((o) => ({ value: String(o), label: fmt(p.key, o) }))
+        .map((o) =>
+          p.key === 'wb' && o === KELVIN_TRY
+            ? { value: String(KELVIN_WB.canon), label: 'Nhiệt độ màu (thử)' }
+            : { value: String(o), label: fmt(p.key, o) }
+        )
         .filter((o) => (seen.has(o.label) ? false : (seen.add(o.label), true)))
       return {
         key: p.key,

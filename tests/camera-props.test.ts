@@ -74,3 +74,26 @@ describe('tint', () => {
     expect(tintLabel(0)).toBe('0')
   })
 })
+
+describe('ấm/lạnh và nhiệt độ màu trên Canon', () => {
+  const range = Array.from({ length: 19 }, (_, i) => i - 9)
+  const wb = { key: 'wb' as const, value: 1, options: [0, 1, 8, 2, 3, 4, 5, 6] }
+  const kelvin = { key: 'kelvin' as const, value: 5200, options: [] }
+  const warm = { key: 'warm' as const, value: -2, options: range }
+  const wbOptions = (raw: Parameters<typeof describeProps>[1]): string[][] =>
+    describeProps('canon', raw).find((p) => p.key === 'wb')!.options.map((o) => [o.value, o.label])
+
+  it('dương là vàng, âm là xanh dương', () => {
+    const [p] = describeProps('canon', [warm])
+    expect([p.label, p.writable, p.options.length]).toEqual(['B2 (xanh dương, lạnh hơn)', true, 19])
+    expect(p.options.at(-1)).toEqual({ value: '9', label: 'A9 (vàng, ấm hơn)' })
+  })
+  it('máy không liệt kê nhiệt độ màu (600D, 700D): có mục thử, gửi mã 9', () => {
+    expect(wbOptions([wb, kelvin, warm]).at(-1)).toEqual(['9', 'Nhiệt độ màu (thử)'])
+  })
+  it('không thêm mục thử khi máy đã có, khi không đọc được số K, hoặc helper cũ', () => {
+    expect(wbOptions([{ ...wb, options: [0, 1, 9] }, kelvin, warm])).toEqual([['0', 'Tự động'], ['1', 'Nắng'], ['9', 'Nhiệt độ màu']])
+    expect(wbOptions([wb, warm])).toHaveLength(8)
+    expect(wbOptions([wb, kelvin])).toHaveLength(8)
+  })
+})

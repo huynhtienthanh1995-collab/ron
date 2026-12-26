@@ -24,7 +24,7 @@ export const editorCss = `
 `
 
 export const editorJs = String.raw`
-const PROP = { mode: 'Chế độ chụp', iso: 'ISO', av: 'Khẩu độ', tv: 'Tốc độ màn trập', ev: 'Bù sáng', wb: 'Cân bằng trắng', kelvin: 'Nhiệt độ màu (K)', tint: 'Tint (xanh lá ↔ hồng)' }
+const PROP = { mode: 'Chế độ chụp', iso: 'ISO', av: 'Khẩu độ', tv: 'Tốc độ màn trập', ev: 'Bù sáng', wb: 'Cân bằng trắng', kelvin: 'Nhiệt độ màu (K)', warm: 'Ấm / lạnh (xanh dương ↔ vàng)', tint: 'Tint (xanh lá ↔ hồng)' }
 const PAPERS = [['4x6', '4x6 (10x15 cm)'], ['2x6', 'Dải 2x6 (cắt đôi)'], ['5x7', '5x7 (13x18 cm)'], ['6x8', '6x8 (15x20 cm)'], ['A4', 'A4 (21x29,7 cm, in báo)']]
 /** Cạnh ngắn, cạnh dài (mm) của trang thiết kế, để tính cỡ mã QR in trên giấy. */
 const PAGE_MM = { '4x6': [101.6, 152.4], '2x6': [50.8, 152.4], '5x7': [127, 177.8], '6x8': [152.4, 203.2], A4: [210, 297] }

@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { tintLabel, type CameraProp, type CameraPropKey } from '@shared/camera-props'
+import { tintLabel, warmLabel, type CameraProp, type CameraPropKey } from '@shared/camera-props'
 import type { CameraStatus } from '@shared/types'
 import type { CameraDriver } from './types'
 
@@ -69,8 +69,12 @@ const GP_NAMES: Record<CameraPropKey, string[]> = {
   ev: ['exposurecompensation', 'exposurecompensation2'],
   wb: ['whitebalance'],
   kelvin: ['colortemperature', 'colortemp', 'whitebalancecolortemperature', 'wb_colortemperature'],
+  warm: ['whitebalanceadjusta'],
   tint: ['whitebalanceadjustb']
 }
+
+const shiftLabel = (key: CameraPropKey, v: string): string =>
+  key === 'tint' ? tintLabel(Number(v)) : key === 'warm' ? warmLabel(Number(v)) : v
 
 /** Đọc kết quả `gphoto2 --list-all-config` thành danh sách thông số chụp. */
 export function parseGphotoConfig(out: string): CameraProp[] {
@@ -104,8 +108,8 @@ export function parseGphotoConfig(out: string): CameraProp[] {
     props.push({
       key,
       value: `${n}=${b.current}`,
-      label: key === 'tint' ? tintLabel(Number(b.current)) : b.current,
-      options: choices.map((c) => ({ value: `${n}=${c}`, label: key === 'tint' ? tintLabel(Number(c)) : c })),
+      label: shiftLabel(key, b.current),
+      options: choices.map((c) => ({ value: `${n}=${c}`, label: shiftLabel(key, c) })),
       writable: key !== 'mode' && !b.readonly && (kelvinFree || b.type === 'RADIO' || b.type === 'MENU') && choices.length > 1
     })
   }
