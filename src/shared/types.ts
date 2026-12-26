@@ -112,6 +112,8 @@ export interface BoothEvent {
   filter?: string
   /** Làm mịn da 0..10, 0 = tắt. */
   beauty?: number
+  /** Cho chỉnh sáng và nhiệt độ màu của ảnh ở màn xem lại (mặc định bật). */
+  toneAdjust?: boolean
   /** Nút "Gửi qua Zalo" ở màn cảm ơn (mặc định bật). */
   zalo?: boolean
   /** Nút AirDrop ở màn cảm ơn (chỉ Mac, mặc định bật). */

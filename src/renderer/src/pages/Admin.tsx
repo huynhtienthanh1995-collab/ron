@@ -350,7 +350,11 @@ function EventsTab(): React.JSX.Element {
           </div>
         </fieldset>
         <fieldset>
-          <legend>Bộ lọc màu và làm mịn da</legend>
+          <legend>Chỉnh màu và làm mịn da</legend>
+          <label className="check">
+            <input type="checkbox" checked={edit.toneAdjust !== false} onChange={(e) => set('toneAdjust', e.target.checked)} />
+            Nút &quot;Chỉnh sáng và màu&quot; ở màn xem lại (cứu ảnh bị tối hoặc sai màu, không đổi màu khung)
+          </label>
           <label>
             Bộ lọc
             <select value={edit.filterMode ?? 'off'} onChange={(e) => set('filterMode', e.target.value as BoothEvent['filterMode'])}>
@@ -375,7 +379,7 @@ function EventsTab(): React.JSX.Element {
             Làm mịn da: {edit.beauty ? `mức ${edit.beauty}` : 'tắt'}
             <input type="range" min={0} max={10} value={edit.beauty ?? 0} onChange={(e) => set('beauty', Number(e.target.value))} />
           </label>
-          <p className="hint">Áp lên ảnh in và ảnh động. Ảnh gốc từng tấm vẫn giữ nguyên, không lọc.</p>
+          <p className="hint">Áp lên ảnh in và ảnh động. Ảnh gốc từng tấm vẫn giữ nguyên, không lọc, không chỉnh.</p>
         </fieldset>
         <fieldset>
           <legend>Gửi ảnh cho khách</legend>
