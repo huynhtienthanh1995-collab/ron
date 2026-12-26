@@ -1,7 +1,8 @@
+import { gifSize } from '@shared/gif-colors'
 import { designSize } from '@shared/layout'
 import type { BoothEvent, Template } from '@shared/types'
 import { dressPhoto, loadImage, type Look } from './compose'
-import { buildGif } from './gif'
+import { buildGif, GIF_PIXELS } from './gif'
 
 /** Lượt chụp này có tạo thêm GIF từ các ảnh của khung không. */
 export function wantsFrameGif(ev: Pick<BoothEvent, 'frameGif'> | null, photos: string[]): boolean {
@@ -18,14 +19,12 @@ export async function buildFrameGif(tpl: Template, photos: string[], ev: Pick<Bo
   const d = designSize(tpl.paper, tpl.orientation)
   const s = tpl.slots[0]
   const aspect = overlay ? overlay.naturalWidth / overlay.naturalHeight : (s.w * d.width) / (s.h * d.height)
-  // Cạnh dài tối đa 960 px để file nhẹ, tải nhanh qua điện thoại.
-  const width = Math.round(Math.min(720, 960 * aspect))
-  const height = Math.round(width / aspect)
-  const frames: string[] = []
+  const { width, height } = gifSize(aspect, GIF_PIXELS)
+  const frames: HTMLCanvasElement[] = []
   for (const p of photos.filter(Boolean)) {
-    frames.push(dressPhoto(await loadImage(p), width, height, look).toDataURL('image/jpeg', 0.95))
+    frames.push(dressPhoto(await loadImage(p), width, height, { ...look, sharpen: true }))
     // Nhường luồng giao diện giữa các ảnh.
     await new Promise((r) => setTimeout(r, 0))
   }
-  return buildGif({ frames, kind: 'gif', width, aspect, overlay })
+  return buildGif({ frames, kind: 'gif', aspect: width / height, overlay })
 }
