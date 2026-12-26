@@ -7,7 +7,7 @@ import type { CameraDriver } from './types'
 
 /**
  * Driver nói chuyện với một chương trình phụ (helper) qua stdin/stdout, mỗi dòng một JSON.
- * Dùng cho Canon (EDSDK) và Sony (Camera Remote SDK), sau này thêm được Nikon/Fuji.
+ * Dùng cho Canon (EDSDK), Sony (Camera Remote SDK) và Lumix (driver có sẵn của Windows), sau này thêm được Nikon/Fuji.
  *
  * Giao thức (xem native/README.md):
  *   -> {"id":1,"cmd":"connect"}       <- {"id":1,"ok":true,"model":"ILCE-7M4"}
@@ -128,8 +128,8 @@ export class HelperDriver implements CameraDriver {
     this.liveTimer = null
   }
 
-  private brand(): 'canon' | 'sony' {
-    return this.kind === 'sony' ? 'sony' : 'canon'
+  private brand(): 'canon' | 'sony' | 'lumix' {
+    return this.kind === 'sony' || this.kind === 'lumix' ? this.kind : 'canon'
   }
 
   async props(): Promise<CameraProp[]> {

@@ -128,7 +128,7 @@ export interface BoothEvent {
   motionOverlayPath?: string
 }
 
-export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
+export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'lumix' | 'gphoto2'
 
 /** Máy in cho một loại khung. */
 export interface PrinterChoice {

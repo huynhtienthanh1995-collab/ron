@@ -6,10 +6,15 @@ RonBooth điều khiển máy ảnh qua một chương trình phụ cho mỗi h�
 |---|---|---|
 | Canon EOS | `canon-helper/` | Canon EDSDK (Canon Developer Programme) |
 | Sony Alpha | `sony-helper/` | Sony Camera Remote SDK |
+| Panasonic Lumix (chỉ Windows) | `lumix-helper/` | Không cần |
 
 Chạy được trên **Windows** và **macOS**. Hai SDK này không được phép phân phối lại, nên **không nằm trong kho** (kể cả file đã build kèm thư viện của SDK). Bạn tự đăng ký tải bản cho hệ điều hành mình dùng rồi build trên chính máy đó.
 
 > **Trạng thái:** trên Mac đã chạy với Canon EOS M50. Bản Windows của Canon đã build được với EDSDK 13.21.10 nhưng **chưa thử với máy thật**; bản Windows của Sony đã build được với Camera Remote SDK 2.02.00 nhưng cũng **chưa thử với máy thật**.
+
+**Lumix** khác hai hãng trên: chương trình gửi lệnh PTP qua driver máy ảnh có sẵn của Windows (WPD), mã lệnh theo thư viện mở libgphoto2.
+Không dùng SDK của Panasonic, vì giấy phép của SDK đó cấm ghép với phần mềm mã nguồn mở. Nhờ vậy file `.exe` đã build nằm luôn trong kho
+(`resources/camera-helper-win/lumix/`); sửa `lumix-helper/` thì build lại và commit cả file này. **Chưa thử với máy thật.** Trên Mac, Lumix chạy qua gphoto2.
 
 ## 1. Tải SDK
 
@@ -56,6 +61,14 @@ Khi chạy `npm run dev`, app cũng tìm helper ở các thư mục này.
 - Tắt EOS Utility (nó chiếm cổng USB).
 - Đặt chế độ chụp M hoặc Av, chất lượng ảnh JPEG (nếu RAW+JPEG thì app chỉ lấy JPEG).
 - Tắt tự tắt nguồn, dùng pin giả cắm điện.
+
+**Lumix (Windows)**
+- Chế độ USB: **PC(Tether)**. Chất lượng ảnh JPEG hoặc RAW+JPEG (app chỉ lấy JPEG). Tắt LUMIX Tether, LUMIX Webcam, Lightroom.
+- Khi kết nối, helper đặt nơi lưu là máy tính + thẻ (không có thẻ thì chỉ máy tính) và trả lại như cũ khi ngắt kết nối. Ảnh gửi cho máy tính chờ trong bộ nhớ máy ảnh dưới số `0x12345678`, xếp hàng: phải tải cả RAW thì file sau mới hiện ra. Hàng đợi chưa gửi được ảnh nào thì helper mới tìm ảnh trên thẻ.
+- Máy trả lời "OK" cho lệnh chụp cả khi không lấy được nét và không chụp. Thông báo lỗi kèm mã trong ngoặc vuông: trả lời của lệnh chụp, nơi lưu (0 thẻ, 1 máy tính, 2 cả hai), các sự kiện nhận được.
+- Diễn biến các lần chạy nằm ở `%TEMP%\ronbooth-lumix\nhat-ky.txt`.
+- Kiểm thử không cần máy ảnh: `cmake -S native -B native/build && cmake --build native/build && ctest --test-dir native/build`.
+  `ronbooth-lumix-sim` là chương trình đầy đủ nối với máy ảnh giả lập.
 
 **Riêng trên Mac**
 - macOS tự mở Ảnh (Photos) hoặc Image Capture khi cắm máy ảnh và chiếm cổng USB. Tắt tự mở trong Image Capture
