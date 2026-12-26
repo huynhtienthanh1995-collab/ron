@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coverCrop, defaultQr, defaultTemplates, designSize, gridSlots, photoRect, printSize, QR_MM, qrHitsPhoto, qrRect, slotToRect, validateSlots } from '@shared/layout'
+import { coverCrop, defaultQr, defaultTemplates, designSize, gridSlots, photoRect, printSize, QR_MM, qrHitsPhoto, qrRect, qrSizeWarning, slotToRect, validateSlots } from '@shared/layout'
 
 describe('layout', () => {
   it('kích thước khổ in @300dpi', () => {
@@ -90,6 +90,13 @@ describe('mã QR in trên ảnh', () => {
     expect(qrRect({ x: 0, y: 0, mm: 25.4 }, '4x6', 'portrait')).toEqual({ x: 0, y: 0, w: 300, h: 300 })
     expect(qrRect({ x: 1, y: 1, mm: 25.4 }, '2x6', 'portrait')).toEqual({ x: 300, y: 1500, w: 300, h: 300 })
     expect(qrRect({ x: 0, y: 0, mm: 1 }, '4x6', 'portrait').w).toBe(Math.round((QR_MM.min / 25.4) * 300))
+  })
+
+  it('nhắc khi mã nhỏ', () => {
+    expect(QR_MM.min).toBe(8)
+    expect(qrSizeWarning(8)).toContain('in thử')
+    expect(qrSizeWarning(12)).toContain('14 mm')
+    expect(qrSizeWarning(14)).toBeNull()
   })
 
   it('chỗ mặc định tránh ô ảnh', () => {
