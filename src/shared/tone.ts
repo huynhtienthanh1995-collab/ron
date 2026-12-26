@@ -1,9 +1,20 @@
-/** Chỉnh sáng và nhiệt độ màu cho một ảnh sau khi chụp. 0 là giữ nguyên, mỗi trục từ -100 đến 100. */
+import type { Face } from './makeup'
+
+/** Mức chỉnh (sáng, màu, da, trang điểm) cho một ảnh sau khi chụp. 0 là giữ nguyên, mỗi trục từ -100 đến 100. */
 export interface Tone {
   /** Âm là tối hơn, dương là sáng hơn. */
   light: number
   /** Âm là lạnh hơn (xanh), dương là ấm hơn (vàng). */
   warm: number
+  /** Làm mịn da 0..10. Trống là theo mức của sự kiện. */
+  smooth?: number
+  /** Son môi và má hồng 0..100. */
+  lips?: number
+  blush?: number
+  /** Tông màu trang điểm (SHADES). */
+  shade?: string
+  /** Khuôn mặt tìm thấy trong ảnh. */
+  faces?: Face[]
 }
 
 export const NO_TONE: Tone = { light: 0, warm: 0 }
