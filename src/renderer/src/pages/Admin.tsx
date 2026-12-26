@@ -1313,6 +1313,7 @@ function SystemTab(): React.JSX.Element {
         />
         Chế độ kiosk (toàn màn hình, khoá thoát)
       </label>
+      <p className="hint">Bật tắt nhanh: phím F11, hoặc bấm ổ khoá ở góc dưới bên phải màn chào. Khi tắt cần nhập PIN.</p>
       <div className="row">
         <label>
           Mã PIN quản trị mới

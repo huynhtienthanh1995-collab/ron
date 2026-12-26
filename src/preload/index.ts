@@ -143,7 +143,8 @@ const api: RonBoothApi = {
   app: {
     version: () => inv(IPC.appVersion),
     platform: () => inv(IPC.appPlatform),
-    setKiosk: (on) => inv(IPC.appSetKiosk, on),
+    setKiosk: (v) => inv(IPC.appSetKiosk, v),
+    onKioskOff: (cb) => on(IPC.appKioskOff, cb),
     quit: () => inv(IPC.appQuit)
   }
 }

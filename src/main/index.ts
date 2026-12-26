@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu, type WebContents } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AiWish, AlbumStatus, BoothEvent, Settings, Template, UploadLink } from '@shared/types'
 import { paperInches, paperOf, validateSlots } from '@shared/layout'
@@ -13,6 +13,7 @@ import { listUsbCameras, pickDriver } from './camera/detect'
 import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
 import { ManagerView } from './manager-view'
+import { isKioskKey } from './kiosk-key'
 import { LiveStream } from './live-stream'
 import { dropMain, remoteState, setAtBooth } from '@shared/remote-allow'
 import { EventCounter } from './event-counter'
@@ -193,6 +194,25 @@ async function applySettings(patch: Partial<Settings>): Promise<void> {
   if (patch.kiosk !== undefined) mainWindow?.setKiosk(patch.kiosk)
 }
 
+async function setKiosk(on: boolean): Promise<void> {
+  await applySettings({ kiosk: on })
+  mainWindow?.webContents.send(IPC.settingsChanged)
+}
+
+/**
+ * Phím tắt kiosk. Bật thì bật ngay, tắt thì giao diện hỏi PIN.
+ * Phải chặn phím ở đây: menu mặc định của Electron cũng dùng F11 để thoát toàn màn hình mà không hỏi gì.
+ */
+function watchKioskKey(wc: WebContents): void {
+  wc.on('before-input-event', (e, input) => {
+    if (!isKioskKey(input, process.platform)) return
+    e.preventDefault()
+    if (input.type !== 'keyDown' || input.isAutoRepeat) return
+    if (store.getSettings().kiosk) mainWindow?.webContents.send(IPC.appKioskOff)
+    else void setKiosk(true)
+  })
+}
+
 function saveEvent(ev: BoothEvent): BoothEvent {
   const saved = store.saveEvent(ev)
   void linkEventAlbum(saved.id)
@@ -257,7 +277,7 @@ const ai = new AiBooth(web, (image) => !nativeImage.createFromBuffer(image).isEm
 async function adoptWeb(): Promise<void> {
   if (await web.adoptDefault(() => runner.busy())) mainWindow?.webContents.send(IPC.settingsChanged)
 }
-const manager = new ManagerView(() => mainWindow, () => license.session())
+const manager = new ManagerView(() => mainWindow, () => license.session(), watchKioskKey)
 
 /** Xếp hàng các lần chép để không chạy chồng lên nhau. */
 function albumJob(run: (folders: string[], originals: boolean) => Promise<{ copied: number; errors: string[] }>): Promise<AlbumStatus> {
@@ -330,6 +350,7 @@ function createWindow(): void {
   })
   if (process.env.ELECTRON_RENDERER_URL) void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+  watchKioskKey(mainWindow.webContents)
   mainWindow.on('closed', () => (mainWindow = null))
   // Giao diện tải lại thì trang quản lý đang mở phải biến mất theo.
   mainWindow.webContents.on('did-start-navigation', (d) => {
@@ -728,9 +749,7 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.appVersion, () => app.getVersion())
   ipcMain.handle(IPC.appPlatform, () => process.platform)
-  ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => {
-    void applySettings({ kiosk: on })
-  })
+  ipcMain.handle(IPC.appSetKiosk, (_e, on: boolean) => setKiosk(on === true))
   ipcMain.handle(IPC.appQuit, () => app.quit())
 }
 
