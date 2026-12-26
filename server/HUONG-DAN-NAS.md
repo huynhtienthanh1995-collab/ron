@@ -186,11 +186,12 @@ Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấ
 
 ## Hoá trang AI
 
-Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn xem lại, chọn nhân vật hoặc tự mô tả, rồi in ảnh AI hay giữ ảnh thường. Chỉ booth được đánh dấu **Máy của công ty** dùng được, tài khoản của công ty mua chưa dùng được.
+Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn xem lại, chọn nhân vật hoặc tự mô tả, rồi in ảnh AI hay giữ ảnh thường. Chỉ máy tính được bạn đánh dấu mới dùng được, kể cả trong cùng một tài khoản. Máy của công ty mua chưa dùng được.
 
 1. Tạo khoá **trả phí** ở https://aistudio.google.com/apikey. Khoá miễn phí thì Google được dùng ảnh gửi lên để cải thiện sản phẩm.
 2. Mở `/admin` bằng trình duyệt → **Khách**, nhập khoá ở ô **Chụp AI hoá trang** và số ảnh tối đa mỗi ngày (tính chung mọi booth). Nên đặt thêm hạn mức chi tiêu ở phía Google.
-3. Trên booth: Admin → Sự kiện → Sửa → **Hoá trang AI**.
+3. Cũng ở ô đó, đánh dấu từng máy ở **Máy được chụp AI**. Máy mới luôn tắt.
+4. Trên booth: Admin → Sự kiện → Sửa → **Hoá trang AI**.
 
 - Khoá nằm trong `data/db.json` trên NAS, không gửi xuống booth. Ảnh gửi đi và mô tả của khách chỉ ở trong bộ nhớ máy chủ, không ghi ra ổ đĩa.
 - Dùng Nano Banana 3, ảnh 2K, khoảng 0,05 USD mỗi ảnh (giá tháng 12/2026). Số tiền trên trang quản lý là ước tính.

@@ -160,11 +160,19 @@ export function createApp(opts) {
     return { error: [403, { error: 'Tài khoản này chưa được đánh dấu "Máy của công ty" trên trang quản lý, mục Khách.' }] }
   }
 
-  /** Chụp AI tốn tiền theo từng ảnh nên chỉ mở cho booth của chủ phần mềm, công ty mua chưa dùng được. */
+  /** Chụp AI tốn tiền theo từng ảnh nên chỉ mở cho từng máy được chủ phần mềm bật. Công ty mua chưa dùng được. */
   function aiBooth(who) {
-    if (!who.error && companies.orgOf(who.email)) return { error: [403, { error: 'Chụp AI chưa mở cho tài khoản này.' }] }
-    return webBooth(who)
+    if (who.error) return who
+    if (companies.orgOf(who.email)) return { error: [403, { error: 'Chụp AI chưa mở cho tài khoản này.' }] }
+    if (db.data.customers[who.email].machines[who.machine].ai === true) return who
+    return { error: [403, { error: 'Máy này chưa được bật chụp AI trên trang quản lý, mục Khách.' }] }
   }
+  /** Các máy bật được chụp AI: đang bật đứng trước, rồi tới máy mới dùng gần đây. */
+  const aiMachines = () =>
+    Object.values(db.data.customers)
+      .filter((c) => !companies.orgOf(c.email))
+      .flatMap((c) => Object.entries(c.machines).map(([machine, m]) => ({ email: c.email, machine, name: remote.nameOf(c.email, machine), lastSeen: m.lastSeen, on: m.ai === true })))
+      .sort((x, y) => Number(y.on) - Number(x.on) || y.lastSeen - x.lastSeen)
 
   // ---- Tên miền riêng cho trang của khách (vd. https://anh.tenmien.vn) ----
   const hostOf = (h) => {
@@ -240,7 +248,7 @@ export function createApp(opts) {
       return who.error ?? ai.answer(who, String(b.id ?? ''))
     },
     async 'GET /api/admin/ai'() {
-      return [200, ai.settings()]
+      return [200, { ...ai.settings(), machines: aiMachines() }]
     },
     async 'POST /api/admin/ai'(b) {
       return ai.set(b)
@@ -287,8 +295,8 @@ export function createApp(opts) {
         return [403, { error: c.org ? 'Công ty đã dùng hết số máy được cấp. Liên hệ RonBooth để thêm máy.' : 'Tài khoản này đang dùng trên máy khác. Liên hệ RonBooth để thêm máy.' }]
       }
       const token = crypto.randomBytes(24).toString('base64url')
-      const { addedAt = now(), label } = c.machines[machine] ?? {}
-      c.machines[machine] = { tokenHash: sha(token), addedAt, lastSeen: now(), ...(label && { label }) }
+      const { addedAt = now(), label, ai: aiOn } = c.machines[machine] ?? {}
+      c.machines[machine] = { tokenHash: sha(token), addedAt, lastSeen: now(), ...(label && { label }), ...(aiOn && { ai: true }) }
       db.save()
       return [200, { token, key: keyFor(c, machine), account: account(c, machine) }]
     },
@@ -457,6 +465,14 @@ export function createApp(opts) {
         if (!m) return [404, { error: 'Không có máy này.' }]
         if (b.manager) m.manager = true
         else delete m.manager
+      }
+      // Bật chụp AI cho đúng một máy. Mặc định mọi máy đều tắt.
+      if (typeof b.ai === 'boolean') {
+        const m = Object.hasOwn(c.machines, String(b.machine)) ? c.machines[b.machine] : null
+        if (!m) return [404, { error: 'Không có máy này.' }]
+        if (b.ai && companies.orgOf(c.email)) return [400, { error: 'Máy của công ty mua chưa dùng được chụp AI.' }]
+        if (b.ai) m.ai = true
+        else delete m.ai
       }
       if (typeof b.note === 'string') c.note = b.note.slice(0, 500)
       db.save()
@@ -654,7 +670,7 @@ export function createApp(opts) {
     return !who.error && db.data.customers[who.email].machines[who.machine].manager === true ? who : null
   }
   /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
-  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url', '/api/admin/ai', '/api/admin/company-create', '/api/admin/company-admin'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url', '/api/admin/ai', '/api/admin/company-create', '/api/admin/company-admin'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body || 'ai' in body))
 
   const companyToken = (req) => /^Company ([\w-]{20,100})$/.exec(req.headers.authorization ?? '')?.[1] ?? ''
   const one = (scope, b) => scope.sees(norm(b.email), String(b.machine ?? ''))

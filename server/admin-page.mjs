@@ -109,15 +109,24 @@ async function settings() {
   const a = await call('GET', '/api/admin/ai')
   const usd = (n) => '$' + (n * a.price).toFixed(2)
   const k = $('<div style="background:var(--panel);border-radius:12px;padding:16px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;max-width:640px"><b>Chụp AI hoá trang</b>'
-    + '<div class="small">' + (a.keySet ? 'Đã có khoá AI. ' : '<span style="color:#ffb347">Chưa có khoá AI nên booth chưa chụp AI được.</span> ') + 'Hôm nay đã tạo <b>' + a.today + '</b> ảnh, tháng này <b>' + a.month + '</b> ảnh, khoảng ' + usd(a.month) + ' (ước tính, xem số tiền thật ở Google). Chỉ booth của công ty bạn dùng được, công ty mua chưa thấy tính năng này.</div>'
+    + '<div class="small">' + (a.keySet ? 'Đã có khoá AI. ' : '<span style="color:#ffb347">Chưa có khoá AI nên booth chưa chụp AI được.</span> ') + 'Hôm nay đã tạo <b>' + a.today + '</b> ảnh, tháng này <b>' + a.month + '</b> ảnh, khoảng ' + usd(a.month) + ' (ước tính, xem số tiền thật ở Google). Chỉ máy được đánh dấu bên dưới mới dùng được.</div>'
     + '<div class="small">Tạo khoá trả phí ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--acc)">aistudio.google.com/apikey</a>. Khoá miễn phí thì Google được dùng ảnh khách để cải thiện sản phẩm, đừng dùng cho sự kiện.</div>'
-    + '<input id="ak" type="password" autocomplete="off" placeholder="' + (a.keySet ? 'Khoá mới (để trống là giữ khoá cũ)' : 'Khoá AI của Google') + '"><label class="small">Tối đa mỗi ngày, tính chung mọi booth <input id="ad" type="number" min="1" max="5000" value="' + a.daily + '" style="width:100px"> ảnh</label><div class="acts"><button class="pri" id="as">Lưu</button>' + (a.keySet ? '<button id="ao">Bỏ khoá</button>' : '') + ' <span class="small" id="am"></span></div></div>').firstChild
+    + '<input id="ak" type="password" autocomplete="off" placeholder="' + (a.keySet ? 'Khoá mới (để trống là giữ khoá cũ)' : 'Khoá AI của Google') + '"><label class="small">Tối đa mỗi ngày, tính chung mọi booth <input id="ad" type="number" min="1" max="5000" value="' + a.daily + '" style="width:100px"> ảnh</label><div class="acts"><button class="pri" id="as">Lưu</button>' + (a.keySet ? '<button id="ao">Bỏ khoá</button>' : '') + ' <span class="small" id="am"></span></div>'
+    + '<b style="font-size:14px">Máy được chụp AI (' + a.machines.filter(m => m.on).length + ')</b><div class="small">Máy mới luôn tắt. Đánh dấu là bật ngay, bỏ dấu là tắt ngay.</div><div style="max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:8px">'
+    + (a.machines.map((m, i) => '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" data-ai="' + i + '"' + (m.on ? ' checked' : '') + ' style="width:auto"><span>' + (m.name ? '<b>' + esc(m.name) + '</b> ' : '') + '<code>' + esc(m.machine) + '</code><br><span class="small">' + esc(m.email) + ' · dùng lần cuối ' + fmt(m.lastSeen) + '</span></span></label>').join('') || '<div class="small">Chưa có máy nào đăng nhập.</div>')
+    + '</div></div>').firstChild
+  k.querySelectorAll('[data-ai]').forEach(x => x.onchange = async () => {
+    const m = a.machines[Number(x.dataset.ai)]
+    x.disabled = true
+    try { await call('POST', '/api/admin/update', { email: m.email, machine: m.machine, ai: x.checked }) } catch { x.checked = !x.checked; x.disabled = false; return }
+    load()
+  })
   const saveAi = async (body) => {
     try { await call('POST', '/api/admin/ai', body) } catch { return }
     load()
   }
   k.querySelector('#as').onclick = () => saveAi({ key: k.querySelector('#ak').value, daily: Number(k.querySelector('#ad').value) })
-  if (a.keySet) k.querySelector('#ao').onclick = () => { if (confirm('Bỏ khoá AI? Mọi booth sẽ thôi chụp AI được.')) saveAi({ off: true }) }
+  if (a.keySet) k.querySelector('#ao').onclick = () => { if (confirm('Bỏ khoá AI? Mọi máy sẽ thôi chụp AI được.')) saveAi({ off: true }) }
   const all = document.createElement('div')
   all.append(box, g, k)
   return all

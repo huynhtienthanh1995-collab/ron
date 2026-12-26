@@ -175,6 +175,15 @@ function EventsTab(): React.JSX.Element {
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [edit, setEdit] = useState<BoothEvent | null>(null)
   const [gsSettings] = useSettings()
+  /** Vì sao máy này chưa dùng được hoá trang AI, để người đặt sự kiện khỏi thắc mắc khi không thấy nút. */
+  const [aiError, setAiError] = useState<string | null>(null)
+  const aiOn = !!edit?.aiMode
+  useEffect(() => {
+    if (!aiOn) return setAiError(null)
+    let live = true
+    void window.ronbooth.ai.status().then((r) => live && setAiError(r.ready ? null : (r.error ?? 'Chưa dùng được chụp AI.')))
+    return () => void (live = false)
+  }, [aiOn])
 
   const load = async (): Promise<void> => {
     const [e, t, s] = await Promise.all([
@@ -398,6 +407,7 @@ function EventsTab(): React.JSX.Element {
                 Số ảnh AI tối đa mỗi lượt chụp
                 <input type="number" min={1} max={5} value={edit.aiTries ?? AI_TRIES} onChange={(e) => set('aiTries', Math.min(5, Math.max(1, Math.round(Number(e.target.value)) || 1)))} />
               </label>
+              {aiError && <p className="err">{aiError} Nút hoá trang chưa hiện trên máy này.</p>}
               {edit.greenScreen?.enabled && <p className="err">Đang bật phông xanh: hoá trang AI không chạy cùng phông xanh, nút sẽ không hiện.</p>}
             </>
           )}

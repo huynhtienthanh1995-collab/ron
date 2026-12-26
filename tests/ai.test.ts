@@ -36,10 +36,10 @@ const post = async (p: string, body: object, headers: Record<string, string> = {
   const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   return { status: r.status, j: await r.json() }
 }
-const login = async (email: string, machineCode: string, company = true): Promise<RemoteSession> => {
+const login = async (email: string, machineCode: string, aiOn = true): Promise<RemoteSession> => {
   await post('/api/auth/request', { email })
   const { j } = await post('/api/auth/verify', { email, code, machineCode })
-  if (company) await post('/api/admin/update', { email, company: true }, ADMIN)
+  if (aiOn) await post('/api/admin/update', { email, machine: machineCode, ai: true }, ADMIN)
   return { server: base, email, token: j.token, machineCode }
 }
 
@@ -159,6 +159,33 @@ describe('Hoá trang AI', () => {
     expect((await post('/api/admin/company-update', { id: list.companies[0].id, addAccount: 'la@x.vn' }, ADMIN)).status).toBe(200)
     const r = await post('/api/ai/status', { email: other.email, token: other.token, machineCode: other.machineCode })
     expect(r).toMatchObject({ status: 403, j: { error: 'Chụp AI chưa mở cho tài khoản này.' } })
+  })
+
+  it('chỉ máy được chỉ định mới dùng được, kể cả máy khác cùng tài khoản hay có dấu "Máy của công ty"', async () => {
+    await setKey()
+    const status = async (s: RemoteSession): Promise<number> => (await post('/api/ai/status', { email: s.email, token: s.token, machineCode: s.machineCode })).status
+    const set = (machine: string, on: boolean, headers: Record<string, string> = ADMIN): Promise<{ status: number }> => post('/api/admin/update', { email: 'booth@ron.vn', machine, ai: on }, headers)
+    t += 61000
+    await post('/api/admin/update', { email: 'booth@ron.vn', maxMachines: 3, company: true }, ADMIN)
+    const second = await login('booth@ron.vn', 'MMMM-NNNN-PPPP', false)
+    expect(await status(session)).toBe(200)
+    expect(await status(second)).toBe(403)
+    expect((await fetch(`${base}/api/ai/image?nhan-vat=co-trang&dong-y=1`, { method: 'POST', headers: { 'x-booth': Buffer.from(JSON.stringify(second)).toString('base64url') }, body: new Uint8Array(jpeg(1)) })).status).toBe(403)
+    expect(sent).toHaveLength(0)
+    const seen = await (await fetch(`${base}/api/admin/ai`, { headers: ADMIN })).json()
+    expect(seen.machines.map((m: any) => [m.machine, m.on])).toEqual([['AAAA-BBBB-CCCC', true], ['MMMM-NNNN-PPPP', false]])
+    // Máy chính mở trang quản lý trong app cũng không tự bật được, phải vào bằng mật khẩu.
+    await post('/api/admin/update', { email: 'booth@ron.vn', machine: 'MMMM-NNNN-PPPP', manager: true }, ADMIN)
+    const app = { authorization: `Booth ${Buffer.from(JSON.stringify(second)).toString('base64url')}`, 'x-booth': Buffer.from(JSON.stringify(second)).toString('base64url') }
+    expect((await set('MMMM-NNNN-PPPP', true, app)).status).toBeGreaterThanOrEqual(400)
+    expect(await status(second)).toBe(403)
+    expect((await set('KHONG-CO', true)).status).toBe(404)
+    // Tắt là mất ngay; bật rồi đăng nhập lại trên đúng máy đó thì vẫn bật.
+    await set('AAAA-BBBB-CCCC', false)
+    expect((await ai.status()).ready).toBe(false)
+    await set('AAAA-BBBB-CCCC', true)
+    t += 61000
+    expect(await status(await login('booth@ron.vn', 'AAAA-BBBB-CCCC', false))).toBe(200)
   })
 
   it('khách huỷ giữa chừng: booth thôi chờ, khách sau vẫn vẽ được', async () => {
