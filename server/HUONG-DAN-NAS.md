@@ -151,11 +151,20 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 - Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi được giữ trong `docker/ronbooth-license/data/khach-gui/<tên sự kiện>/`, đặt tên theo ngày giờ, kể cả khi khách huỷ giữa chừng. Thư mục này không mở được từ web. Xoá lượt chụp trong Admin không xoá ảnh ở đây, cần xoá thì dùng File Station. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
 - Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
 
+### Trang quản lý ảnh sự kiện
+Mở `/anh` trên địa chỉ máy chủ hoặc trên tên miền trang ảnh của khách.
+
+- **Tài khoản chính:** tên đăng nhập `admin`, mật khẩu là mật khẩu quản lý. Xem, tải, xoá ảnh trên web của mọi sự kiện. Đăng nhập ở đây chỉ có quyền với ảnh, không vào được `/admin`.
+- **Khách:** mở sự kiện, bấm **Tạo tài khoản khách**, rồi gửi tên đăng nhập và mật khẩu cho khách. Khách chỉ xem và tải ảnh của sự kiện đã chọn. Sự kiện chạy nhiều booth có nhiều album, hãy đánh dấu hết các album đó.
+- **Thùng rác:** ảnh xoá ở đây giữ 30 ngày rồi mới mất hẳn, và vẫn chiếm chỗ trên ổ đĩa tới lúc đó; dọn ngay thì vào **Thùng rác**. Ảnh trên máy booth không bị xoá. Xoá từ booth hoặc từ mục Booth từ xa thì ảnh trên web mất hẳn ngay.
+- Ảnh của công ty mua phần mềm không hiện ở trang này, xem ở `/admin`.
+- Xoá tài khoản khách không làm hỏng link ảnh khách đã lưu: ai có link album hoặc link ảnh vẫn mở được như trước.
+
 ### Dùng tên miền riêng cho trang ảnh
 1. Trỏ tên miền phụ (vd. `anh.tenmien.vn`) về NAS, thêm chứng chỉ và một reverse proxy cho tên miền đó về cùng cổng `8787`. Reverse proxy phải giữ nguyên header Host (mặc định của Synology).
 2. Mở `/admin` bằng trình duyệt → **Khách**, nhập tên miền ở ô **Tên miền trang ảnh của khách**, bấm **Kiểm tra và lưu**. Cổng khác 443 thì ghi kèm, vd. `anh.tenmien.vn:8443`.
 
-Tên miền này chỉ mở trang ảnh, không mở trang quản lý. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
+Tên miền này chỉ mở trang ảnh và trang `/anh`, không mở trang quản lý `/admin`. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
 
 - Ổ đĩa NAS còn dưới 100 GB thì trang quản lý hiện lời nhắc. Còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
 

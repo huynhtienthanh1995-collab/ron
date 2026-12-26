@@ -10,6 +10,7 @@ import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './alb
 import { createCompanies } from './companies.mjs'
 import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
+import { createPhotos } from './photos.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createPresets } from './presets.mjs'
 import { createLockout, createRemote, isQuiet } from './remote.mjs'
@@ -88,6 +89,16 @@ export function createApp(opts) {
     used: (org) => companies.emails(org).reduce((s, e) => s + albums.used(e), guestFiles.used(org.folder)),
     oldAlbums: (email) => albums.events().filter((e) => e.email === email).length,
     left: (email, machines) => machines.forEach((m) => presets.cancel(email, m))
+  })
+  /** Trang quản lý ảnh sự kiện /anh: chủ phần mềm vào bằng mật khẩu quản lý, khách vào bằng tài khoản được cấp. */
+  const photos = createPhotos({
+    db, now, albums, hashPw, pwOk, readBody,
+    ownerOk: (pw) => (cfg.adminHash ? pwOk(pw, cfg.adminHash) : Boolean(opts.adminPassword) && sha(pw) === sha(opts.adminPassword)),
+    ownerMark: () => sha(`anh:${cfg.adminHash ?? opts.adminPassword ?? ''}`),
+    // Ảnh của công ty mua phần mềm không hiện ở đây: chủ phần mềm mở từ trang quản lý, có ghi nhật ký cho công ty đó.
+    hidden: (email) => Boolean(companies.orgOf(email)),
+    boothName: (email, machine) => remote.nameOf(email, machine) || email,
+    guestUrl: () => cfg.guestUrl ?? ''
   })
   const overQuota = (email) => {
     const org = companies.orgOf(email)
@@ -670,6 +681,7 @@ export function createApp(opts) {
     if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
     const toUpload = ['GET', 'POST'].includes(req.method) && url.pathname.startsWith('/u/')
     const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/key$/.exec(url.pathname) : null
+    if (photos.owns(url.pathname)) return photos.handle(req, res, url, send)
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
     if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !unlock) return albums.nothing(res)
     if (toUpload) return guestUpload(req, res, url, send)
