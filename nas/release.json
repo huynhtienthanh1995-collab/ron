@@ -1,9 +1,46 @@
 {
- "id": "2026-12-26-0.1.27",
- "win": {
-  "version": "0.1.27",
-  "commit": "9db501b55158ed8735cb688d7de66f5ecbec473d",
-  "appAsarSha256": "689555b70e877c1ef042ccf22d6f8809a815b83413511281b2f53fe6f9cf7f3d",
-  "notes": "Ảnh GIF nét hơn, màu da và phông mịn hơn"
+ "id": "2026-12-26-hoa-trang-ai",
+ "server": {
+  "commit": "991b7e0dfcc22e4385ab7739c0047bc8e2518aad",
+  "files": {
+   "Dockerfile": "14e425b372743dd230b046329a2487fa6821a6f7d9b1f22130263dad3b142f06",
+   "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
+   "admin-booths.mjs": "4a9b564f29e313688e3b8d3381375135a09008e1ff01e76b31bda85e61c5444a",
+   "admin-bulk.mjs": "59b670a973c1c09c05d5ad90e05e36dde507104ee10bca297531c8a751939795",
+   "admin-companies.mjs": "2b04beeb7ff69002391bac619f5b8790403b3f29ae4ceb640543964bc2925955",
+   "admin-editor.mjs": "6e382b0f8bd014aae611d12bdc432dc3e21fc1a075721f23e82e3be30ee22e86",
+   "admin-live.mjs": "344d8f0d5b0ece085eba06b781a8d342214b88aeaa34604ef019a2197d81b7ee",
+   "admin-page.mjs": "7e894a6ae649b1dbe5bbc4ed7b86680cd90b9e2107a51c344d039b9719c65c82",
+   "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
+   "admin-web.mjs": "3f32023ef68ff5f7009b48697c3fbbeefc6f73c106ff9b8c4e609417b46ba1d4",
+   "ai-co-trang.jpg": "c2a5e97f47dd4f0f789423e841eaa08f6035dc6fb93b7b7f2439b9282f7e2e9c",
+   "ai-dau-bep.jpg": "3705a16c17d5742b09f405459fd6908c989c4f04796e572389a63c9028c2ca58",
+   "ai-nu-tuong.jpg": "e9bbbf144b1819f1b0e1ae0dc0b39aa34aabc7bc0fbc646dbe63cf860771156b",
+   "ai-phi-cong-rong.jpg": "d55596507f793fcb631a9610730f75130604d7000f774bd058d524daa2d62ecd",
+   "ai-phi-hanh-gia.jpg": "bdcbce30157471ea09e9e471713d5669a790f047d558b484c66a5e75aa831edc",
+   "ai-sieu-anh-hung.jpg": "28906fe6cc977e7f0928327f4ce230da4dca16b2c364ace10c069de738404636",
+   "ai.mjs": "6e8467c0d50b4bd3289eaafe8042cafe32485a61ad7695dee9c632c771a962f6",
+   "album-page.mjs": "683656c14e3738cc3490bfc381a400b281497bebb772a03cdeb32c4e279238f4",
+   "albums.mjs": "cd733e7d26bae563d830a7069f1d6ff59e416905a7d1a044f55e72904ca4b362",
+   "app.mjs": "aaa43352ed98dbef42352439bb7e7552728afbd3f38c592da74afa6cc5dd014d",
+   "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
+   "face-detect.onnx": "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
+   "face-embed.onnx": "a97cf0092e92f9a882a42c3ea4c0e5135186a9fe2bfc403dd8c6cb772f5340fd",
+   "face-engine.mjs": "bb53f6de38a2d24162854f0a42b326865815050e7386ccf85bbd7b1a0618685e",
+   "face-models-LICENSE.txt": "0bd42d7207a6f9a0793e452cd48e062ac0cdf363425ee794336f81ee66cadfcd",
+   "face-worker.mjs": "55a31119ff426cf3f63606b8ffdac2e7bd50af578d0c0261d4cb407d4e855951",
+   "faces.mjs": "97f67c972c3ae35fafd3374753f669e76571b5b66abfb5751e1383b7720f4887",
+   "guest-files.mjs": "86c657b5cffa06028ee2e2ce88ad5871638f9efd1927a6162e59480d063edfe7",
+   "inbox.mjs": "331d6964d8a65d3930af93f03bbb33019693f45748d1e943cc278b5cbf44544a",
+   "index.mjs": "3c2bfd0320a85d440dffcacbea77d86609a8b48da99b83373cfe9c135b06c325",
+   "package-lock.json": "3ec2e526b21a78e4a1b13920048f765320aa48fd4d254dd21a5a3e327d090c78",
+   "package.json": "2f944e22543ffdc98d62f05470219fa567303e659bff14674f5f2ab9f97532d8",
+   "photos-page.mjs": "bbd100fa74b77218726e0074effa3c3297964e727ba801794b0479edb51137d8",
+   "photos.mjs": "0741ffacbdb552fb5c443ef4d960458183f0daef894c9b9ca73e354beaf70661",
+   "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
+   "remote.mjs": "9e59324e49aa04d81c917854573fb7939b04dec1e77b1a65307c69200ba39ed2",
+   "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
+   "zip.mjs": "c57e97d9d8d258be35dffc8131bf00fd161f78d05189a486c06ca822a9deff58"
+  }
  }
 }
