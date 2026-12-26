@@ -1,7 +1,7 @@
 {
- "id": "2026-12-26-hoa-trang-ai",
+ "id": "2026-12-26-ai-tung-may",
  "server": {
-  "commit": "991b7e0dfcc22e4385ab7739c0047bc8e2518aad",
+  "commit": "c2b915027cd8565f60672303b7ae4ee3d6fb3ed3",
   "files": {
    "Dockerfile": "14e425b372743dd230b046329a2487fa6821a6f7d9b1f22130263dad3b142f06",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -10,7 +10,7 @@
    "admin-companies.mjs": "2b04beeb7ff69002391bac619f5b8790403b3f29ae4ceb640543964bc2925955",
    "admin-editor.mjs": "6e382b0f8bd014aae611d12bdc432dc3e21fc1a075721f23e82e3be30ee22e86",
    "admin-live.mjs": "344d8f0d5b0ece085eba06b781a8d342214b88aeaa34604ef019a2197d81b7ee",
-   "admin-page.mjs": "7e894a6ae649b1dbe5bbc4ed7b86680cd90b9e2107a51c344d039b9719c65c82",
+   "admin-page.mjs": "bae8a7ef3740fb30b8a2f8f5a1a05ec58139f0e4e45431b1ad73d5c6a3b090a1",
    "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
    "admin-web.mjs": "3f32023ef68ff5f7009b48697c3fbbeefc6f73c106ff9b8c4e609417b46ba1d4",
    "ai-co-trang.jpg": "c2a5e97f47dd4f0f789423e841eaa08f6035dc6fb93b7b7f2439b9282f7e2e9c",
@@ -22,7 +22,7 @@
    "ai.mjs": "6e8467c0d50b4bd3289eaafe8042cafe32485a61ad7695dee9c632c771a962f6",
    "album-page.mjs": "683656c14e3738cc3490bfc381a400b281497bebb772a03cdeb32c4e279238f4",
    "albums.mjs": "cd733e7d26bae563d830a7069f1d6ff59e416905a7d1a044f55e72904ca4b362",
-   "app.mjs": "aaa43352ed98dbef42352439bb7e7552728afbd3f38c592da74afa6cc5dd014d",
+   "app.mjs": "fc3286f71684b9ee7f152f9dfdeea2773aa9260f6e7783bcae0ca0239cf3a371",
    "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
    "face-detect.onnx": "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
    "face-embed.onnx": "a97cf0092e92f9a882a42c3ea4c0e5135186a9fe2bfc403dd8c6cb772f5340fd",
