@@ -19,6 +19,7 @@ let dir = ''
 let base = ''
 let code = ''
 let app: { sweep(): Promise<void> }
+let free = 1e12
 let srv: { close(): void; closeAllConnections(): void; address(): AddressInfo }
 
 const call = async (method: string, p: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> => {
@@ -49,7 +50,7 @@ const shoot = async (b: Booth, event: string, title: string): Promise<string> =>
 }
 const start = async (): Promise<void> => {
   const h = createApp({
-    dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => 1e12, guestHosts: ['san.ron.vn'],
+    dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => free, guestHosts: ['san.ron.vn'],
     sendMail: async (_to: string, _s: string, text: string) => void (code = /\b\d{6}\b/.exec(text)![0])
   })
   app = h
@@ -71,6 +72,7 @@ let shots: string[]
 let owner: ReturnType<typeof as>
 
 beforeEach(async () => {
+  free = 1e12
   t = Date.parse('2026-12-25T03:00:00Z')
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-anh-'))
   await start()
@@ -229,5 +231,117 @@ describe('trang quản lý ảnh sự kiện', () => {
     expect(await onHost('san.ron.vn', '/api/photos/events')).toBe(401)
     expect(await onHost('san.ron.vn', '/admin')).toBe(404)
     expect(await onHost('san.ron.vn', '/api/admin/web-events')).toBe(404)
+  })
+
+  describe('tải ảnh chụp thường lên', () => {
+    type Who = ReturnType<typeof as>
+    const small = Buffer.concat([JPEG, Buffer.from('nho')])
+    const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), crypto.randomBytes(9000)])
+    const put = (token: string, event: string, id: string, file: string, at: number, body: Buffer): Promise<Res> => call('POST', `/api/photos/upload?event=${event}&id=${id}&file=${file}&at=${at}`, body, { authorization: `Photos ${token}` })
+    const send = async (who: Who, token: string, event: string, name: string, body: Buffer, at = t): Promise<string> => {
+      const { j } = await who('upload-start', { event, name, size: body.length, modified: 5, at })
+      for (const f of ['xem.jpg', 'thumb.jpg']) expect((await put(token, event, j.id, f, 0, small)).status).toBe(200)
+      expect((await put(token, event, j.id, j.file, 0, body)).j.done).toBe(true)
+      return j.id
+    }
+    let token = ''
+    let event = ''
+    beforeEach(async () => {
+      token = (await login('admin', 'admin12345')).j.token
+      owner = as(token)
+      event = (await owner('event', { action: 'create', title: ' Họp  lớp ' })).j.id
+    })
+
+    it('gửi từng đoạn, rớt mạng thì tiếp tục, file gốc giữ nguyên từng byte', async () => {
+      const ask = { event, name: 'DSC_01.JPG', size: big.length, modified: 5, at: t - DAY }
+      const { j } = await owner('upload-start', ask)
+      expect(j).toMatchObject({ state: 'new', file: 'goc.jpg', have: 0, small: false })
+      expect((await put(token, event, j.id, 'goc.jpg', 0, big.subarray(0, 4000))).j).toEqual({ have: 4000 })
+      // Gửi lại đoạn đã có thì không nối trùng.
+      expect((await put(token, event, j.id, 'goc.jpg', 0, big.subarray(0, 4000))).j).toEqual({ have: 4000 })
+      expect((await put(token, event, j.id, 'goc.jpg', 4000, big.subarray(4000))).status).toBe(409)
+      for (const f of ['xem.jpg', 'thumb.jpg']) await put(token, event, j.id, f, 0, small)
+      expect((await owner('events')).j.events.find((e: any) => e.id === event).count).toBe(0)
+      const again = (await owner('upload-start', ask)).j
+      expect(again).toMatchObject({ id: j.id, small: true, have: 4000 })
+      expect((await put(token, event, j.id, 'goc.jpg', again.have, big.subarray(again.have))).j.done).toBe(true)
+      expect((await owner('upload-start', ask)).j.state).toBe('done')
+      const [e] = (await owner('events')).j.events.filter((x: any) => x.id === event)
+      expect(e).toMatchObject({ title: 'Họp lớp', count: 1, up: true, booth: 'Ảnh tải lên' })
+      const r = await fetch(`${base}/a/${j.id}/goc.jpg?dl=1`)
+      expect(Buffer.from(await r.arrayBuffer()).equals(big)).toBe(true)
+      expect(r.headers.get('content-disposition')).toContain('DSC_01.JPG')
+      const html = (await call('GET', e.link)).j
+      expect(html).toContain('1 ảnh')
+      const one = (await call('GET', `/a/${j.id}`)).j
+      expect(one).toContain(`/a/${j.id}/xem.jpg`)
+      expect(one).toContain('Tải ảnh gốc')
+    })
+
+    it('xếp theo giờ chụp, zip có tên gốc và không đè khi trùng tên, xoá và lấy lại được', async () => {
+      const b = await send(owner, token, event, 'B.jpg', big, t)
+      const a = await send(owner, token, event, 'A.jpg', big, t - 5000)
+      const c = await send(owner, token, event, 'a.jpg', Buffer.concat([big, big]), t + 5000)
+      expect((await owner('shots', { event })).j.ids).toEqual([a, b, c])
+      const z = (await owner('zip', { event })).j
+      const zip = Buffer.from(await (await fetch(`${base}/anh/zip?k=${z.key}&p=1`)).arrayBuffer()).toString('latin1')
+      for (const n of ['A.jpg', 'B.jpg', 'a (2).jpg']) expect(zip).toContain(n)
+      expect((await owner('event', { action: 'remove', event })).status).toBe(409)
+      await owner('trash', { event, ids: [a, b, c] })
+      expect((await owner('upload-start', { event, name: 'A.jpg', size: big.length, modified: 5 })).j.state).toBe('trash')
+      expect((await owner('event', { action: 'remove', event })).status).toBe(409)
+      await owner('restore', { ids: [a] })
+      expect((await owner('shots', { event })).j.items).toMatchObject([{ id: a, name: 'A.jpg' }])
+      await owner('trash', { event, ids: [a] })
+      await owner('purge', { ids: [a, b, c] })
+      // Đã xoá hẳn thì tải lại được.
+      expect((await owner('upload-start', { event, name: 'A.jpg', size: big.length, modified: 5 })).j.state).toBe('new')
+      expect((await owner('event', { action: 'remove', event })).status).toBe(200)
+      expect((await call('GET', `/e/${event}`)).status).toBe(410)
+    })
+
+    it('chặn khi ổ sắp đầy, file lạ, file quá lớn; ảnh tải dở tự dọn', async () => {
+      const start2 = (over: object): Promise<Res> => owner('upload-start', { event, name: 'x.jpg', size: 5000, modified: 1, ...over })
+      expect((await start2({ name: 'x.html' })).status).toBe(400)
+      expect((await start2({ size: 2e8 })).status).toBe(413)
+      expect((await start2({ name: '../../x.jpg' })).status).toBe(200)
+      const { j } = await start2({})
+      expect((await put(token, event, j.id, 'goc.jpg', 0, Buffer.from('<html>'))).status).toBe(400)
+      expect((await put(token, event, j.id, 'meta.json', 0, small)).status).toBe(410)
+      expect((await put(token, event, j.id, 'goc.jpg', 0, big.subarray(0, 100))).status).toBe(200)
+      expect((await put(token, wed, j.id, 'goc.jpg', 100, big.subarray(0, 100))).status).toBe(410)
+      free = 40e9
+      expect((await start2({ name: 'y.jpg' })).status).toBe(507)
+      expect((await put(token, event, j.id, 'goc.jpg', 100, big.subarray(0, 100))).status).toBe(507)
+      // Booth vẫn đưa ảnh lên được.
+      await shoot(ron, wed, 'Cưới Lan Minh')
+      t += 3 * DAY
+      await app.sweep()
+      expect(fs.existsSync(path.join(dir, 'albums', j.id))).toBe(false)
+    })
+
+    it('nhân viên chỉ làm được với sự kiện tự tạo; khách và booth không tải lên được', async () => {
+      await owner('accounts', { action: 'create', name: 'nv-hoa', password: 'matkhau88', staff: true })
+      await owner('accounts', { action: 'create', name: 'khach', password: 'matkhau88', events: [event] })
+      const st = (await login('nv-hoa', 'matkhau88')).j.token
+      const staff = as(st)
+      expect((await staff('events')).j).toMatchObject({ owner: false, staff: true, events: [{ id: event }] })
+      const id = await send(staff, st, event, 'nv.jpg', big)
+      const own = (await staff('event', { action: 'create', title: 'Của Hoa' })).j.id
+      expect((await staff('event', { action: 'rename', event: own, title: 'Hoa 2' })).status).toBe(200)
+      expect((await staff('trash', { event, ids: [id] })).j.count).toBe(1)
+      for (const [n, b] of [['shots', { event: wed }], ['zip', { event: wed }], ['trash', { event: wed, ids: shots }], ['event', { action: 'rename', event: wed, title: 'x' }], ['upload-start', { event: wed, name: 'a.jpg', size: 5 }]] as [string, object][]) expect([n, (await staff(n, b)).status]).toEqual([n, 404])
+      for (const [n, b] of [['trash'], ['restore', { ids: [id] }], ['purge', { ids: [id] }], ['accounts'], ['accounts', { action: 'create', name: 'moi', password: 'matkhau88', staff: true }]] as [string, object?][]) expect((await staff(n, b)).status).toBe(403)
+      expect((await owner('upload-start', { event: wed, name: 'a.jpg', size: 5000 })).status).toBe(409)
+      const gt = (await login('khach', 'matkhau88')).j.token
+      const guest = as(gt)
+      for (const [n, b] of [['event', { action: 'create', title: 'x' }], ['upload-start', { event, name: 'a.jpg', size: 5 }], ['trash', { event, ids: [id] }]] as [string, object][]) expect((await guest(n, b)).status).toBe(403)
+      const p = (await staff('upload-start', { event, name: 'moi.jpg', size: big.length, modified: 9 })).j.id
+      expect((await put(gt, event, p, 'goc.jpg', 0, big)).status).toBe(403)
+      expect((await put('x'.repeat(32), event, p, 'goc.jpg', 0, big)).status).toBe(401)
+      expect((await call('POST', '/api/web/event', { ...ron, id: event, title: 'chiếm' })).status).toBe(409)
+      await owner('accounts', { action: 'remove', name: 'nv-hoa' })
+      expect((await put(st, event, p, 'goc.jpg', 0, big)).status).toBe(401)
+    })
   })
 })

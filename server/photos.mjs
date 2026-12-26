@@ -1,4 +1,5 @@
 // Trang quản lý ảnh sự kiện (/anh): chủ phần mềm xem, tải, xoá ảnh của mọi sự kiện; khách chỉ xem và tải ảnh của sự kiện mình.
+// Nhân viên tạo sự kiện không có booth và tải ảnh chụp thường lên để gửi khách, không thấy ảnh của booth.
 // Đăng nhập ở đây chỉ có quyền với ảnh, không vào được trang quản lý /admin hay các booth.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -17,6 +18,8 @@ const EVENTS_MAX = 50
 /** Sai mật khẩu tính theo từng tên, thêm vào phần khoá theo địa chỉ mạng. */
 const WRONG_MAX = 30
 const WRONG_LOCK = 15 * 60000
+/** Ảnh gửi lên theo từng đoạn, để mạng yếu không phải gửi lại từ đầu và không vướng giới hạn của Cloudflare. */
+const CHUNK_MAX = 9e6
 const ZIP_LIFE = 2 * 3600000
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex')
@@ -39,9 +42,11 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
 
   // ---- Quyền ----
   /** Mã album hiện tại nếu người này được xem, null nếu không. */
+  const isUp = (id) => albums.summary(id)?.up === true
   function open(who, id) {
     const cur = albums.current(String(id ?? ''))
     if (!cur || hidden(albums.eventOwner(cur))) return null
+    if (who.staff) return isUp(cur) ? cur : null
     return who.owner || (account(who.name)?.events ?? []).some((x) => albums.current(x) === cur) ? cur : null
   }
   function session(req) {
@@ -50,7 +55,7 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
     const h = sha(token)
     const live = (s) => s.h === h && s.exp > now()
     if (data.owner.some((s) => live(s) && s.mark === ownerMark())) return { owner: true, name: OWNER, h }
-    for (const [name, a] of Object.entries(accounts)) if (a.sessions.some(live)) return { owner: false, name, h }
+    for (const [name, a] of Object.entries(accounts)) if (a.sessions.some(live)) return { owner: false, staff: a.role === 'staff', name, h }
     return null
   }
   /** Quá số lần cho phép thì trả về true. */
@@ -88,7 +93,7 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
     const e = { ...rest, link: `${guestUrl()}/e/${id}` }
     return who.owner ? { ...e, booth: boothName(email, machine) } : e
   }
-  const accountView = ([name, a]) => ({ name, createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
+  const accountView = ([name, a]) => ({ name, staff: a.role === 'staff', createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
   const idList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
   const NO_EVENT = [404, { error: 'Không tìm thấy sự kiện này.' }]
 
@@ -112,7 +117,8 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
       if (password.length < PASSWORD_MIN || password.length > 100) return [400, { error: `Mật khẩu cần ít nhất ${PASSWORD_MIN} ký tự.` }]
       Object.assign(next, { pw: hashPw(password), sessions: [] })
     }
-    if (b.action === 'create' || b.events) {
+    if (b.action === 'create' && b.staff === true) Object.assign(next, { role: 'staff', events: [] })
+    else if (next.role !== 'staff' && (b.action === 'create' || b.events)) {
       const events = [...new Set(idList(b.events).map((id) => open({ owner: true }, id)).filter(Boolean))]
       if (!events.length || events.length > EVENTS_MAX) return [400, { error: 'Chọn ít nhất một sự kiện cho khách xem.' }]
       next.events = events
@@ -122,6 +128,7 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
     return [200, { ok: true }]
   }
 
+  const cleanTitle = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 150)
   const api = {
     async 'POST logout'(_b, who) {
       if (who.owner) data.owner = data.owner.filter((s) => s.h !== who.h)
@@ -130,9 +137,9 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
       return [200, { ok: true }]
     },
     async 'GET events'(_b, who) {
-      const ids = who.owner ? albums.events().filter((e) => !hidden(e.email)).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
+      const ids = who.owner || who.staff ? albums.events().filter((e) => (who.staff ? e.up : !hidden(e.email))).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
       const events = ids.map((id) => info(id, who)).sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
-      return [200, { owner: who.owner, name: who.name, events }]
+      return [200, { owner: who.owner, staff: who.staff === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}) }]
     },
     async 'POST shots'(b, who) {
       const id = open(who, b.event)
@@ -153,11 +160,28 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
       return [200, { key, parts }]
     }
   }
-  const ownerApi = {
-    async 'POST trash'(b) {
-      const id = open({ owner: true }, b.event)
-      return id ? [200, { count: albums.trash(id, idList(b.ids)) }] : NO_EVENT
+  /** Chủ phần mềm và nhân viên. open() chỉ cho nhân viên các sự kiện tự tạo. */
+  const staffApi = {
+    /** Sự kiện không có booth: tạo, đổi tên, xoá khi đã hết ảnh. */
+    async 'POST event'(b, who) {
+      const title = cleanTitle(b.title)
+      if (b.action !== 'remove' && !title) return [400, { error: 'Hãy đặt tên sự kiện.' }]
+      if (b.action === 'create') return [200, { id: albums.createEvent(title) }]
+      const id = open(who, b.event)
+      if (!id) return NO_EVENT
+      if (b.action === 'remove') return albums.removeEvent(id)
+      return albums.renameEvent(id, title) ? [200, { ok: true }] : [409, { error: 'Tên sự kiện này do booth đặt, hãy đổi trên booth.' }]
     },
+    async 'POST upload-start'(b, who) {
+      const id = open(who, b.event)
+      return id ? albums.uploadStart(id, b) : NO_EVENT
+    },
+    async 'POST trash'(b, who) {
+      const id = open(who, b.event)
+      return id ? [200, { count: albums.trash(id, idList(b.ids)) }] : NO_EVENT
+    }
+  }
+  const ownerApi = {
     async 'GET trash'() {
       return [200, { items: albums.trashed() }]
     },
@@ -196,6 +220,15 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
         res.writeHead(200, { 'content-type': pic.type, 'x-content-type-options': 'nosniff' })
         return fs.createReadStream(pic.file).on('error', () => res.destroy()).pipe(res)
       }
+      if (name === 'POST upload') {
+        if (!who.owner && !who.staff) return send(403, { error: 'Tài khoản này không được làm việc này.' })
+        const q = (k) => url.searchParams.get(k) ?? ''
+        const chunk = await readBody(req, CHUNK_MAX)
+        if (!chunk?.length) return send(413, { error: 'Đoạn ảnh trống hoặc quá lớn.' })
+        // Đọc thân có thể lâu: trong lúc đó tài khoản có thể vừa bị xoá.
+        const id = session(req) ? open(who, q('event')) : null
+        return send(...(id ? albums.uploadChunk(id, q('id'), q('file'), Number(q('at')) || 0, chunk) : NO_EVENT))
+      }
       let body = {}
       if (req.method === 'POST') {
         const text = await readBody(req, who ? 1e6 : 2000)
@@ -209,6 +242,7 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
       }
       if (name === 'POST login') return send(...login(body, req))
       if (Object.hasOwn(api, name)) return send(...(await api[name](body, who)))
+      if (Object.hasOwn(staffApi, name)) return who.owner || who.staff ? send(...(await staffApi[name](body, who))) : send(403, { error: 'Tài khoản này không được làm việc này.' })
       if (!Object.hasOwn(ownerApi, name)) return send(404, { error: 'Không tìm thấy.' })
       if (!who.owner) return send(403, { error: 'Việc này chỉ tài khoản chính làm được.' })
       return send(...(await ownerApi[name](body)))

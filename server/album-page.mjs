@@ -39,6 +39,7 @@ ${CSS}</style></head><body><div class="wrap${wide ? ' wide' : ''}">${body}</div>
 export const messagePage = (title, text) => shell(title, '#e8505b', `<h1>${esc(title)}</h1><p>${esc(text)}</p>`)
 
 function label(name) {
+  if (name.startsWith('goc.')) return 'Tải ảnh gốc'
   if (name === 'ronbooth.jpg') return 'Tải ảnh in'
   if (name === 'ronbooth-boomerang.gif') return 'Tải Boomerang'
   if (name.endsWith('.gif')) return 'Tải ảnh động (GIF)'
@@ -56,7 +57,7 @@ export function eventPage(e, nonce) {
   const grid = e.items.map((x) => `<li><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${time(x.at)}</a></li>`).join('')
   const pager = e.pages > 1 ? `<nav class="pager" aria-label="Chuyển trang">${e.page > 1 ? link(e.page - 1, 'Mới hơn') : ''}<span>Trang ${e.page}/${e.pages}</span>${e.page < e.pages ? link(e.page + 1, 'Cũ hơn') : ''}</nav>` : ''
   const body = `<h1>${esc(title)}</h1>${
-    e.total ? `<p>${e.total} lượt chụp. Bấm vào ảnh để xem và lưu về máy.</p>${e.download ? ALL : ''}<ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
+    e.total ? `<p>${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}. Bấm vào ảnh để xem và lưu về máy.</p>${e.download ? ALL : ''}<ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
   }`
   return shell(title, e.accent, body, e.download ? `<script nonce="${nonce}">(${allClient})(${JSON.stringify(e.id)})</script>` : '', true)
 }
@@ -91,7 +92,7 @@ function allClient(id) {
         const a = document.createElement('a')
         a.className = 'btn main'
         a.href = '/e/' + id + '/zip?p=' + (i + 1) + '&k=' + encodeURIComponent(j.key)
-        a.textContent = (many ? 'Tải phần ' + (i + 1) : 'Tải về') + ' (' + p.shots + ' lượt chụp, ' + size(p.size) + ')'
+        a.textContent = (many ? 'Tải phần ' + (i + 1) : 'Tải về') + ' (' + p.shots + (p.shots === p.files ? ' ảnh, ' : ' lượt chụp, ') + size(p.size) + ')'
         $('parts').append(a)
       })
     } catch (e) {
@@ -107,7 +108,7 @@ export function albumPage(a, nonce) {
   const title = a.title || 'Ảnh của bạn'
   const missing = !a.ready.length || (a.fresh && a.ready.length < a.total)
   const figures = a.ready
-    .map((f) => `<figure><img src="${src(f)}" alt="${esc(label(f).replace('Tải ', ''))}"><a class="btn plain" data-one="${f}" href="${src(f)}?dl=1" download="${f}">${label(f)}</a></figure>`)
+    .map((f) => `<figure><img src="${src(a.view || f)}"${a.view ? ` data-full="${src(f)}"` : ''} alt="${esc(label(f).replace('Tải ', ''))}"><a class="btn plain" data-one="${f}" href="${src(f)}?dl=1" download="${f}">${label(f)}</a></figure>`)
     .join('')
   const until = a.endsAt ? new Date(a.endsAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : ''
   const body = `<h1>${esc(title)}</h1><div id="m" data-files="${a.ready.join(' ')}" data-wait="${missing ? 1 : ''}">${
@@ -115,7 +116,7 @@ export function albumPage(a, nonce) {
       ? `<p>${a.ready.length} ảnh</p>
 <button class="btn main" id="all">${a.ready.length > 1 ? 'Lưu tất cả ảnh' : 'Lưu ảnh'}</button>
 <button class="btn plain" id="send" hidden>Gửi qua Zalo / chia sẻ</button>
-<p class="tip" id="tip" role="status">Có thể nhấn giữ từng ảnh để lưu.</p>${figures}
+<p class="tip" id="tip" role="status">${a.view ? 'Bấm nút để lưu ảnh gốc, giữ nguyên chất lượng.' : 'Có thể nhấn giữ từng ảnh để lưu.'}</p>${figures}
 ${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang tự cập nhật.</p>' : ''}`
       : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
   }${until && a.ready.length ? `<p class="foot">Ảnh được giữ đến ngày ${until}. Hãy lưu về máy trước ngày đó.</p>` : ''}</div>`
@@ -191,6 +192,8 @@ function client(id) {
       })
       if (!canShare) {
         all.hidden = true
+        // Nhấn giữ là lưu đúng ảnh đang hiện, nên phải hiện file gốc thay cho bản xem nhẹ.
+        document.querySelectorAll('[data-full]').forEach((i) => (i.src = i.dataset.full))
         return tip(HOLD)
       }
       tip('Bấm nút rồi chọn Lưu hình ảnh, ảnh sẽ vào ứng dụng Ảnh.')

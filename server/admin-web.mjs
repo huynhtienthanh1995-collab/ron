@@ -34,7 +34,7 @@ async function showWeb(main) {
   if (!r.events.length) list.innerHTML = '<div class="small">Chưa có album sự kiện nào trên web.</div>'
   for (const e of r.events) {
     const url = (r.guestUrl || location.origin) + '/e/' + e.id
-    const el = $('<div class="al"><div><b>' + esc(e.title || 'Sự kiện chưa đặt tên') + '</b><div class="small">' + e.count + ' lượt chụp' + (e.last ? ' · mới nhất ' + when(e.last) : '') + ' · ' + esc(e.booth) + (e.org ? ' · <span class="tag trial">' + esc(e.org) + '</span>' : '') + '</div></div>'
+    const el = $('<div class="al"><div><b>' + esc(e.title || 'Sự kiện chưa đặt tên') + '</b><div class="small">' + e.count + (e.up ? ' ảnh' : ' lượt chụp') + (e.last ? ' · mới nhất ' + when(e.last) : '') + ' · ' + esc(e.booth) + (e.org ? ' · <span class="tag trial">' + esc(e.org) + '</span>' : '') + '</div></div>'
       + '<span class="tag ' + (e.locked ? 'lic' : 'off') + '">' + (e.locked ? 'Cho tải tất cả, có mật khẩu' : 'Chưa cho tải tất cả') + '</span>'
       + '<div class="acts"><button data-open>Mở album</button><button data-pw>' + (e.locked ? 'Đổi mật khẩu' : 'Đặt mật khẩu tải tất cả') + '</button>' + (e.locked ? '<button data-off>Tắt tải tất cả</button>' : '') + '</div></div>').firstChild
     const set = async (password) => { try { await call('POST', '/api/admin/web-password', { id: e.id, password }) } catch { return } showWeb(main) }

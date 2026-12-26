@@ -44,6 +44,11 @@ dialog{color:inherit;background:var(--card);border:1px solid var(--line);border-
 .view{width:min(1100px,calc(100vw - 16px));padding:14px}.view .files{display:flex;gap:14px;overflow-x:auto;margin:12px 0;padding-bottom:6px}
 .view figure{flex:none;max-width:100%;margin:0 auto;display:grid;gap:8px;justify-items:center}.view img{display:block;max-width:100%;max-height:62dvh;border-radius:8px;background:#0c0b0b;min-height:120px}
 .copy{font:16px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#0c0b0b;border-radius:10px;padding:12px 14px;user-select:all}
+.drop{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:16px;border:2px dashed var(--line);border-radius:14px}.drop p{flex:1 1 260px}.drop.over{border-color:var(--acc);background:#2a1a10}
+.up{position:fixed;right:16px;bottom:16px;z-index:2;width:min(420px,calc(100vw - 32px));max-height:60vh;overflow:auto;display:grid;gap:8px;padding:16px;border:1px solid var(--line);border-radius:14px;background:#262322;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.up ul{margin:0;padding-left:18px;overflow-wrap:anywhere}.meter{height:8px;border-radius:9px;background:#0c0b0b;overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--acc)}
+body:has(.up) main{padding-bottom:260px}body:has(.up) .bar:not([hidden]){z-index:3}
+.shots .pic span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:3;max-width:calc(100vw - 32px);padding:10px 18px;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:600}`
 
 export const photosPage = (nonce) => `<!doctype html>
@@ -65,6 +70,8 @@ function client() {
   let token = store(sessionStorage) || store(localStorage) || ''
   let me = null
   let events = []
+  /** Chỗ trống trên NAS còn dùng được để tải ảnh lên. */
+  let room = 0
   /** Mỗi lần đổi màn hình thì tăng, để kết quả tải chậm của màn trước không chen vào. */
   let turn = 0
   const app = document.getElementById('app')
@@ -93,8 +100,10 @@ function client() {
   const timeOf = vn({ hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
   const size = (b) => (b >= 1e9 ? (b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB')
   const titleOf = (e) => e.title || 'Sự kiện chưa đặt tên'
+  const unit = (e) => (e.up ? ' ảnh' : ' lượt chụp')
+  const gb = (b) => (b >= 1e12 ? (b / 1e12).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' TB' : Math.floor(b / 1e9) + ' GB')
   const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
-  const label = (f) => (f === 'ronbooth.jpg' ? 'ảnh in' : f.endsWith('boomerang.gif') ? 'Boomerang' : f.endsWith('.gif') ? 'ảnh động' : 'ảnh ' + /\d+/.exec(f)[0])
+  const label = (f) => (f.startsWith('goc.') ? 'ảnh gốc' : f === 'ronbooth.jpg' ? 'ảnh in' : f.endsWith('boomerang.gif') ? 'Boomerang' : f.endsWith('.gif') ? 'ảnh động' : 'ảnh ' + /\d+/.exec(f)[0])
 
   function forget() {
     token = ''
@@ -119,7 +128,8 @@ function client() {
       forget()
       login(j.error)
     }
-    if (!r.ok) throw new Error(j.error || 'Có lỗi, hãy thử lại.')
+    // `stop`: gửi lại cũng vậy; `all`: các ảnh sau cũng sẽ lỗi như thế.
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Có lỗi, hãy thử lại.'), { stop: r.status < 500, all: [401, 403, 404, 507].includes(r.status) })
     return j
   }
   /** Chạy một việc khi bấm nút: khoá nút trong lúc chờ, lỗi thì báo. */
@@ -183,21 +193,22 @@ function client() {
   }
   async function start() {
     const r = await call('events')
-    me = { owner: r.owner, name: r.name }
+    me = { owner: r.owner, edit: r.owner || r.staff, name: r.name }
+    room = r.room
     events = r.events
-    if (!me.owner && events.length === 1 && !location.hash) history.replaceState(null, '', '#e=' + events[0].id)
+    if (!me.edit && events.length === 1 && !location.hash) history.replaceState(null, '', '#e=' + events[0].id)
     route()
   }
 
   // ---- Khung chung ----
   function frame(tab) {
     const link = (hash, text) => h('button', { 'aria-current': tab === hash ? 'page' : null, onclick: () => (location.hash = hash) }, text)
-    const many = me.owner || events.length > 1
+    const many = me.edit || events.length > 1
     const main = h('main')
     app.replaceChildren(
       h('header', {}, h('b', {}, 'Ảnh ', h('i', {}, 'sự kiện')),
-        many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản khách'), me.owner && link('rac', 'Thùng rác')),
-        h('button', { class: 'out', onclick: async () => { await call('logout', {}).catch(() => {}); forget(); history.replaceState(null, '', location.pathname); login() } }, 'Đăng xuất')),
+        many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác')),
+        h('button', { class: 'out', onclick: async () => { if (up) up.close(); await call('logout', {}).catch(() => {}); forget(); history.replaceState(null, '', location.pathname); login() } }, 'Đăng xuất')),
       main
     )
     scrollTo(0, 0)
@@ -215,6 +226,214 @@ function client() {
   }
   addEventListener('hashchange', route)
 
+  // ---- Tải ảnh lên (sự kiện không có booth) ----
+  const CHUNK = 8e6
+  /** Hàng chờ sống qua lúc đổi màn hình trong trang; đóng trang rồi chọn lại các ảnh cũ thì tự tiếp tục. */
+  let up = null
+  let uploaded = () => {}
+  addEventListener('beforeunload', (e) => {
+    if (up && up.left()) e.preventDefault()
+  })
+  /** Giờ chụp ghi trong ảnh JPEG (giờ trên máy ảnh, coi là giờ Việt Nam); 0 nếu không có. */
+  async function takenAt(file) {
+    try {
+      const v = new DataView(await file.slice(0, 262144).arrayBuffer())
+      if (v.getUint16(0) !== 0xffd8) return 0
+      for (let p = 2; p < v.byteLength - 10; p += 2 + v.getUint16(p + 2)) {
+        const kind = v.getUint16(p)
+        if (kind >> 8 !== 0xff || kind === 0xffda) return 0
+        if (kind !== 0xffe1 || v.getUint32(p + 4) !== 0x45786966) continue
+        const t = p + 10
+        const le = v.getUint16(t) === 0x4949
+        const find = (dir, tag) => {
+          for (let i = 0, n = v.getUint16(dir, le); i < n; i++) if (v.getUint16(dir + 2 + i * 12, le) === tag) return v.getUint32(dir + 10 + i * 12, le)
+          return 0
+        }
+        const ifd = t + v.getUint32(t + 4, le)
+        const exif = find(ifd, 0x8769)
+        const at = (exif && find(t + exif, 0x9003)) || find(ifd, 0x0132)
+        if (!at) return 0
+        let s = ''
+        for (let i = 0; i < 19; i++) s += String.fromCharCode(v.getUint8(t + at + i))
+        const m = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)$/.exec(s)
+        return (m && Date.parse(m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + '+07:00')) || 0
+      }
+    } catch (e) {
+      /* ảnh không có thông tin chụp, hoặc ghi lạ: dùng ngày của file */
+    }
+    return 0
+  }
+  /** Ảnh vừa để xem và ảnh nhỏ cho lưới, làm ngay trên máy người tải để NAS không phải xử lý ảnh. */
+  async function shrink(file) {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => {
+      throw Object.assign(new Error('Không đọc được ảnh này.'), { stop: true })
+    })
+    const make = (side, quality) => {
+      const k = Math.min(1, side / Math.max(bmp.width, bmp.height))
+      const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(bmp.width * k))
+      c.height = Math.max(1, Math.round(bmp.height * k))
+      const g = c.getContext('2d')
+      g.imageSmoothingQuality = 'high'
+      g.fillStyle = '#fff'
+      g.fillRect(0, 0, c.width, c.height)
+      g.drawImage(bmp, 0, 0, c.width, c.height)
+      return new Promise((done, fail) => c.toBlob((b) => (b ? done(b) : fail(new Error('Không tạo được ảnh xem trước.'))), 'image/jpeg', quality))
+    }
+    try {
+      return { 'xem.jpg': await make(2048, 0.85), 'thumb.jpg': await make(480, 0.8) }
+    } finally {
+      bmp.close()
+    }
+  }
+  function uploader(event, title) {
+    const jobs = []
+    const seen = new Set()
+    const speed = []
+    let stopped = false
+    let busy = 0
+    let dead = ''
+    const text = h('strong', { role: 'status' })
+    const more = h('span', { class: 'soft small' })
+    const fill = h('i')
+    const list = h('ul', { class: 'small bad', hidden: true })
+    const retry = h('button', { hidden: true, onclick: () => { dead = ''; jobs.forEach((j) => j.state === 'bad' && Object.assign(j, { state: 'wait', tries: 0, sent: 0 })); pump() } }, 'Thử lại ảnh lỗi')
+    const close = () => {
+      stopped = true
+      jobs.forEach((j) => j.abort && j.abort.abort())
+      box.remove()
+      up = null
+    }
+    const stop = h('button', { onclick: () => { close(); uploaded(event) } }, 'Dừng')
+    const box = h('section', { class: 'up', 'aria-label': 'Tải ảnh lên' }, text, h('div', { class: 'meter' }, fill), more, list, h('div', { class: 'row' }, retry, stop))
+    document.body.append(box)
+    const left = () => jobs.some((j) => j.state === 'wait' || j.state === 'run')
+    const count = (s) => jobs.filter((j) => j.state === s).length
+    function draw() {
+      const total = jobs.reduce((s, j) => s + j.file.size, 0)
+      const sent = jobs.reduce((s, j) => s + (['done', 'old', 'trash', 'bad'].includes(j.state) ? j.file.size : j.sent), 0)
+      const [bad, old, trash] = [count('bad'), count('old'), count('trash')]
+      const ok = count('done')
+      fill.style.width = (total ? (sent / total) * 100 : 0) + '%'
+      const now = Date.now()
+      while (speed.length > 1 && now - speed[0][0] > 20000) speed.shift()
+      const rate = speed.length > 1 ? speed.reduce((s, x) => s + x[1], 0) / Math.max(1, (now - speed[0][0]) / 1000) : 0
+      const wait = rate ? (total - sent) / rate : 0
+      text.textContent = left() ? 'Đang tải lên ' + (ok + old + trash + bad) + '/' + jobs.length + ' ảnh' : bad ? 'Còn ' + bad + ' ảnh chưa tải lên được' : 'Đã tải lên xong ' + ok + ' ảnh'
+      more.textContent = [title, left() && size(sent) + ' / ' + size(total), left() && wait > 0 && 'còn khoảng ' + Math.max(1, Math.ceil(wait / 60)) + ' phút', left() && 'đừng đóng trang này', old && old + ' ảnh đã có từ trước', trash && trash + ' ảnh đang nằm trong Thùng rác'].filter(Boolean).join(' · ')
+      retry.hidden = !bad || left()
+      stop.textContent = left() ? 'Dừng' : 'Đóng'
+      list.hidden = !bad
+      list.replaceChildren(...jobs.filter((j) => j.state === 'bad').slice(0, 5).map((j) => h('li', {}, j.file.name + ': ' + j.error)), ...(bad > 5 ? [h('li', {}, 'và ' + (bad - 5) + ' ảnh khác')] : []))
+    }
+    async function send(j, id, name, at, blob) {
+      j.abort = new AbortController()
+      // Mạng treo không báo lỗi: quá 3 phút cho một đoạn thì bỏ, gửi lại đoạn đó.
+      const timer = setTimeout(() => j.abort.abort(), 180000)
+      try {
+        const r = await fetch('/api/photos/upload?event=' + event + '&id=' + id + '&file=' + name + '&at=' + at, { method: 'POST', headers: { authorization: 'Photos ' + token }, body: blob, signal: j.abort.signal })
+        const out = await r.json()
+        if (!r.ok) throw Object.assign(new Error(out.error || 'Có lỗi, hãy thử lại.'), { stop: r.status < 500 && ![409, 410].includes(r.status), all: [401, 404, 507].includes(r.status) })
+        speed.push([Date.now(), blob.size])
+        return out
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    async function one(j) {
+      const f = j.file
+      const s = await call('upload-start', { event, name: f.name, size: f.size, modified: f.lastModified, at: (await takenAt(f)) || f.lastModified })
+      if (s.state !== 'new') return void (j.state = s.state === 'trash' ? 'trash' : j.tries ? 'done' : 'old')
+      if (!s.small) for (const [name, blob] of Object.entries(await shrink(f))) await send(j, s.id, name, 0, blob)
+      j.sent = s.have
+      for (;;) {
+        if (stopped) return
+        const r = await send(j, s.id, s.file, j.sent, f.slice(j.sent, j.sent + CHUNK))
+        j.sent = r.have
+        draw()
+        if (r.done) return void (j.state = 'done')
+      }
+    }
+    async function work(j) {
+      j.state = 'run'
+      busy++
+      try {
+        await one(j)
+      } catch (e) {
+        if (stopped) return
+        if (e.all) dead = e.message
+        if (dead || e.stop || ++j.tries >= 6) Object.assign(j, { state: 'bad', error: e instanceof TypeError || e.name === 'AbortError' ? 'mạng yếu' : e.message })
+        else {
+          await new Promise((r) => setTimeout(r, Math.min(20000, 1500 * 2 ** j.tries)))
+          j.state = 'wait'
+        }
+      } finally {
+        busy--
+      }
+      if (!stopped) pump()
+    }
+    let shown = 0
+    function pump() {
+      if (dead) jobs.forEach((j) => j.state === 'wait' && Object.assign(j, { state: 'bad', error: dead }))
+      while (busy < 3) {
+        const j = jobs.find((x) => x.state === 'wait')
+        if (!j) break
+        void work(j)
+      }
+      draw()
+      if (!left() || Date.now() - shown > 8000) {
+        shown = Date.now()
+        uploaded(event)
+      }
+    }
+    return {
+      event,
+      left,
+      add(files) {
+        const skip = files.filter((f) => !/\.(jpe?g|png)$/i.test(f.name))
+        for (const f of files) {
+          const key = [f.name, f.size, f.lastModified].join('|')
+          if (skip.includes(f) || seen.has(key)) continue
+          seen.add(key)
+          jobs.push({ file: f, state: 'wait', tries: 0, sent: 0 })
+        }
+        if (skip.length) toast('Bỏ qua ' + skip.length + ' file không phải JPG hoặc PNG.')
+        pump()
+      },
+      close
+    }
+  }
+  function upload(ev, files) {
+    if (!files.length) return
+    if (up && up.event !== ev.id) {
+      if (up.left()) return toast('Đang tải ảnh cho sự kiện khác, hãy đợi xong rồi tải tiếp.')
+      up.close()
+    }
+    if (!up) up = uploader(ev.id, titleOf(ev))
+    up.add(files)
+  }
+  /** Tạo sự kiện mới, hoặc đổi tên khi có `ev`. */
+  function eventForm(ev, done) {
+    const name = h('input', { id: 'et', maxlength: 150, required: true, value: ev ? ev.title : '', placeholder: 'Ví dụ: Cưới Lan & Minh 26/12' })
+    const say = h('p', { class: 'bad', role: 'alert' })
+    const save = h('button', { class: 'pri' }, ev ? 'Lưu' : 'Tạo sự kiện')
+    const form = h('form', { class: 'form' }, h('h2', {}, ev ? 'Đổi tên sự kiện' : 'Tạo sự kiện mới'), !ev && h('p', { class: 'soft' }, 'Dành cho ảnh chụp thường, không qua booth. Tạo xong thì tải ảnh lên rồi gửi link cho khách.'), h('label', { class: 'f' }, 'Tên sự kiện', name), say, h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
+    form.onsubmit = async (e) => {
+      e.preventDefault()
+      save.disabled = true
+      try {
+        const r = await call('event', ev ? { action: 'rename', event: ev.id, title: name.value } : { action: 'create', title: name.value })
+        d.close()
+        await done(r)
+      } catch (err) {
+        say.textContent = err.message
+        save.disabled = false
+      }
+    }
+    const d = dialog('', form)
+    name.focus()
+  }
+
   // ---- Danh sách sự kiện ----
   async function listView() {
     const mine = turn
@@ -225,29 +444,30 @@ function client() {
     const total = h('p', { class: 'soft', role: 'status' })
     const draw = () => {
       const list = events.filter((e) => plain(titleOf(e)).includes(plain(q.value.trim())) && (!booth.value || e.booth === booth.value))
-      total.textContent = events.length ? list.length + ' sự kiện, ' + list.reduce((s, e) => s + e.count, 0).toLocaleString('vi-VN') + ' lượt chụp' : ''
+      total.textContent = events.length ? list.length + ' sự kiện · ' + [[' lượt chụp', false], [' ảnh tải lên', true]].map(([t, u]) => [list.reduce((s, e) => s + (e.up === u ? e.count : 0), 0), t]).filter(([n]) => n).map(([n, t]) => n.toLocaleString('vi-VN') + t).join(', ') : ''
       grid.replaceChildren(...list.map((e) => {
         const [a, b] = [e.first && dateOf(e.first), e.last && dateOf(e.last)]
         return h('div', { class: 'card' }, h('button', { class: 'event', onclick: () => (location.hash = 'e=' + e.id) },
           e.cover ? h('img', { src: '/a/' + e.cover.id + '/' + e.cover.pic, alt: '', loading: 'lazy' }) : h('span', { class: 'none' }, 'Chưa có ảnh'),
-          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + ' lượt chụp' + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth))),
+          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth))),
           h('button', { 'aria-label': 'Chép link album ' + titleOf(e), onclick: () => copyLink(e) }, 'Chép link album'))
       }))
-      if (!list.length) grid.append(h('p', { class: 'soft' }, events.length ? 'Không có sự kiện nào khớp.' : me.owner ? 'Chưa có sự kiện nào trên web. Ảnh hiện ở đây khi booth dùng "Trang web tải ảnh".' : 'Tài khoản này chưa có sự kiện nào. Hãy liên hệ người tổ chức.'))
+      if (!list.length) grid.append(h('p', { class: 'soft' }, events.length ? 'Không có sự kiện nào khớp.' : me.edit ? 'Chưa có sự kiện nào. Bấm "Tạo sự kiện mới" để tải ảnh lên.' : 'Tài khoản này chưa có sự kiện nào. Hãy liên hệ người tổ chức.'))
     }
     const booths = () => {
       const now = booth.value
-      booth.replaceChildren(h('option', { value: '' }, 'Tất cả booth'), ...[...new Set(events.map((e) => e.booth).filter(Boolean))].sort().map((b) => h('option', { value: b }, b)))
+      booth.replaceChildren(h('option', { value: '' }, 'Tất cả'), ...[...new Set(events.map((e) => e.booth).filter(Boolean))].sort().map((b) => h('option', { value: b }, b)))
       booth.value = now
     }
     q.oninput = booth.onchange = draw
-    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth), total, grid)
+    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.edit && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), total, grid)
     booths()
     draw()
     try {
       const r = await call('events')
       if (mine !== turn) return
       events = r.events
+      room = r.room
       booths()
       draw()
     } catch (e) {
@@ -272,7 +492,24 @@ function client() {
     const acts = h('div', { class: 'row' })
     const bar = h('div', { class: 'bar', hidden: true })
     const empty = h('p', { class: 'soft', hidden: true })
-    main.append(h('div', {}, title, meta), acts, days, grid, empty, more, bar)
+    const pick = h('input', { type: 'file', id: 'files', multiple: true, accept: 'image/jpeg,image/png', hidden: true })
+    pick.onchange = () => { upload(ev, [...pick.files]); pick.value = '' }
+    const own = h('div', { class: 'drop', hidden: true })
+    const canDrop = (e) => ev && ev.up && me.edit && [...e.dataTransfer.types].includes('Files')
+    main.ondragover = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.add('over') } }
+    main.ondragleave = (e) => { if (!main.contains(e.relatedTarget)) own.classList.remove('over') }
+    main.ondrop = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.remove('over'); upload(ev, [...e.dataTransfer.files]) } }
+    main.append(h('div', {}, title, meta), acts, own, days, grid, empty, more, bar)
+    /** Ô tải ảnh lên và các nút chỉ có ở sự kiện tự tạo. */
+    const drawOwn = () => {
+      own.hidden = !(ev.up && me.edit)
+      if (own.hidden || own.childElementCount) return
+      own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
+        h('button', { onclick: () => eventForm(ev, () => load(true)) }, 'Đổi tên'),
+        h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện'))
+    }
+    // Có ảnh mới tải lên: vẽ lại, trừ khi đang chọn ảnh hoặc đang cuộn xem trang sau.
+    uploaded = (event) => { if (mine === turn && event === id && !picked.size && items.length <= 120) load(true).catch(() => {}) }
 
     const mark = () => {
       for (const li of grid.children) {
@@ -281,7 +518,7 @@ function client() {
         li.querySelector('input').checked = on
       }
       bar.hidden = !picked.size
-      bar.querySelector('strong').textContent = 'Đã chọn ' + picked.size + ' lượt'
+      bar.querySelector('strong').textContent = 'Đã chọn ' + picked.size + (ev && ev.up ? ' ảnh' : ' lượt')
     }
     const tile = (x) => {
       const box = h('input', { type: 'checkbox', 'aria-label': 'Chọn lượt chụp lúc ' + timeOf(x.at) })
@@ -291,7 +528,7 @@ function client() {
         mark()
       }
       return h('li', { 'data-id': x.id },
-        h('button', { class: 'pic', onclick: () => look(x) }, h('img', { src: '/a/' + x.id + '/' + x.pic, alt: 'Ảnh chụp lúc ' + timeOf(x.at), loading: 'lazy' }), h('span', {}, timeOf(x.at))),
+        h('button', { class: 'pic', onclick: () => look(x) }, h('img', { src: '/a/' + x.id + '/' + x.pic, alt: 'Ảnh chụp lúc ' + timeOf(x.at), loading: 'lazy' }), h('span', {}, x.name || timeOf(x.at))),
         h('label', {}, h('span', {}, box)))
     }
     async function load(reset) {
@@ -305,7 +542,8 @@ function client() {
       items = reset ? r.items : [...items, ...r.items.filter((x) => !items.some((y) => y.id === x.id))]
       ids = r.ids
       title.textContent = titleOf(ev)
-      meta.textContent = [ev.count + ' lượt chụp', ev.booth].filter(Boolean).join(' · ')
+      meta.textContent = [ev.count + unit(ev), ev.booth].filter(Boolean).join(' · ')
+      drawOwn()
       const chip = (value, text) => h('button', { 'aria-pressed': String(day === value), onclick: run(async () => { day = value; picked.clear(); await load(true) }) }, text)
       days.hidden = r.days.length < 2
       days.replaceChildren(chip('', 'Tất cả'), ...r.days.map((d) => chip(d.day, d.day.split('-').reverse().slice(0, 2).join('/') + ' (' + d.count + ')')))
@@ -318,10 +556,10 @@ function client() {
       mark()
     }
     async function remove(list) {
-      if (!(await ask('Xoá ' + list.length + ' lượt chụp?', 'Khách sẽ không mở được ảnh này nữa, kể cả bằng mã QR đã phát. Ảnh nằm trong Thùng rác 30 ngày, lấy lại được trong thời gian đó. Ảnh trên máy booth vẫn còn.', 'Xoá'))) return false
+      if (!(await ask('Xoá ' + list.length + unit(ev) + '?', 'Khách sẽ không mở được ảnh này nữa' + (ev.up ? '' : ', kể cả bằng mã QR đã phát') + '. Ảnh nằm trong Thùng rác 30 ngày, ' + (me.owner ? 'lấy lại được trong thời gian đó.' : 'tài khoản chính lấy lại được trong thời gian đó.') + (ev.up ? '' : ' Ảnh trên máy booth vẫn còn.'), 'Xoá'))) return false
       const r = await call('trash', { event: id, ids: list })
       list.forEach((x) => picked.delete(x))
-      toast('Đã chuyển ' + r.count + ' lượt vào Thùng rác.')
+      toast('Đã chuyển ' + r.count + unit(ev) + ' vào Thùng rác.')
       await load(true)
       return true
     }
@@ -332,12 +570,12 @@ function client() {
         const i = items.findIndex((y) => y.id === x.id)
         const step = (n) => { x = items[i + n]; show() }
         body.replaceChildren(
-          h('div', { class: 'row' }, h('strong', { class: 'grow' }, timeOf(x.at)), h('button', { disabled: i < 1, onclick: () => step(-1) }, 'Trước'), h('button', { disabled: i >= items.length - 1, onclick: () => step(1) }, 'Sau'), h('button', { onclick: () => d.close() }, 'Đóng')),
+          h('div', { class: 'row' }, h('strong', { class: 'grow' }, x.name ? x.name + ' · ' + timeOf(x.at) : timeOf(x.at)), h('button', { disabled: i < 1, onclick: () => step(-1) }, 'Trước'), h('button', { disabled: i >= items.length - 1, onclick: () => step(1) }, 'Sau'), h('button', { onclick: () => d.close() }, 'Đóng')),
           h('div', { class: 'files' }, x.files.map((f) => {
             const src = '/a/' + x.id + '/' + f
-            return h('figure', {}, h('img', { src, alt: label(f) }), h('a', { class: 'btn', href: src + '?dl=1', download: f }, 'Tải ' + label(f)))
+            return h('figure', {}, h('img', { src: x.view ? '/a/' + x.id + '/' + x.view : src, alt: x.name || label(f) }), h('a', { class: 'btn', href: src + '?dl=1' }, 'Tải ' + label(f) + (x.size ? ' (' + size(x.size) + ')' : '')))
           })),
-          h('div', { class: 'row' }, h('button', { onclick: run(() => pack([x.id])) }, 'Tải cả lượt'), h('a', { class: 'btn', href: '/a/' + x.id, target: '_blank', rel: 'noopener' }, 'Lưu vào điện thoại'), me.owner && h('button', { class: 'bad', onclick: run(async () => { if (await remove([x.id])) d.close() }) }, 'Xoá lượt này')))
+          h('div', { class: 'row' }, !x.name && h('button', { onclick: run(() => pack([x.id])) }, 'Tải cả lượt'), h('a', { class: 'btn', href: '/a/' + x.id, target: '_blank', rel: 'noopener' }, 'Lưu vào điện thoại'), me.edit && h('button', { class: 'bad', onclick: run(async () => { if (await remove([x.id])) d.close() }) }, x.name ? 'Xoá ảnh này' : 'Xoá lượt này')))
       }
       d.onkeydown = (e) => {
         const i = items.findIndex((y) => y.id === x.id) + ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] || 0)
@@ -352,11 +590,11 @@ function client() {
         h('a', { href: link(0) }).click()
         return toast('Đang tải ' + size(r.parts[0].size) + '…')
       }
-      dialog('', h('div', { class: 'form' }, h('h2', {}, 'Tải ' + r.parts.reduce((s, p) => s + p.shots, 0) + ' lượt chụp'), h('p', { class: 'soft' }, 'Ảnh được chia thành ' + r.parts.length + ' phần. Phần nào lỗi thì chỉ cần tải lại phần đó. Nên tải bằng máy tính.'),
-        ...r.parts.map((p, i) => h('a', { class: 'btn', href: link(i) }, 'Tải phần ' + (i + 1) + ' (' + p.shots + ' lượt, ' + size(p.size) + ')'))))
+      dialog('', h('div', { class: 'form' }, h('h2', {}, 'Tải ' + r.parts.reduce((s, p) => s + p.shots, 0) + unit(ev)), h('p', { class: 'soft' }, 'Ảnh được chia thành ' + r.parts.length + ' phần. Phần nào lỗi thì chỉ cần tải lại phần đó. Nên tải bằng máy tính.'),
+        ...r.parts.map((p, i) => h('a', { class: 'btn', href: link(i) }, 'Tải phần ' + (i + 1) + ' (' + p.shots + (ev.up ? ' ảnh, ' : ' lượt, ') + size(p.size) + ')'))))
     }
     more.onclick = run(() => load(false))
-    bar.append(...[h('strong'), h('button', { class: 'pri', onclick: run(() => pack([...picked])) }, 'Tải về'), me.owner && h('button', { class: 'bad', onclick: run(() => remove([...picked])) }, 'Xoá'), h('button', { onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'), h('button', { onclick: () => { picked.clear(); mark() } }, 'Bỏ chọn')].filter(Boolean))
+    bar.append(...[h('strong'), h('button', { class: 'pri', onclick: run(() => pack([...picked])) }, 'Tải về'), me.edit && h('button', { class: 'bad', onclick: run(() => remove([...picked])) }, 'Xoá'), h('button', { onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'), h('button', { onclick: () => { picked.clear(); mark() } }, 'Bỏ chọn')].filter(Boolean))
     acts.append(h('button', { class: 'pri', 'data-need': true, hidden: true, onclick: run(() => pack()) }, 'Tải tất cả ảnh'), h('button', { 'data-need': true, hidden: true, onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'))
     if (me.owner) acts.append(h('button', { onclick: () => accountForm({ events: [id] }) }, 'Tạo tài khoản khách'))
     acts.append(h('button', { onclick: () => ev && copyLink(ev) }, 'Chép link album'))
@@ -384,6 +622,9 @@ function client() {
   const randomPw = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('')
   /** a.name có sẵn là sửa tài khoản đó, không thì tạo mới. */
   function accountForm(a) {
+    const staff = h('input', { type: 'checkbox', id: 'as' })
+    staff.checked = a.staff === true
+    staff.onchange = () => (shows.hidden = staff.checked)
     const first = events.find((e) => a.events.includes(e.id))
     const guess = first ? plain(titleOf(first)).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '') : ''
     const name = h('input', { id: 'an', value: a.name || guess, autocapitalize: 'none', spellcheck: 'false', autocomplete: 'off', disabled: Boolean(a.name), required: true })
@@ -392,10 +633,12 @@ function client() {
     for (const [id, box] of boxes) box.checked = a.events.includes(id)
     const say = h('p', { class: 'bad', role: 'alert' })
     const save = h('button', { class: 'pri' }, a.name ? 'Lưu' : 'Tạo tài khoản')
-    const form = h('form', { class: 'form' }, h('h2', {}, a.name ? 'Sửa tài khoản ' + a.name : 'Tạo tài khoản khách'),
-      h('p', { class: 'soft' }, 'Khách chỉ xem và tải ảnh của sự kiện bạn chọn, không xoá được ảnh.'),
+    const shows = h('div', { class: 'form', hidden: a.staff === true }, h('strong', {}, 'Sự kiện được xem'), h('div', { class: 'pick' }, boxes.map(([, box, e]) => h('label', { class: 'check' }, box, h('span', {}, titleOf(e), h('span', { class: 'soft small' }, ' · ' + e.booth + (e.last ? ' · ' + dateOf(e.last) : '')))))))
+    const form = h('form', { class: 'form' }, h('h2', {}, a.name ? 'Sửa tài khoản ' + a.name : 'Tạo tài khoản'),
+      !a.staff && h('p', { class: 'soft' }, 'Khách chỉ xem và tải ảnh của sự kiện bạn chọn, không xoá được ảnh.'),
       h('label', { class: 'f' }, 'Tên đăng nhập', name), h('label', { class: 'f' }, a.name ? 'Mật khẩu mới' : 'Mật khẩu', pw),
-      h('div', { class: 'form' }, h('strong', {}, 'Sự kiện được xem'), h('div', { class: 'pick' }, boxes.map(([, box, e]) => h('label', { class: 'check' }, box, h('span', {}, titleOf(e), h('span', { class: 'soft small' }, ' · ' + e.booth + (e.last ? ' · ' + dateOf(e.last) : ''))))))),
+      !a.name && h('label', { class: 'check' }, staff, h('span', {}, 'Đây là nhân viên', h('span', { class: 'soft small' }, ' · tự tạo sự kiện, tải lên và xoá ảnh chụp thường; không thấy ảnh booth'))),
+      shows,
       say, h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
     form.onsubmit = async (ev) => {
       ev.preventDefault()
@@ -403,9 +646,9 @@ function client() {
       say.textContent = ''
       try {
         const login = name.value.trim().toLowerCase()
-        await call('accounts', { action: a.name ? 'update' : 'create', name: login, password: pw.value, events: boxes.filter(([, b]) => b.checked).map(([id]) => id) })
+        await call('accounts', { action: a.name ? 'update' : 'create', name: login, password: pw.value, staff: staff.checked, events: boxes.filter(([, b]) => b.checked).map(([id]) => id) })
         d.close()
-        if (pw.value) handOver(login, pw.value)
+        if (pw.value) handOver(login, pw.value, staff.checked)
         else toast('Đã lưu.')
         if (location.hash === '#khach') redraw()
       } catch (e) {
@@ -417,25 +660,25 @@ function client() {
   }
   /** Vẽ lại danh sách mà không đóng hộp thoại đang mở. */
   let redraw = () => {}
-  function handOver(name, password) {
+  function handOver(name, password, staff) {
     // Có tên miền riêng cho khách thì gửi địa chỉ đó, không gửi địa chỉ máy chủ.
     const site = new URL(events[0] ? events[0].link : '/', location.origin).origin
-    const text = 'Xem ảnh sự kiện: ' + site + '/anh\nTên đăng nhập: ' + name + '\nMật khẩu: ' + password
-    dialog('', h('div', { class: 'form' }, h('h2', {}, 'Gửi cho khách'), h('p', { class: 'soft' }, 'Mật khẩu chỉ hiện một lần. Quên thì đặt mật khẩu mới ở mục Tài khoản khách.'), h('div', { class: 'copy' }, text), h('button', { class: 'pri', onclick: () => copy(text, 'Đã chép.') }, 'Chép để gửi')))
+    const text = (staff ? 'Trang tải ảnh sự kiện: ' : 'Xem ảnh sự kiện: ') + site + '/anh\nTên đăng nhập: ' + name + '\nMật khẩu: ' + password
+    dialog('', h('div', { class: 'form' }, h('h2', {}, staff ? 'Gửi cho nhân viên' : 'Gửi cho khách'), h('p', { class: 'soft' }, 'Mật khẩu chỉ hiện một lần. Quên thì đặt mật khẩu mới ở mục Tài khoản.'), h('div', { class: 'copy' }, text), h('button', { class: 'pri', onclick: () => copy(text, 'Đã chép.') }, 'Chép để gửi')))
   }
   async function accountsView() {
     const mine = turn
     const main = frame('khach')
     const list = h('div', { class: 'list' })
-    main.append(h('h1', {}, 'Tài khoản khách'), h('p', { class: 'soft' }, 'Mỗi tài khoản chỉ xem và tải được ảnh của sự kiện bạn chọn.'), h('div', { class: 'row' }, h('button', { class: 'pri', onclick: () => accountForm({ events: [] }) }, 'Tạo tài khoản khách')), list)
+    main.append(h('h1', {}, 'Tài khoản'), h('p', { class: 'soft' }, 'Khách chỉ xem và tải ảnh của sự kiện bạn chọn. Nhân viên tự tạo sự kiện và tải ảnh chụp thường lên.'), h('div', { class: 'row' }, h('button', { class: 'pri', onclick: () => accountForm({ events: [] }) }, 'Tạo tài khoản')), list)
     redraw = async () => {
       try {
         const r = await call('accounts')
         if (mine !== turn) return
         list.replaceChildren(...r.accounts.map((a) => h('div', { class: 'item' },
-          h('div', {}, h('strong', {}, a.name), h('div', { class: 'soft small' }, a.events.map((e) => titleOf(e)).join(', ') || 'Không còn sự kiện nào'), h('div', { class: 'soft small' }, a.lastLogin ? 'Đăng nhập gần nhất ' + timeOf(a.lastLogin) : 'Chưa đăng nhập lần nào')),
-          h('button', { onclick: () => accountForm({ name: a.name, events: a.events.map((e) => e.id) }) }, 'Sửa'),
-          h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá tài khoản ' + a.name + '?', 'Khách sẽ không đăng nhập được nữa. Ảnh không bị xoá.', 'Xoá tài khoản')) { await call('accounts', { action: 'remove', name: a.name }); await redraw() } }) }, 'Xoá'))))
+          h('div', {}, h('strong', {}, a.name), h('div', { class: 'soft small' }, a.staff ? 'Nhân viên' : 'Khách · ' + (a.events.map((e) => titleOf(e)).join(', ') || 'không còn sự kiện nào')), h('div', { class: 'soft small' }, a.lastLogin ? 'Đăng nhập gần nhất ' + timeOf(a.lastLogin) : 'Chưa đăng nhập lần nào')),
+          h('button', { onclick: () => accountForm({ name: a.name, staff: a.staff, events: a.events.map((e) => e.id) }) }, 'Sửa'),
+          h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá tài khoản ' + a.name + '?', 'Người này sẽ không đăng nhập được nữa. Ảnh không bị xoá.', 'Xoá tài khoản')) { await call('accounts', { action: 'remove', name: a.name }); await redraw() } }) }, 'Xoá'))))
         if (!r.accounts.length) list.append(h('p', { class: 'soft' }, 'Chưa có tài khoản nào.'))
       } catch (e) {
         toast(e.message)
@@ -465,20 +708,20 @@ function client() {
       }
     }, { rootMargin: '300px' })
     const purge = async (ids) => {
-      if (!(await ask('Xoá hẳn ' + ids.length + ' lượt chụp?', 'Ảnh mất khỏi máy chủ ngay và không lấy lại được.', 'Xoá hẳn'))) return
+      if (!(await ask('Xoá hẳn ' + ids.length + ' mục?', 'Ảnh mất khỏi máy chủ ngay và không lấy lại được.', 'Xoá hẳn'))) return
       await call('purge', { ids })
       await draw()
     }
     const back = async (ids) => {
       const r = await call('restore', { ids })
-      toast('Đã lấy lại ' + r.count + ' lượt.')
+      toast('Đã lấy lại ' + r.count + ' mục.')
       await draw()
     }
     async function draw() {
       const { items } = await call('trash')
       if (mine !== turn) return
       const all = items.map((x) => x.id)
-      say.textContent = items.length ? items.length + ' lượt chụp. Ảnh tự xoá hẳn sau 30 ngày kể từ lúc bỏ vào đây.' : 'Thùng rác trống.'
+      say.textContent = items.length ? items.length + ' mục. Ảnh tự xoá hẳn sau 30 ngày kể từ lúc bỏ vào đây.' : 'Thùng rác trống.'
       acts.replaceChildren(...(items.length ? [h('button', { onclick: run(() => back(all)) }, 'Lấy lại tất cả'), h('button', { class: 'bad', onclick: run(() => purge(all)) }, 'Dọn sạch Thùng rác')] : []))
       list.replaceChildren(...items.map((x) => {
         const img = h('img', { alt: 'Ảnh chụp lúc ' + timeOf(x.at), 'data-id': x.id })

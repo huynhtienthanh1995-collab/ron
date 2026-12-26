@@ -17,6 +17,17 @@ export const FILE_MAX = 30e6
 const FILES_MAX = 25
 /** Ảnh nhỏ do booth gửi kèm, chỉ dùng trong album cả sự kiện. */
 const THUMB = 'thumb.jpg'
+/** Ảnh tải lên ở trang /anh: ảnh vừa để xem trên màn hình, file gốc giữ nguyên để tải về. */
+const VIEW = 'xem.jpg'
+const aside = (f) => f === THUMB || f === VIEW
+export const ORIGINAL_MAX = 150e6
+const SMALL_MAX = 6e6
+/** Tải ảnh lên không được dùng tới phần này của ổ đĩa, để booth còn chỗ. */
+const UPLOAD_FREE = 50e9
+/** Ảnh tải dở quá chừng này thì bỏ. */
+const UPLOAD_LIFE = 2 * DAY
+/** File gốc lớn nên mỗi phần zip lớn hơn, để khách không phải tải quá nhiều phần. */
+const ORIGINAL_PART = 2e9
 /** Số lượt chụp trên mỗi trang của album cả sự kiện. */
 const PER_PAGE = 60
 /** Chừa lại chừng này chỗ trống cho NAS. */
@@ -44,6 +55,8 @@ export const cleanTitle = (v) => String(v ?? '').trim().slice(0, 150)
 export const cleanAccent = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : '#e8505b')
 
 const head = { 'x-robots-tag': 'noindex, nofollow, noarchive', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }
+/** Tên file có dấu; `plain` cho trình duyệt cũ. */
+const attach = (plain, name) => `attachment; filename="${plain}"` + (name === plain ? '' : `; filename*=UTF-8''${encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`)
 export function sendHtml(res, status, page) {
   const nonce = crypto.randomBytes(12).toString('base64')
   res.writeHead(status, {
@@ -55,7 +68,8 @@ export function sendHtml(res, status, page) {
   res.end(page(nonce))
 }
 
-const isImage = (name, b) => (name.endsWith('.gif') ? b.subarray(0, 4).toString('latin1') === 'GIF8' : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
+const isPng = (b) => b.subarray(0, 8).toString('latin1') === '\x89PNG\r\n\x1a\n'
+const isImage = (name, b) => (name.endsWith('.png') ? isPng(b) : name.endsWith('.gif') ? b.subarray(0, 4).toString('latin1') === 'GIF8' : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
 
 /**
  * opts: dir, eventsDir, now(), hashPw(), pwOk(), freeBytes() và partMax (đổi khi kiểm thử),
@@ -130,7 +144,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     if (!e || e.gone || e.items.some((x) => x.id === id)) return
     const pic = m.files.includes(THUMB) ? THUMB : m.files[0]
     if (!has(id, pic)) return
-    e.items.push({ id, pic, at: m.shotAt, ...(m.endsAt ? { end: m.endsAt } : {}) })
+    e.items.push({ id, pic, at: m.shotAt, ...(m.name ? { name: m.name } : {}), ...(m.endsAt ? { end: m.endsAt } : {}) })
     writeEvent(m.event, e)
   }
 
@@ -161,6 +175,8 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     }
     return null
   }
+  /** Ảnh tải lên xếp theo giờ chụp, cũ trước, như khi xem album ảnh; lượt chụp của booth thì mới nhất trước. */
+  const sorted = (e) => showing(e).sort(e.up ? (a, b) => a.at - b.at || String(a.name).localeCompare(String(b.name), 'vi', { numeric: true }) || (a.id < b.id ? -1 : 1) : (a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
   const showing = (e) => e.items.filter((x) => !x.end || x.end > now())
 
   /** Xoá hết ảnh, chỉ để lại dấu đã xoá. */
@@ -198,6 +214,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (!ID_RE.test(id)) continue
       try {
         const seen = JSON.parse(await fs.promises.readFile(metaFile(id), 'utf8').catch(() => 'null'))
+        if (seen?.pending && now() - seen.createdAt > UPLOAD_LIFE) fs.rmSync(path.join(dir, id), { recursive: true, force: true })
         if (!seen?.gone && !seen?.endsAt) continue
         const m = live(id)
         if (m?.gone && now() - m.goneAt > TOMBSTONE) fs.rmSync(path.join(dir, id), { recursive: true, force: true })
@@ -253,7 +270,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         ...head,
         'content-type': 'application/zip',
         'content-length': zipSize(part.files),
-        'content-disposition': `attachment; filename="album-${n}.zip"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`,
+        'content-disposition': attach(`album-${n}.zip`, name),
         'cache-control': 'private, no-store',
         // Reverse proxy của Synology (nginx) không được chép tạm cả file zip xuống ổ đĩa.
         'x-accel-buffering': 'no'
@@ -283,26 +300,37 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
   const wrong = new Map()
   let zips = 0
 
+  /** Hai máy ảnh có thể trùng tên file: thêm (2), (3)... để giải nén không đè lên nhau. */
+  function only(names, name) {
+    const dot = name.lastIndexOf('.')
+    let out = name
+    for (let i = 2; names.has(out.toLowerCase()); i++) out = `${name.slice(0, dot)} (${i})${name.slice(dot)}`
+    names.add(out.toLowerCase())
+    return out
+  }
+
   /** Chia ảnh của sự kiện thành từng phần, cũ trước, nên có ảnh mới thì chỉ phần cuối thay đổi. */
   async function parts(e) {
     const out = []
+    const names = new Set()
+    const max = e.up ? Math.max(partMax, ORIGINAL_PART) : partMax
     for (const x of e.items.filter((i) => !i.end || i.end > now()).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
       const m = JSON.parse(await fs.promises.readFile(metaFile(x.id), 'utf8').catch(() => 'null'))
       if (!m || m.gone) continue
       const stem = `${vnTime(x.at).replace(' ', '_')}_${crypto.createHash('sha256').update(x.id).digest('hex').slice(0, 6)}`
       const files = []
       for (const f of m.files) {
-        if (f === THUMB) continue
+        if (aside(f)) continue
         const file = path.join(dir, x.id, f)
         const st = await fs.promises.stat(file).catch(() => null)
         if (!st) continue
-        const name = f.endsWith('.gif') ? `anh-dong/${stem}.gif` : f === 'ronbooth.jpg' ? `anh-in/${stem}.jpg` : `anh-le/${stem}_${/\d+/.exec(f)[0]}.jpg`
+        const name = m.name ? only(names, m.name) : f.endsWith('.gif') ? `anh-dong/${stem}.gif` : f === 'ronbooth.jpg' ? `anh-in/${stem}.jpg` : `anh-le/${stem}_${/\d+/.exec(f)[0]}.jpg`
         files.push({ name, file, size: st.size, at: x.at })
       }
       if (!files.length) continue
       const size = files.reduce((s, f) => s + f.size, 0)
       const last = out.at(-1)
-      if (last && last.size + size <= partMax) {
+      if (last && last.size + size <= max) {
         last.size += size
         last.shots++
         last.files.push(...files)
@@ -337,6 +365,94 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       return { free: f, low: f < FREE_LOW, full: f < FREE_MIN }
     },
 
+    // ---- Sự kiện không có booth: chủ phần mềm tự tạo và tải ảnh lên ở trang /anh ----
+    /** Chỗ còn dùng được để tải ảnh lên. */
+    uploadRoom() {
+      fs.mkdirSync(dir, { recursive: true })
+      return Math.max(0, free() - UPLOAD_FREE)
+    },
+    createEvent(title) {
+      const id = crypto.randomBytes(16).toString('base64url')
+      // Email trống: không booth nào nhận là album của mình được. `salt` để mã ảnh không đoán được từ tên file.
+      writeEvent(id, { items: [], createdAt: now(), email: '', machine: '', up: true, salt: crypto.randomBytes(16).toString('base64url'), title, accent: cleanAccent('') })
+      return id
+    },
+    renameEvent(id, title) {
+      const e = readEvent(id)
+      if (!e?.up) return false
+      writeEvent(id, { ...e, title })
+      return true
+    },
+    /** Chỉ xoá được sự kiện tự tạo và đã hết ảnh. */
+    removeEvent(id) {
+      const e = readEvent(id)
+      if (!e?.up) return [409, { error: 'Sự kiện này do booth tạo, không xoá ở đây được.' }]
+      if (e.items.length) return [409, { error: 'Sự kiện còn ảnh. Hãy xoá hết ảnh trước.' }]
+      if (readTrash().some((x) => current(x.event) === id)) return [409, { error: 'Ảnh của sự kiện còn trong Thùng rác. Hãy xoá hẳn hoặc lấy lại trước.' }]
+      writeEvent(id, { email: '', machine: '', gone: 'removed', goneAt: now() })
+      return [200, { ok: true }]
+    },
+    /** Bắt đầu tải một ảnh lên. Cùng file thì ra cùng mã, nên mở lại trang rồi chọn lại vẫn tiếp tục được và không bị trùng. */
+    uploadStart(eventId, b) {
+      const e = readEvent(eventId)
+      if (!e?.up) return [409, { error: 'Chỉ tải ảnh lên được sự kiện bạn tự tạo.' }]
+      const name = folderName(String(b.name ?? '').slice(0, 200))
+      const ext = /\.(jpe?g|png)$/i.exec(name)?.[1].toLowerCase()
+      const size = Number(b.size)
+      if (!ext) return [400, { error: 'Chỉ nhận ảnh JPG hoặc PNG.' }]
+      if (!Number.isInteger(size) || size < 1 || size > ORIGINAL_MAX) return [413, { error: `Ảnh quá lớn, tối đa ${ORIGINAL_MAX / 1e6} MB.` }]
+      const id = crypto.createHmac('sha256', e.salt).update(JSON.stringify([name, size, Number(b.modified) || 0])).digest('base64url').slice(0, 22)
+      const old = read(id)
+      if (old?.keep) return [200, { id, state: 'trash' }]
+      if (old && !old.gone && !old.pending) return [200, { id, state: 'done' }]
+      if (size > this.uploadRoom()) return [507, { error: 'Ổ đĩa NAS sắp đầy, không nhận thêm ảnh. Hãy dọn bớt rồi tải tiếp.' }]
+      const file = ext === 'png' ? 'goc.png' : 'goc.jpg'
+      const at = Number(b.at)
+      if (!old || old.gone) write(id, { email: '', machine: '', title: e.title, accent: e.accent, event: eventId, shotAt: at > 0 && at < 4e12 ? Math.round(at) : now(), name, size, files: [VIEW, THUMB, file], createdAt: now(), pending: true })
+      // Máy chủ tắt đúng lúc vừa nhận đủ: gửi lại từ đầu.
+      const part = path.join(dir, id, `${file}.part`)
+      if (sizeOf(part) >= size) fs.rmSync(part, { force: true })
+      return [200, { id, state: 'new', file, have: sizeOf(part), small: has(id, VIEW) && has(id, THUMB) }]
+    },
+    /**
+     * Nhận một đoạn của file, nối tiếp từ `at`. Sai chỗ thì trả về chỗ đúng để trình duyệt gửi tiếp.
+     * File gốc phải gửi sau cùng: đủ dung lượng là ảnh hiện trong album.
+     */
+    uploadChunk(eventId, id, name, at, body) {
+      const m = ID_RE.test(id) ? read(id) : null
+      if (!m?.pending || m.event !== eventId || !m.files.includes(name)) return [410, { error: 'Máy chủ không chờ ảnh này, hãy tải lại.' }]
+      if (free() - body.length < UPLOAD_FREE) return [507, { error: 'Ổ đĩa NAS sắp đầy, không nhận thêm ảnh. Hãy dọn bớt rồi tải tiếp.' }]
+      const file = path.join(dir, id, name)
+      try {
+        if (aside(name)) {
+          if (body.length > SMALL_MAX || !isImage(name, body)) return [400, { error: 'Ảnh xem trước bị lỗi.' }]
+          fs.writeFileSync(file, body)
+          return [200, { ok: true }]
+        }
+        const part = `${file}.part`
+        const have = sizeOf(part)
+        if (at !== have || have + body.length > m.size) return [200, { have }]
+        if (!have && !isImage(name, body)) return [400, { error: 'File này không phải ảnh JPG hoặc PNG.' }]
+        const last = have + body.length === m.size
+        if (last && !m.files.every((f) => f === name || has(id, f))) return [409, { error: 'Thiếu ảnh xem trước, hãy tải lại.' }]
+        fs.appendFileSync(part, body)
+        if (!last) return [200, { have: have + body.length }]
+        fs.renameSync(part, file)
+      } catch (e) {
+        if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return FULL
+        throw e
+      }
+      const { pending: _pending, ...done } = m
+      // Booth không có ở đây nên không có gì đổi mã sự kiện giữa chừng; sự kiện vừa bị xoá thì bỏ ảnh.
+      if (!readEvent(eventId)?.up) {
+        fs.rmSync(path.join(dir, id), { recursive: true, force: true })
+        return [410, { error: 'Sự kiện này đã xoá.' }]
+      }
+      write(id, done)
+      addItem(id, done)
+      return [200, { have: m.size, done: true }]
+    },
+
     /** Trang quản lý: mọi album sự kiện, mới nhất trước. */
     events() {
       let names = []
@@ -348,7 +464,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       return names
         .map((n) => [n.slice(0, -5), n.endsWith('.json') && ID_RE.test(n.slice(0, -5)) ? readEvent(n.slice(0, -5)) : null])
         .filter(([, e]) => e && !e.gone)
-        .map(([id, e]) => ({ id, title: e.title, email: e.email, machine: e.machine, count: e.items.length, last: Math.max(0, ...e.items.map((x) => x.at)), locked: Boolean(e.dl), createdAt: e.createdAt }))
+        .map(([id, e]) => ({ id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, count: e.items.length, last: Math.max(0, ...e.items.map((x) => x.at)), locked: Boolean(e.dl), createdAt: e.createdAt }))
         .sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
     },
 
@@ -358,19 +474,20 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     summary(id) {
       const e = readEvent(id)
       if (!e || e.gone) return null
-      const items = showing(e).sort((a, b) => b.at - a.at)
-      return { id, title: e.title, email: e.email, machine: e.machine, count: items.length, first: items.at(-1)?.at ?? 0, last: items[0]?.at ?? 0, createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
+      const items = sorted(e)
+      const at = items.map((x) => x.at)
+      return { id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, count: items.length, first: at.length ? at.reduce((a, b) => Math.min(a, b)) : 0, last: at.reduce((a, b) => Math.max(a, b), 0), createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
     },
     /** Các lượt chụp, mới nhất trước; `day` dạng 2026-12-26 (giờ Việt Nam) để lọc theo ngày. */
     async shots(id, { day = '', skip = 0 } = {}) {
-      const all = showing(readEvent(id)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+      const all = sorted(readEvent(id))
       const dayOf = (x) => vnTime(x.at).slice(0, 10)
       const days = new Map()
       for (const x of all) days.set(dayOf(x), (days.get(dayOf(x)) ?? 0) + 1)
       const list = day ? all.filter((x) => dayOf(x) === day) : all
       const items = await Promise.all(list.slice(skip, skip + MANAGE_PAGE).map(async (x) => {
         const m = JSON.parse(await fs.promises.readFile(metaFile(x.id), 'utf8').catch(() => 'null'))
-        return { id: x.id, pic: x.pic, at: x.at, files: (m?.files ?? []).filter((f) => f !== THUMB && has(x.id, f)) }
+        return { id: x.id, pic: x.pic, at: x.at, ...(m?.name ? { name: m.name, size: m.size, view: VIEW } : {}), files: (m?.files ?? []).filter((f) => !aside(f) && has(x.id, f)) }
       }))
       return { items, total: list.length, ids: list.map((x) => x.id), days: [...days].map(([d, count]) => ({ day: d, count })) }
     },
@@ -556,10 +673,10 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       const e = ID_RE.test(id) && extra === undefined ? readEvent(id) : null
       if (e?.gone) return sendHtml(res, 410, () => messagePage('Link album đã đổi', 'Hãy hỏi lại người tổ chức để lấy link mới.'))
       if (!e) return sendHtml(res, 404, () => messagePage('Album chưa có ảnh', 'Ảnh sẽ có ở đây sau khi booth đưa lên. Hãy mở lại sau ít phút, hoặc quét lại mã QR nếu link bị sai.'))
-      const items = e.items.filter((x) => !x.end || x.end > now()).sort((a, b) => b.at - a.at)
+      const items = sorted(e)
       const pages = Math.max(1, Math.ceil(items.length / PER_PAGE))
       const page = Math.min(pages, Math.max(1, Math.floor(Number(url.searchParams.get('p'))) || 1))
-      return sendHtml(res, 200, (nonce) => eventPage({ id, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, items: items.slice((page - 1) * PER_PAGE, page * PER_PAGE), total: items.length, page, pages }, nonce))
+      return sendHtml(res, 200, (nonce) => eventPage({ id, up: e.up === true, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, items: items.slice((page - 1) * PER_PAGE, page * PER_PAGE), total: items.length, page, pages }, nonce))
     },
 
     /** GET /a/<mã> và /a/<mã>/<tên ảnh>. */
@@ -573,8 +690,8 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
           return res.end('Không tìm thấy ảnh')
         }
         const file = path.join(dir, id, name)
-        const out = { ...head, 'content-type': name.endsWith('.gif') ? 'image/gif' : 'image/jpeg', 'content-length': fs.statSync(file).size, 'cache-control': 'private, max-age=3600' }
-        if (url.searchParams.has('dl')) out['content-disposition'] = `attachment; filename="${name}"`
+        const out = { ...head, 'content-type': name.endsWith('.gif') ? 'image/gif' : name.endsWith('.png') ? 'image/png' : 'image/jpeg', 'content-length': fs.statSync(file).size, 'cache-control': 'private, max-age=3600' }
+        if (url.searchParams.has('dl')) out['content-disposition'] = attach(name, m.name && !aside(name) ? m.name : name)
         res.writeHead(200, out)
         return fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
       }
@@ -582,7 +699,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (m?.gone) return html(410, () => messagePage('Ảnh không còn trên web', m.gone === 'expired' ? 'Ảnh đã quá thời gian lưu nên đã được xoá.' : 'Ảnh này đã được xoá.'))
       // Booth mất mạng thì khách có thể quét mã trước khi ảnh lên tới: trang tự kiểm tra lại.
       if (!m) return html(404, (n) => albumPage({ id, title: '', accent: '#e8505b', ready: [], total: 0 }, n))
-      return html(200, (n) => albumPage({ id, title: m.title, accent: m.accent, ready: m.files.filter((f) => f !== THUMB && has(id, f)), total: m.files.filter((f) => f !== THUMB).length, fresh: now() - m.createdAt < WAIT_MAX, endsAt: m.endsAt }, n))
+      return html(200, (n) => albumPage({ id, title: m.title, accent: m.accent, ready: m.files.filter((f) => !aside(f) && has(id, f)), view: m.name ? VIEW : '', total: m.files.filter((f) => !aside(f)).length, fresh: now() - m.createdAt < WAIT_MAX, endsAt: m.endsAt }, n))
     }
   }
 }

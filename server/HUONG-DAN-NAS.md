@@ -157,6 +157,8 @@ Mở `/anh` trên địa chỉ máy chủ hoặc trên tên miền trang ảnh c
 - **Tài khoản chính:** tên đăng nhập `admin`, mật khẩu là mật khẩu quản lý. Xem, tải, xoá ảnh trên web của mọi sự kiện. Đăng nhập ở đây chỉ có quyền với ảnh, không vào được `/admin`.
 - **Khách:** mở sự kiện, bấm **Tạo tài khoản khách**, rồi gửi tên đăng nhập và mật khẩu cho khách. Khách chỉ xem và tải ảnh của sự kiện đã chọn. Sự kiện chạy nhiều booth có nhiều album, hãy đánh dấu hết các album đó.
 - **Lấy link từng sự kiện:** bấm **Chép link album** ở danh sách hoặc trong sự kiện, tài khoản khách cũng có nút này. Ai có link đều xem được album mà không cần đăng nhập.
+- **Gửi ảnh chụp thường (không phải booth):** bấm **Tạo sự kiện mới**, rồi **Tải ảnh lên** (JPG, PNG, tối đa 150 MB mỗi ảnh). File gốc giữ nguyên, khách bấm **Tải ảnh gốc** là nhận đúng file đó. Rớt mạng thì trang tự gửi tiếp; lỡ đóng trang thì chọn lại các ảnh cũ, ảnh đã có không bị tải trùng. Máy chủ ngừng nhận ảnh tải lên khi ổ đĩa còn dưới 50 GB, để dành chỗ cho booth.
+- **Nhân viên:** vào **Tài khoản**, bấm **Tạo tài khoản**, đánh dấu **Đây là nhân viên**. Nhân viên tạo sự kiện, tải lên và xoá ảnh chụp thường của mọi sự kiện loại này; không thấy ảnh booth, không tạo được tài khoản.
 - **Thùng rác:** ảnh xoá ở đây giữ 30 ngày rồi mới mất hẳn, và vẫn chiếm chỗ trên ổ đĩa tới lúc đó; dọn ngay thì vào **Thùng rác**. Ảnh trên máy booth không bị xoá. Xoá từ booth hoặc từ mục Booth từ xa thì ảnh trên web mất hẳn ngay.
 - Ảnh của công ty mua phần mềm không hiện ở trang này, xem ở `/admin`.
 - Xoá tài khoản khách không làm hỏng link ảnh khách đã lưu: ai có link album hoặc link ảnh vẫn mở được như trước.

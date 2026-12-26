@@ -97,7 +97,7 @@ export function createApp(opts) {
     ownerMark: () => sha(`anh:${cfg.adminHash ?? opts.adminPassword ?? ''}`),
     // Ảnh của công ty mua phần mềm không hiện ở đây: chủ phần mềm mở từ trang quản lý, có ghi nhật ký cho công ty đó.
     hidden: (email) => Boolean(companies.orgOf(email)),
-    boothName: (email, machine) => remote.nameOf(email, machine) || email,
+    boothName: (email, machine) => remote.nameOf(email, machine) || email || 'Ảnh tải lên',
     guestUrl: () => cfg.guestUrl ?? ''
   })
   const overQuota = (email) => {
@@ -319,10 +319,10 @@ export function createApp(opts) {
     },
     /** Album các sự kiện trên web, cho mục "Ảnh trên web". */
     async 'GET /api/admin/web-events'(_b, _viaApp, _req, scope) {
-      const name = (e) => remote.nameOf(e.email, e.machine) || e.email
+      const name = (e) => remote.nameOf(e.email, e.machine) || e.email || 'Ảnh tải lên'
       const disk = scope ? { used: companies.view(scope.org).used, quota: scope.org.quotaGb * 1e9 } : albums.disk()
       const org = (e) => (scope ? '' : companies.orgOf(e.email)?.name ?? '')
-      return [200, { ...disk, guestUrl: cfg.guestUrl ?? '', events: albums.events().filter((e) => !scope || scope.seesAlbum(e)).map((e) => ({ id: e.id, org: org(e), title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
+      return [200, { ...disk, guestUrl: cfg.guestUrl ?? '', events: albums.events().filter((e) => !scope || scope.seesAlbum(e)).map((e) => ({ id: e.id, org: org(e), up: e.up, title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
     },
     async 'POST /api/admin/web-password'(b) {
       return albums.password(null, String(b.id ?? ''), String(b.password ?? ''))
