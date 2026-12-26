@@ -2,6 +2,7 @@
 import { boothsCss, boothsJs } from './admin-booths.mjs'
 import { bulkCss, bulkJs } from './admin-bulk.mjs'
 import { companiesCss, companiesJs } from './admin-companies.mjs'
+import { aiJs } from './admin-ai.mjs'
 import { editorCss, editorJs } from './admin-editor.mjs'
 import { liveCss, liveJs } from './admin-live.mjs'
 import { statsCss, statsJs } from './admin-stats.mjs'
@@ -128,7 +129,7 @@ async function settings() {
   k.querySelector('#as').onclick = () => saveAi({ key: k.querySelector('#ak').value, daily: Number(k.querySelector('#ad').value) })
   if (a.keySet) k.querySelector('#ao').onclick = () => { if (confirm('Bỏ khoá AI? Mọi máy sẽ thôi chụp AI được.')) saveAi({ off: true }) }
   const all = document.createElement('div')
-  all.append(box, g, k)
+  all.append(box, g, k, castCard(a.keySet))
   return all
 }
 function login(err) {
@@ -172,6 +173,7 @@ ${statsJs}
 ${webJs}
 ${bulkJs}
 ${companiesJs}
+${aiJs}
 async function load() {
   const { customers, now } = await call('GET', '/api/admin/customers')
   const n = (f) => customers.filter(c => !c.org).filter(f).length

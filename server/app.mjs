@@ -69,7 +69,7 @@ export function createApp(opts) {
   const cfg = db.data.config
   const remote = createRemote({ db, now, seen: (...a) => presets.seen(...a), off: (...a) => presets.off(...a) })
   const lockout = createLockout({ now })
-  const ai = createAi({ cfg, save: () => db.save(), now, fetch: opts.aiFetch, wait: opts.aiWait })
+  const ai = createAi({ cfg, dir: path.join(opts.dataDir, 'ai-nhan-vat'), save: () => db.save(), now, fetch: opts.aiFetch, wait: opts.aiWait })
   /** Khoá riêng cho trang của công ty mua, để họ nhập sai không khoá luôn trang của chủ phần mềm. */
   const companyLockout = createLockout({ now })
   const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, hashPw: (p) => hashPw(p), pwOk: (p, h) => pwOk(p, h), freeBytes: opts.freeBytes, partMax: opts.partMax, limited: (email) => Boolean(companies.orgOf(email)), over: (email) => overQuota(email) })
@@ -167,6 +167,8 @@ export function createApp(opts) {
     if (db.data.customers[who.email].machines[who.machine].ai === true) return who
     return { error: [403, { error: 'Máy này chưa được bật chụp AI trên trang quản lý, mục Khách.' }] }
   }
+  /** Ảnh thử tạo từ trang quản lý, không thuộc booth nào. */
+  const AI_TRIER = { email: '', machine: 'trang-quan-ly' }
   /** Các máy bật được chụp AI: đang bật đứng trước, rồi tới máy mới dùng gần đây. */
   const aiMachines = () =>
     Object.values(db.data.customers)
@@ -236,7 +238,7 @@ export function createApp(opts) {
 
     /** Chụp AI: có dùng được không, và danh sách nhân vật. */
     async 'POST /api/ai/status'(b) {
-      return aiBooth(boothOf(b)).error ?? ai.status()
+      return aiBooth(boothOf(b)).error ?? ai.status(b.own === true)
     },
     /** Booth hiện mã QR để khách nhập mô tả bằng điện thoại. */
     async 'POST /api/ai/ask'(b) {
@@ -252,6 +254,22 @@ export function createApp(opts) {
     },
     async 'POST /api/admin/ai'(b) {
       return ai.set(b)
+    },
+    /** Danh sách để chọn nhân vật cho sự kiện; máy chính mở trang trong app cũng xem được. */
+    async 'GET /api/admin/ai-characters'() {
+      return [200, { characters: ai.characters() }]
+    },
+    async 'GET /api/admin/ai-own'() {
+      return [200, { characters: ai.ownList() }]
+    },
+    async 'POST /api/admin/ai-own'(b) {
+      return ai.saveOwn(b)
+    },
+    async 'POST /api/admin/ai-own-remove'(b) {
+      return ai.removeOwn(String(b.id ?? ''))
+    },
+    async 'POST /api/admin/ai-own-try'(b) {
+      return ai.tryOwn(String(b.id ?? ''), AI_TRIER)
     },
 
     async 'POST /api/auth/request'(b) {
@@ -560,6 +578,19 @@ export function createApp(opts) {
     return send(...ai.tell(id, b))
   }
 
+  /** Trả ảnh AI cho người đã đặt vẽ: 204 là chưa xong, hỏi lại. */
+  async function sendAiImage(who, res, url, send) {
+    const r = await ai.result(who, url.searchParams.get('id') ?? '')
+    if (!r) return send(410, { error: 'Ảnh AI này đã hết hạn.' })
+    if (r.error) return send(422, { error: r.error })
+    if (r.wait) {
+      res.writeHead(204, { 'cache-control': 'no-store' })
+      return res.end()
+    }
+    res.writeHead(200, { 'content-type': r.image.type, 'content-length': r.image.data.length, 'cache-control': 'no-store' })
+    res.end(r.image.data)
+  }
+
   const raw = {
     async 'POST /api/ai/image'(req, _res, url, send) {
       const who = aiBooth(boothHeader(req))
@@ -569,16 +600,17 @@ export function createApp(opts) {
     },
     async 'GET /api/ai/image'(req, res, url, send) {
       const who = aiBooth(boothHeader(req))
-      if (who.error) return send(...who.error)
-      const r = await ai.result(who, url.searchParams.get('id') ?? '')
-      if (!r) return send(410, { error: 'Ảnh AI này đã hết hạn.' })
-      if (r.error) return send(422, { error: r.error })
-      if (r.wait) {
-        res.writeHead(204, { 'cache-control': 'no-store' })
-        return res.end()
-      }
-      res.writeHead(200, { 'content-type': r.image.type, 'content-length': r.image.data.length, 'cache-control': 'no-store' })
-      res.end(r.image.data)
+      return who.error ? send(...who.error) : sendAiImage(who, res, url, send)
+    },
+    async 'GET /api/admin/ai-own-try'(_req, res, url, send) {
+      return sendAiImage(AI_TRIER, res, url, send)
+    },
+    async 'POST /api/admin/ai-own-file'(req, _res, url, send) {
+      const kind = url.searchParams.get('loai') ?? ''
+      const max = ai.fileMax(kind)
+      if (!max) return send(400, { error: 'Yêu cầu không hợp lệ.' })
+      const body = await readBody(req, max)
+      return body ? send(...ai.putOwnFile(url.searchParams.get('id') ?? '', kind, body)) : send(413, { error: 'Ảnh quá lớn.' })
     },
     async 'GET /api/web/inbox'(req, res, url, send) {
       const who = webBooth(boothHeader(req))
@@ -670,7 +702,7 @@ export function createApp(opts) {
     return !who.error && db.data.customers[who.email].machines[who.machine].manager === true ? who : null
   }
   /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
-  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url', '/api/admin/ai', '/api/admin/company-create', '/api/admin/company-admin'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body || 'ai' in body))
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url', '/api/admin/ai', '/api/admin/ai-own', '/api/admin/ai-own-file', '/api/admin/ai-own-remove', '/api/admin/ai-own-try', '/api/admin/company-create', '/api/admin/company-admin'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body || 'ai' in body))
 
   const companyToken = (req) => /^Company ([\w-]{20,100})$/.exec(req.headers.authorization ?? '')?.[1] ?? ''
   const one = (scope, b) => scope.sees(norm(b.email), String(b.machine ?? ''))
@@ -873,6 +905,7 @@ export function createApp(opts) {
       }
       lockout.ok(req)
     }
+    if (viaApp && Object.hasOwn(raw, route) && needsPassword(url.pathname, {})) return send(403, { error: 'Việc này cần mật khẩu: mở trang quản lý bằng trình duyệt.' })
     if (Object.hasOwn(raw, route)) return allowed({}) ? fn(req, res, url, send, scope) : send(...NOT_YOURS)
     let body = {}
     if (req.method === 'POST') {

@@ -20,9 +20,14 @@ export async function photoForAi(photo: string, aspect: number): Promise<string>
   return cropTo(await loadImage(photo), aspect, SEND_MAX).toDataURL('image/jpeg', 0.9)
 }
 
-/** Cắt ảnh AI đúng ô rồi ghi dòng "Ảnh tạo bằng AI" ở góc: ảnh AI của người thật phải có nhãn dễ thấy. */
-export async function labelAi(image: string, aspect: number): Promise<string> {
+/** Cắt ảnh AI đúng ô; `label`: ghi thêm dòng "Ảnh tạo bằng AI" ở góc. */
+export async function finishAi(image: string, aspect: number, label: boolean): Promise<string> {
   const canvas = cropTo(await loadImage(image), aspect, 4096)
+  if (label) drawLabel(canvas)
+  return canvas.toDataURL('image/jpeg', 0.94)
+}
+
+function drawLabel(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!
   const size = Math.round(Math.min(canvas.width, canvas.height) * 0.03)
   const text = 'Ảnh tạo bằng AI'
@@ -38,5 +43,4 @@ export async function labelAi(image: string, aspect: number): Promise<string> {
   ctx.fillStyle = '#fff'
   ctx.textBaseline = 'middle'
   ctx.fillText(text, x + size * 0.7, y + h / 2)
-  return canvas.toDataURL('image/jpeg', 0.94)
 }

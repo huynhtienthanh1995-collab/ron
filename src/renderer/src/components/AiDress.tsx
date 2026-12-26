@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import type { AiStatus, AiWish } from '@shared/types'
-import { labelAi, photoForAi } from '../lib/ai-photo'
+import { finishAi, photoForAi } from '../lib/ai-photo'
 
 interface Props {
   characters: AiStatus['characters']
   freeText: boolean
+  /** In dòng "Ảnh tạo bằng AI" lên ảnh. */
+  label: boolean
   /** Ảnh gốc của từng ô. */
   photos: string[]
   /** Ảnh đang nằm trong khung (có thể đã là ảnh AI). */
@@ -26,9 +28,9 @@ interface Props {
 const stay = (): void => void window.dispatchEvent(new Event('keydown'))
 
 /** Hoá trang AI ở màn xem lại: đồng ý, chọn ảnh và nhân vật (hoặc tự mô tả), chờ vẽ, rồi lấy hoặc bỏ. */
-export default function AiDress({ characters, freeText, photos, current, aspects, left, agreed, onAgree, onMade, onUse, onClose }: Props): React.JSX.Element {
+export default function AiDress({ characters, freeText, label: withLabel, photos, current, aspects, left, agreed, onAgree, onMade, onUse, onClose }: Props): React.JSX.Element {
   const [index, setIndex] = useState(0)
-  const [own, setOwn] = useState(false)
+  const [own, setOwn] = useState(characters.length === 0)
   const [text, setText] = useState('')
   const [qr, setQr] = useState<string | null>(null)
   const [drawing, setDrawing] = useState<string | null>(null)
@@ -84,7 +86,7 @@ export default function AiDress({ characters, freeText, photos, current, aspects
       if (!alive.current) return
       if ('image' in r) {
         onMade()
-        const done = await labelAi(r.image, aspects[index])
+        const done = await finishAi(r.image, aspects[index], withLabel)
         if (alive.current) setResult(done)
       } else setError(r.error)
     } catch {
@@ -182,14 +184,14 @@ export default function AiDress({ characters, freeText, photos, current, aspects
               <div className="ai-grid">
                 {characters.map((c) => (
                   <button key={c.id} onClick={() => void draw({ character: c.id }, c.label)}>
-                    <img src={c.image} alt="" />
+                    {c.image ? <img src={c.image} alt="" /> : <div className="ai-blank">?</div>}
                     <span>{c.label}</span>
                   </button>
                 ))}
               </div>
             )}
             <div className="ai-foot">
-              {freeText && left > 0 && <button onClick={() => setOwn(!own)}>{own ? 'Chọn nhân vật có sẵn' : 'Tự mô tả nhân vật'}</button>}
+              {freeText && characters.length > 0 && left > 0 && <button onClick={() => setOwn(!own)}>{own ? 'Chọn nhân vật có sẵn' : 'Tự mô tả nhân vật'}</button>}
               <button className="ghost" onClick={onClose}>
                 Giữ ảnh thường
               </button>

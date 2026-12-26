@@ -20,7 +20,7 @@ export class AiBooth {
 
   async status(): Promise<AiStatus> {
     try {
-      const r = await this.web.post('/api/ai/status', {}, 8000)
+      const r = await this.web.post('/api/ai/status', { own: true }, 15000)
       return { ready: r.ready === true, characters: Array.isArray(r.characters) ? (r.characters as AiStatus['characters']) : [], error: typeof r.error === 'string' ? r.error : undefined }
     } catch (e) {
       const error = e instanceof Refused ? (e.status === 404 ? 'Máy chủ RonBooth chưa cập nhật để chụp AI.' : e.message) : OFFLINE

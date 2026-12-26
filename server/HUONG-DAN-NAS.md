@@ -196,5 +196,6 @@ Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn 
 - Khoá nằm trong `data/db.json` trên NAS, không gửi xuống booth. Ảnh gửi đi và mô tả của khách chỉ ở trong bộ nhớ máy chủ, không ghi ra ổ đĩa.
 - Dùng Nano Banana 3, ảnh 2K, khoảng 0,05 USD mỗi ảnh (giá tháng 12/2026). Số tiền trên trang quản lý là ước tính.
 - Điều khoản Gemini API không cho dùng trong ứng dụng mà người dưới 18 tuổi dễ dùng tới. Booth bắt khách xác nhận mọi người đều từ 18 tuổi, và AI được dặn từ chối ảnh có trẻ em, nhưng không thể chắc chắn hoàn toàn: tiệc có nhiều trẻ em thì tắt mục này.
-- Ảnh AI luôn có dòng **Ảnh tạo bằng AI** ở góc. Ảnh gốc vẫn được lưu cùng lượt chụp.
+- Dòng **Ảnh tạo bằng AI** ở góc ảnh mặc định tắt, bật lại theo từng sự kiện. Ảnh gốc vẫn được lưu cùng lượt chụp.
+- **Nhân vật đặt riêng** (khách thuê booth đặt trước): `/admin` → **Khách** → **Nhân vật đặt riêng**. Nhập tên, mô tả, tối đa 3 ảnh mẫu tham khảo, tạo ảnh thử trên người mẫu không có thật, rồi đánh dấu nhân vật trong sự kiện. Ảnh nằm trong `data/ai-nhan-vat`.
 - Mất mạng thì nút không hiện, booth vẫn chụp và in bình thường.
