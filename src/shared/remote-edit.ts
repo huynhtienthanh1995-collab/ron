@@ -13,6 +13,9 @@ const num = (min: number, max: number, int = true): Check => (v) =>
 const oneOf = (...all: (string | number)[]): Check => (v) => (all.includes(v as string) ? v : BAD)
 const color: Check = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : BAD)
 const date: Check = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : BAD)
+/** Danh sách mã; null là về mặc định. */
+const ids = (max: number): Check => (v) =>
+  v === null ? undefined : Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && /^[a-z0-9-]{1,40}$/.test(x)) ? v : BAD
 /** Chuỗi trống nghĩa là bỏ chọn. */
 const optional = (max: number): Check => (v) => (v === '' ? undefined : text(max)(v))
 
@@ -65,7 +68,9 @@ const EVENT = {
   boomerangMode: bool,
   aiMode: bool,
   aiFreeText: bool,
-  aiTries: num(1, 5)
+  aiTries: num(1, 5),
+  aiPick: ids(60),
+  aiLabel: bool
 }
 const GREEN = { enabled: bool, color, tolerance: num(0, 100), smoothness: num(0, 100), pick: oneOf('guest', 'cycle') }
 export const GREEN_DEFAULT: GreenScreen = { enabled: false, color: '#3cb043', tolerance: 40, smoothness: 30, backgrounds: [], pick: 'guest' }

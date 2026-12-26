@@ -11,6 +11,8 @@ import { createApp, listen } from '../server/app.mjs'
 import { AiBooth } from '../src/main/ai'
 import type { RemoteSession } from '../src/main/remote'
 import { Store } from '../src/main/store'
+import { editEvent } from '../src/shared/remote-edit'
+import { aiCharactersFor, type BoothEvent } from '../src/shared/types'
 import { WebAlbum } from '../src/main/web-album'
 
 const { privateKey } = crypto.generateKeyPairSync('ed25519')
@@ -186,6 +188,74 @@ describe('Hoá trang AI', () => {
     await set('AAAA-BBBB-CCCC', true)
     t += 61000
     expect(await status(await login('booth@ron.vn', 'AAAA-BBBB-CCCC', false))).toBe(200)
+  })
+
+  it('nhân vật đặt riêng: tạo, gửi ảnh mẫu cùng mô tả cho AI, thử, rồi xoá', async () => {
+    const json = { ...ADMIN }
+    const file = (id: string, kind: string, body: Buffer, headers: Record<string, string> = json): Promise<Response> => fetch(`${base}/api/admin/ai-own-file?id=${id}&loai=${kind}`, { method: 'POST', headers, body: new Uint8Array(body) })
+    const c = await post('/api/admin/ai-own', { label: 'Phi hành <đoàn>', text: 'tiếp viên áo dài xanh ngọc, khăn lụa vàng, trong khoang máy bay' }, ADMIN)
+    expect(c.status).toBe(200)
+    const id: string = c.j.id
+    expect((await post('/api/admin/ai-own', { label: 'X', text: 'khoả thân' }, ADMIN)).status).toBe(400)
+    expect((await post('/api/admin/ai-own', { label: '', text: 'hiệp sĩ' }, ADMIN)).status).toBe(400)
+    expect((await post('/api/admin/ai-own', { id: 'rieng-000000000000', label: 'X', text: 'hiệp sĩ' }, ADMIN)).status).toBe(404)
+    expect((await file(id, 'mau1', jpeg(21))).status).toBe(200)
+    expect((await file(id, 'mau3', jpeg(23))).status).toBe(200)
+    expect((await file(id, 'anh', jpeg(24))).status).toBe(200)
+    expect((await file(id, 'mau1', Buffer.from('khong phai anh'))).status).toBe(400)
+    expect((await file(id, 'mau9', jpeg(1))).status).toBe(400)
+    expect((await file('../../db', 'mau1', jpeg(1))).status).toBe(404)
+    expect((await file(id, 'mau1', jpeg(1), {})).status).toBe(401)
+
+    // Chưa có khoá thì chưa thử được.
+    expect((await post('/api/admin/ai-own-try', { id }, ADMIN)).status).toBe(400)
+    await setKey()
+    const st = await ai.status()
+    expect(st.characters).toHaveLength(7)
+    const shown = st.characters[6]
+    expect(shown).toMatchObject({ id, label: 'Phi hành đoàn', own: true })
+    expect(aiCharactersFor(st.characters)).toHaveLength(6)
+    expect(aiCharactersFor(st.characters, [id, 'da-xoa'])).toEqual([shown])
+    // Booth bản cũ không biết chọn theo sự kiện nên không nhận nhân vật riêng.
+    expect((await post('/api/ai/status', { email: session.email, token: session.token, machineCode: session.machineCode })).j.characters).toHaveLength(6)
+
+    expect(await ai.draw(jpeg(5), { character: id })).toHaveProperty('image')
+    const input = sent[0].body.input
+    expect(input[0].text).toContain('tiếp viên áo dài xanh ngọc')
+    expect(input[0].text).toContain('Every other picture is only a reference')
+    expect(input.slice(1).map((x: any) => x.data)).toEqual([jpeg(5), jpeg(21), jpeg(23)].map((b) => b.toString('base64')))
+
+    const job = await post('/api/admin/ai-own-try', { id }, ADMIN)
+    expect(job.status).toBe(200)
+    let r: Response
+    do r = await fetch(`${base}/api/admin/ai-own-try?id=${job.j.id}`, { headers: ADMIN })
+    while (r.status === 204)
+    expect(Buffer.from(await r.arrayBuffer())).toEqual(jpeg(9))
+    expect((await fetch(`${base}/api/admin/ai-own-try?id=${job.j.id}`)).status).toBe(401)
+
+    // Bỏ một ảnh mẫu, rồi xoá cả nhân vật.
+    await post('/api/admin/ai-own', { id, label: 'Phi hành đoàn', text: 'tiếp viên áo dài đỏ', drop: ['mau1'] }, ADMIN)
+    await ai.draw(jpeg(5), { character: id })
+    expect(sent.at(-1)!.body.input).toHaveLength(3)
+    expect((await post('/api/admin/ai-own-remove', { id }, ADMIN)).status).toBe(200)
+    expect(fs.readdirSync(path.join(dir, 'server', 'ai-nhan-vat'))).toEqual([])
+    expect(await ai.draw(jpeg(5), { character: id })).toEqual({ error: 'Nhân vật này không còn nữa. Hãy chọn nhân vật khác nhé.' })
+  })
+
+  it('máy chính mở trang quản lý trong app chỉ xem được danh sách nhân vật, không sửa được', async () => {
+    await post('/api/admin/update', { email: session.email, machine: session.machineCode, manager: true }, ADMIN)
+    const head = { 'x-booth': Buffer.from(JSON.stringify({ email: session.email, token: session.token, machineCode: session.machineCode })).toString('base64url') }
+    expect((await fetch(`${base}/api/admin/ai-characters`, { headers: head })).status).toBe(200)
+    expect((await fetch(`${base}/api/admin/ai-own`, { headers: head })).status).toBe(403)
+    expect((await post('/api/admin/ai-own', { label: 'X', text: 'hiệp sĩ' }, head)).status).toBe(403)
+    expect((await fetch(`${base}/api/admin/ai-own-file?id=x&loai=mau1`, { method: 'POST', headers: head, body: 'x' })).status).toBe(403)
+  })
+
+  it('sửa sự kiện từ xa: nhận danh sách nhân vật, null là về mặc định', () => {
+    const ev = { id: 'e', name: 'Tiệc', aiPick: ['co-trang'] } as unknown as BoothEvent
+    expect(editEvent(ev, { aiPick: ['rieng-0123456789ab'], aiLabel: true })).toMatchObject({ aiPick: ['rieng-0123456789ab'], aiLabel: true })
+    expect(editEvent(ev, { aiPick: null }).aiPick).toBeUndefined()
+    expect(() => editEvent(ev, { aiPick: ['../x'] })).toThrow()
   })
 
   it('khách huỷ giữa chừng: booth thôi chờ, khách sau vẫn vẽ được', async () => {

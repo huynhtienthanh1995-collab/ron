@@ -12,7 +12,7 @@ import { WelcomeImageEditor } from '../components/WelcomeImage'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { AI_TRIES, type AlbumStatus, type BoothEvent, type CameraStatus, type PaperKind, type PrinterChoice, type SessionRecord, type Settings, type ShareInfo, type Template, type WebAlbumStatus, type WebLink } from '@shared/types'
+import { AI_TRIES, aiCharactersFor, type AiCharacter, type AlbumStatus, type BoothEvent, type CameraStatus, type PaperKind, type PrinterChoice, type SessionRecord, type Settings, type ShareInfo, type Template, type WebAlbumStatus, type WebLink } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
@@ -177,11 +177,16 @@ function EventsTab(): React.JSX.Element {
   const [gsSettings] = useSettings()
   /** Vì sao máy này chưa dùng được hoá trang AI, để người đặt sự kiện khỏi thắc mắc khi không thấy nút. */
   const [aiError, setAiError] = useState<string | null>(null)
+  const [aiAll, setAiAll] = useState<AiCharacter[]>([])
   const aiOn = !!edit?.aiMode
   useEffect(() => {
     if (!aiOn) return setAiError(null)
     let live = true
-    void window.ronbooth.ai.status().then((r) => live && setAiError(r.ready ? null : (r.error ?? 'Chưa dùng được chụp AI.')))
+    void window.ronbooth.ai.status().then((r) => {
+      if (!live) return
+      setAiError(r.ready ? null : (r.error ?? 'Chưa dùng được chụp AI.'))
+      setAiAll(r.characters)
+    })
     return () => void (live = false)
   }, [aiOn])
 
@@ -411,6 +416,29 @@ function EventsTab(): React.JSX.Element {
                 <input type="checkbox" checked={!!edit.aiFreeText} onChange={(e) => set('aiFreeText', e.target.checked)} />
                 Cho khách tự mô tả nhân vật (gõ tại booth hoặc quét mã bằng điện thoại)
               </label>
+              <label className="check">
+                <input type="checkbox" checked={!!edit.aiLabel} onChange={(e) => set('aiLabel', e.target.checked)} />
+                In dòng &quot;Ảnh tạo bằng AI&quot; ở góc ảnh
+              </label>
+              {aiAll.length > 0 && (
+                <>
+                  <p>Nhân vật cho khách chọn ở sự kiện này:</p>
+                  <div className="ai-choose">
+                    {aiAll.map((c) => {
+                      const on = aiCharactersFor(aiAll, edit.aiPick).map((x) => x.id)
+                      return (
+                        <label className="check" key={c.id}>
+                          <input type="checkbox" checked={on.includes(c.id)} onChange={(e) => set('aiPick', e.target.checked ? [...on, c.id] : on.filter((x) => x !== c.id))} />
+                          {c.image ? <img src={c.image} alt="" /> : <div className="ai-blank">?</div>}
+                          <span>{c.label}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                  {aiCharactersFor(aiAll, edit.aiPick).length === 0 && !edit.aiFreeText && <p className="err">Chưa chọn nhân vật nào nên nút hoá trang sẽ không hiện.</p>}
+                  <p className="hint">Muốn thêm nhân vật khách đặt riêng: mở trang quản lý bằng trình duyệt, mục Khách, phần Nhân vật đặt riêng.</p>
+                </>
+              )}
               <label>
                 Số ảnh AI tối đa mỗi lượt chụp
                 <input type="number" min={1} max={5} value={edit.aiTries ?? AI_TRIES} onChange={(e) => set('aiTries', Math.min(5, Math.max(1, Math.round(Number(e.target.value)) || 1)))} />
@@ -420,7 +448,7 @@ function EventsTab(): React.JSX.Element {
             </>
           )}
           <p className="hint">
-            Cần internet. Mỗi ảnh AI đều tính tiền. Ảnh được gửi tới dịch vụ AI của Google ở nước ngoài nên khách phải bấm đồng ý trước. Chỉ dành cho ảnh có toàn người từ 18 tuổi: tiệc có nhiều trẻ em thì nên tắt. Ảnh AI luôn có dòng &quot;Ảnh tạo bằng AI&quot;.
+            Cần internet. Mỗi ảnh AI đều tính tiền. Ảnh được gửi tới dịch vụ AI của Google ở nước ngoài nên khách phải bấm đồng ý trước. Chỉ dành cho ảnh có toàn người từ 18 tuổi: tiệc có nhiều trẻ em thì nên tắt.
           </p>
         </fieldset>
         <GreenScreenEditor value={edit.greenScreen} onChange={(g) => set('greenScreen', g)} settings={gsSettings} />

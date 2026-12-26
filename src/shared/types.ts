@@ -134,6 +134,10 @@ export interface BoothEvent {
   aiFreeText?: boolean
   /** Hoá trang AI: số ảnh AI tối đa mỗi lượt chụp (mặc định AI_TRIES). */
   aiTries?: number
+  /** Hoá trang AI: mã các nhân vật hiện ở sự kiện này. Không có = mọi nhân vật có sẵn, không có nhân vật đặt riêng nào. */
+  aiPick?: string[]
+  /** Hoá trang AI: in dòng "Ảnh tạo bằng AI" ở góc ảnh (mặc định tắt). */
+  aiLabel?: boolean
   /** Ảnh PNG trong suốt phủ lên từng khung hình của GIF/Boomerang (logo, tên sự kiện). */
   motionOverlayPath?: string
 }
@@ -373,10 +377,21 @@ export interface UpdateStatus {
 /** Số ảnh AI tối đa mỗi lượt chụp khi sự kiện chưa đặt. */
 export const AI_TRIES = 2
 
+export interface AiCharacter {
+  id: string
+  label: string
+  /** Trống khi nhân vật đặt riêng chưa có ảnh. */
+  image: string
+  /** Nhân vật đặt riêng, chỉ hiện ở sự kiện có chọn. */
+  own?: boolean
+}
+/** Nhân vật hiện ở một sự kiện. */
+export const aiCharactersFor = (all: AiCharacter[], pick?: string[]): AiCharacter[] => all.filter((c) => (pick ? pick.includes(c.id) : !c.own))
+
 export interface AiStatus {
   ready: boolean
   /** Nhân vật bấm chọn, `image` là ảnh mẫu dạng data URL. */
-  characters: { id: string; label: string; image: string }[]
+  characters: AiCharacter[]
   error?: string
 }
 export type AiWish = { character: string } | { text: string }

@@ -296,7 +296,7 @@ const EVENT_FIELDS = [
   [0, 'Gửi ảnh và ảnh động', 'head'],
   ['airdrop', 'Nút AirDrop (chỉ Mac)', 'check'], ['zalo', 'Nút Gửi qua Zalo', 'check'], ['frameGif', 'Tạo thêm GIF khi khung có từ 2 ảnh', 'check'], ['gifMode', 'Nút Ảnh GIF', 'check'], ['boomerangMode', 'Nút Boomerang', 'check'],
   [0, 'Hoá trang AI (chỉ booth của công ty bạn)', 'head'],
-  ['aiMode', 'Cho khách hoá trang bằng AI', 'check'], ['aiFreeText', 'Cho khách tự mô tả nhân vật', 'check'], ['aiTries', 'Số ảnh AI tối đa mỗi lượt chụp', 'number', [1, 5]],
+  ['aiMode', 'Cho khách hoá trang bằng AI', 'check'], ['aiFreeText', 'Cho khách tự mô tả nhân vật', 'check'], ['aiTries', 'Số ảnh AI tối đa mỗi lượt chụp', 'number', [1, 5]], ['aiLabel', 'In dòng "Ảnh tạo bằng AI" ở góc ảnh', 'check'],
   [0, 'Phông xanh', 'head'],
   ['gs.enabled', 'Bật phông xanh', 'check'], ['gs.color', 'Màu cần xoá', 'color'], ['gs.tolerance', 'Độ nhạy (0-100)', 'number', [0, 100]], ['gs.smoothness', 'Độ mịn viền (0-100)', 'number', [0, 100]], ['gs.pick', 'Chọn ảnh nền', 'select', [['guest', 'Khách tự chọn'], ['cycle', 'Tự đổi mỗi lượt']]]
 ]
@@ -304,7 +304,7 @@ const WELCOME_FIELDS = [
   [0, 'Hình nền màn hình chờ (chọn hình ở phần Ảnh kèm sự kiện)', 'head'],
   ['welcomeDim', 'Làm tối hình (%, 0 = tắt)', 'number', [0, 80]], ['welcomeHideText', 'Ẩn tên sự kiện và lời chào khi hình đã có chữ', 'check']
 ]
-const EVENT_DEFAULT = { welcomeDim: 40, welcomeHideText: false, reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFrame: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, toneAdjust: true, makeupAdjust: true, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false, aiMode: false, aiFreeText: false, aiTries: 2 }
+const EVENT_DEFAULT = { welcomeDim: 40, welcomeHideText: false, reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFrame: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, toneAdjust: true, makeupAdjust: true, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false, aiMode: false, aiFreeText: false, aiTries: 2, aiLabel: false }
 
 function eventsPanel(getBooth) {
   const p = panel(getBooth)
@@ -336,8 +336,22 @@ function eventsPanel(getBooth) {
     const read = () => {
       const v = f.read(), g = {}
       for (const k of Object.keys(v)) if (k.startsWith('gs.')) { g[k.slice(3)] = v[k]; delete v[k] }
-      return { ...v, greenScreen: g }
+      return { ...v, ...(picked && { aiPick: picked }), greenScreen: g }
     }
+    // Nhân vật AI: danh sách nằm ở máy chủ, booth chỉ giữ mã các nhân vật được chọn. Công ty mua chưa có phần này.
+    const cast = el1('<div><h4>Nhân vật hoá trang AI của sự kiện này</h4><div class="small" data-list>Đang tải…</div></div>')
+    let picked = ev.aiPick
+    if (COMPANY) cast.hidden = true
+    else api('GET', '/api/admin/ai-characters').then(({ characters }) => {
+      const list = cast.querySelector('[data-list]')
+      list.className = 'row'
+      list.replaceChildren(...characters.map(c => {
+        const r = el1('<label class="ck" style="width:200px"><input type="checkbox"' + ((picked ? picked.includes(c.id) : !c.own) ? ' checked' : '') + '>' + (picture(c.image) ? '<img alt="" src="' + picture(c.image) + '" style="width:60px;height:40px;object-fit:cover;border-radius:6px">' : '') + '<span>' + esc(c.label) + '</span></label>')
+        r.querySelector('input').dataset.c = c.id
+        return r
+      }))
+      list.onchange = () => { picked = [...list.querySelectorAll('input:checked')].map(i => i.dataset.c) }
+    }).catch(e => { cast.querySelector('[data-list]').textContent = e.message })
     const pics = el1('<div><h4>Ảnh kèm sự kiện</h4></div>')
     const drop = use => p.run('Đang bỏ ảnh…', async () => { const r = await ask(getBooth(), 'event.save', { event: ev.id, value: { ...read(), drop: [use] } }); await open(ev.id); return r.message })
     const add = (use, accept, many) => async () => {
@@ -359,7 +373,7 @@ function eventsPanel(getBooth) {
     const bar = el1('<div class="row"><button class="pri" data-ok>Lưu sự kiện</button><button data-back>Quay lại</button><span class="small">Khung dùng cho sự kiện chọn ở mục Khung. Áp dụng từ lượt chụp sau.</span></div>')
     bar.querySelector('[data-ok]').onclick = () => p.run('Đang lưu…', async () => { const r = await ask(getBooth(), 'event.save', { event: ev.id, value: read() }); await load(); return r.message })
     bar.querySelector('[data-back]').onclick = () => p.run('Đang tải…', load)
-    w.append(f, pics, bar)
+    w.append(f, cast, pics, bar)
     p.body.replaceChildren(w)
   }
   p.open = () => p.run('Đang lấy danh sách sự kiện…', load)

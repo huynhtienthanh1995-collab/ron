@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { accentVars } from '@shared/accent'
-import { AI_TRIES, type AiStatus, type BoothEvent, type SessionRecord, type Settings, type ShareInfo, type Template, type UploadLink, type WebReserve } from '@shared/types'
+import { AI_TRIES, aiCharactersFor, type AiStatus, type BoothEvent, type SessionRecord, type Settings, type ShareInfo, type Template, type UploadLink, type WebReserve } from '@shared/types'
 import AiDress from '../components/AiDress'
 import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
@@ -135,7 +135,8 @@ export default function Booth(): React.JSX.Element {
       if (e?.aiMode && !e.greenScreen?.enabled && !phone && !motion) {
         void window.ronbooth.ai.status().then((st) => {
           if (!st.ready) console.warn('[ai] chưa dùng được:', st.error)
-          setAi(st)
+          const characters = aiCharactersFor(st.characters, e.aiPick)
+          setAi({ ...st, characters, ready: st.ready && (characters.length > 0 || !!e.aiFreeText) })
         })
       }
       const gs = e?.greenScreen
@@ -824,6 +825,7 @@ export default function Booth(): React.JSX.Element {
         <AiDress
           characters={ai.characters}
           freeText={!!ev?.aiFreeText}
+          label={!!ev?.aiLabel}
           photos={photos.map((p, i) => originals[i]?.image ?? p)}
           current={photos}
           aspects={aiAspects}
