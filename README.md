@@ -16,6 +16,7 @@ Phần mềm photobooth chạy trên Windows và macOS, dành cho dịch vụ ch
 - **Quản lý trong app**: máy được đặt làm máy chính mở được trang quản lý ngay trong Admin (xem `server/HUONG-DAN-NAS.md`).
 - **Hỗ trợ từ xa**: bật trong Admin > Hệ thống, rồi chỉnh máy in, máy ảnh, khung, sự kiện, cài đặt và xem album từ trang quản lý trên NAS (xem `server/HUONG-DAN-NAS.md`).
 - **Quản trị**: chạm 5 lần vào góc trên bên trái màn chào, nhập PIN (mặc định `1234`).
+- **Kiosk**: bật tắt nhanh bằng F11 (Mac: Control + Command + F), hoặc bấm ổ khoá ở góc dưới bên phải màn chào. Khi tắt cần nhập PIN.
 
 ## Chạy thử khi phát triển
 

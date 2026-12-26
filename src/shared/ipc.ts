@@ -185,6 +185,8 @@ export interface RonBoothApi {
     version(): Promise<string>
     platform(): Promise<string>
     setKiosk(on: boolean): Promise<void>
+    /** Phím tắt vừa được bấm khi kiosk đang bật: hỏi PIN rồi mới tắt. */
+    onKioskOff(cb: () => void): () => void
     quit(): Promise<void>
   }
 }
@@ -278,5 +280,6 @@ export const IPC = {
   appVersion: 'app:version',
   appPlatform: 'app:platform',
   appSetKiosk: 'app:set-kiosk',
+  appKioskOff: 'app:kiosk-off',
   appQuit: 'app:quit'
 } as const
