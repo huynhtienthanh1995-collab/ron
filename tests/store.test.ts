@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { removedMessage, removeSessions } from '../src/main/remove-sessions'
 import { Store, safeName } from '../src/main/store'
 
 const JPEG = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')
@@ -56,6 +57,41 @@ describe('Store', () => {
     expect(fs.readFileSync(last.gifFile!, 'utf8')).toBe('GIF89a')
     expect(() => s.addGif(ev.id, rec.id, JPEG)).toThrow()
     expect(s.addGif(ev.id, 'da-xoa', gif)).toBeNull()
+  })
+
+  it('xoá lượt chụp: vào Thùng rác, báo xoá trên web, một lượt lỗi không chặn lượt khác', async () => {
+    const s = mk()
+    const ev = s.listEvents()[0]
+    const save = (webId?: string): string => s.saveSession({ eventId: ev.id, templateId: 't', composite: JPEG, photos: [JPEG], webId }).id
+    const [a, b, keep] = [save('w'.repeat(22)), save(), save()]
+    const trashed: string[] = []
+    const web: string[] = []
+    const forgot: string[] = []
+    const run = (ids: string[]): ReturnType<typeof removeSessions> =>
+      removeSessions(
+        {
+          store: s,
+          counter: { forget: (id) => void forgot.push(id) },
+          trash: async (dir) => {
+            if (dir.endsWith(b)) throw new Error('File đang mở')
+            trashed.push(dir)
+            fs.rmSync(dir, { recursive: true })
+          },
+          webRemoved: (rec) => void web.push(rec.id)
+        },
+        ev.id,
+        ids
+      )
+    const r = await run([b, a, a, 'khong-co', '../..'])
+    expect(trashed).toEqual([s.sessionDir(ev.id, a)])
+    expect(web).toEqual([a])
+    expect(forgot).toEqual([ev.id])
+    expect(s.listSessions(ev.id).map((x) => x.id).sort()).toEqual([b, keep].sort())
+    expect(removedMessage(r, true)).toBe('Đã xoá 1 lượt chụp, ảnh nằm trong Thùng rác của máy booth. Ảnh trên web cũng bị xoá. Bản đã chép sang album Drive/NAS vẫn còn. Còn 1 lượt chưa xoá được: File đang mở')
+    const none = await run([a])
+    expect(() => removedMessage(none, false)).toThrow('không còn')
+    const bad = await run([b])
+    expect(() => removedMessage(bad, false)).toThrow('File đang mở')
   })
 
   it('safeName chặn đường dẫn lạ', () => {

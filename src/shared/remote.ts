@@ -51,6 +51,8 @@ export type RemoteCommand =
   | { type: 'album.list'; event: string; page: number }
   /** n = 0: ảnh in; từ 1: ảnh gốc thứ n; sau ảnh gốc cuối cùng là GIF ghép từ khung (nếu có). */
   | { type: 'album.image'; event: string; session: string; n: number }
+  /** Xoá các lượt chụp: ảnh vào Thùng rác của booth, bản trên web bị xoá theo. */
+  | { type: 'album.remove'; event: string; sessions: string[] }
 
 /** Kết quả một lệnh; `data` là nội dung trả về trang quản lý (danh sách, ảnh), chỉ đi qua bộ nhớ máy chủ. */
 export type RemoteReply = string | { message: string; data: unknown }
@@ -65,8 +67,8 @@ export type RemoteDrawJob =
   | { kind: 'live' }
   | { kind: 'live-stop' }
 
-/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album; 3 = có hình trực tiếp; 4 = máy chính bật được công tắc. */
-export const REMOTE_LEVEL = 4
+/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album; 3 = có hình trực tiếp; 4 = máy chính bật được công tắc; 5 = xoá được ảnh. */
+export const REMOTE_LEVEL = 5
 export const ALBUM_PAGE = 24
 
 export interface RemotePrinter {
@@ -208,6 +210,10 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
       return isId(a.event) && isIndex(a.page) ? { type, event: a.event, page: a.page } : null
     case 'album.image':
       return isId(a.event) && isId(a.session) && isIndex(a.n) ? { type, event: a.event, session: a.session, n: a.n } : null
+    case 'album.remove':
+      return isId(a.event) && Array.isArray(a.sessions) && a.sessions.length > 0 && a.sessions.length <= ALBUM_PAGE && a.sessions.every(isId)
+        ? { type, event: a.event, sessions: a.sessions }
+        : null
     default:
       return null
   }

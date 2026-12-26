@@ -32,7 +32,7 @@ const CMD = {
   'settings.save': () => 'Cài đặt',
   'event.select': () => 'Đổi sự kiện', 'event.templates': () => 'Chọn khung cho sự kiện', 'event.save': () => 'Sửa sự kiện', 'event.image': () => 'Ảnh của sự kiện', 'event.resetPrint': () => 'Đặt lại số in', 'event.remove': () => 'Xoá sự kiện',
   'template.save': () => 'Sửa khung', 'template.overlay': () => 'Ảnh khung', 'template.remove': () => 'Xoá khung',
-  'album.list': () => 'Xem album'
+  'album.list': () => 'Xem album', 'album.remove': () => 'Xoá ảnh'
 }
 const ALLOW = { enabled: 'hỗ trợ từ xa', photos: 'xem ảnh từ xa', live: 'xem hình trực tiếp' }
 const ADJ = [['scale', 'Phóng (%)', 85, 110, 0.5], ['x', 'Phải (mm)', -8, 8, 0.25], ['y', 'Xuống (mm)', -8, 8, 0.25], ['gap', 'Tách dải (mm)', -4, 8, 0.25]]

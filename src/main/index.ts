@@ -15,6 +15,7 @@ import { ManagerView } from './manager-view'
 import { LiveStream } from './live-stream'
 import { dropMain, remoteState, setAtBooth } from '@shared/remote-allow'
 import { EventCounter } from './event-counter'
+import { removeSessions, type Removed } from './remove-sessions'
 import { RemoteClient } from './remote'
 import { noteError, printerTarget, RemoteRunner } from './remote-run'
 import { issueKey, License, ownerKeyFile } from './license'
@@ -197,7 +198,9 @@ function saveEvent(ev: BoothEvent): BoothEvent {
 }
 
 const allow = (): ReturnType<typeof remoteState> => remoteState(store.getSettings().remote, license.session()?.email)
-const runner: RemoteRunner = new RemoteRunner({ allow, account: () => license.session()?.email, store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start(), webAlbum: (id) => web.eventUrl(id) })
+const removeShots = (eventId: string, ids: string[]): Promise<Removed> =>
+  removeSessions({ store, counter, trash: (dir) => shell.trashItem(dir), webRemoved: (rec) => web.removed(rec) }, eventId, ids)
+const runner: RemoteRunner = new RemoteRunner({ removeSessions: removeShots, allow, account: () => license.session()?.email, store, counter, camera, updater: () => updater, window: () => mainWindow, testPrint, applySettings, saveEvent, startLive: () => live.start(), webAlbum: (id) => web.eventUrl(id) })
 const live: LiveStream = new LiveStream({
   session: () => license.session(),
   allowed: () => allow().live,
@@ -474,20 +477,9 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.sessionList, (_e, eventId: string) => store.listSessions(eventId))
   ipcMain.handle(IPC.sessionRemove, async (_e, eventId: string, ids: string[]) => {
-    let n = 0
-    try {
-      for (const id of ids) {
-        const rec = store.getSession(eventId, id)
-        if (!rec) continue
-        // Vào Thùng rác chứ không xoá hẳn, lỡ tay còn lấy lại được.
-        await shell.trashItem(store.sessionDir(eventId, id))
-        web.removed(rec)
-        n++
-      }
-    } finally {
-      counter.forget(eventId)
-    }
-    return n
+    const r = await removeShots(eventId, ids)
+    if (r.failed) throw new Error(r.error)
+    return r.done.length
   })
   ipcMain.handle(IPC.sessionExportCsv, async (_e, fileName: string, csv: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
