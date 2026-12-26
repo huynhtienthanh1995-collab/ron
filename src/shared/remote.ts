@@ -9,7 +9,7 @@ import type { BoothEvent, CameraDriverKind, PaperKind, RemoteWhat, Template } fr
 
 /** Các ô máy in trong Admin, gọi theo khổ khung: 4x6 là máy in chính, 2x6 là máy in thứ 2. */
 export const PAPERS: PaperKind[] = ['4x6', '2x6', '5x7', '6x8', 'A4']
-const DRIVERS: CameraDriverKind[] = ['webcam', 'canon', 'sony', 'gphoto2']
+const DRIVERS: CameraDriverKind[] = ['webcam', 'canon', 'sony', 'lumix', 'gphoto2']
 
 export type RemoteCommand =
   | { type: 'printer.enable'; enabled: boolean }

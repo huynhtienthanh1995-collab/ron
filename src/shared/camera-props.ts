@@ -139,9 +139,45 @@ export function sonyLabel(key: CameraPropKey, v: number): string {
   }
 }
 
+// ---------- Panasonic Lumix (mã theo libgphoto2) ----------
+const LUMIX_WB: Record<number, string> = {
+  0x2: 'Tự động', 0x4: 'Nắng', 0x5: 'Huỳnh quang', 0x6: 'Đèn sợi đốt', 0x7: 'Đèn flash', 0x8008: 'Nhiều mây', 0x8009: 'Cân trắng tay',
+  0x800a: 'Đen trắng', 0x800b: 'Tuỳ chỉnh 1', 0x800c: 'Tuỳ chỉnh 2', 0x800d: 'Tuỳ chỉnh 3', 0x800e: 'Tuỳ chỉnh 4', 0x800f: 'Bóng râm',
+  0x8010: 'Nhiệt độ màu 1', 0x8011: 'Nhiệt độ màu 2', 0x8012: 'Nhiệt độ màu 3', 0x8013: 'Nhiệt độ màu 4', 0x8014: 'Tự động (lạnh)',
+  0x8015: 'Tự động (ấm)'
+}
+/** Số của Lumix để dấu âm ở bit cao nhất của 16 bit. */
+const signBit = (v: number): number => (v & 0x8000 ? -(v & 0x7fff) : v)
+
+export function lumixLabel(key: CameraPropKey, v: number): string {
+  switch (key) {
+    // Các giá trị sát 0xFFFFFFFF là những kiểu ISO tự động.
+    case 'iso': return v === 0xffffffff ? 'Auto' : v >= 0xfffffff0 ? `Auto (${0xffffffff - v})` : String(v)
+    case 'av': return v === 0 || v >= 0xfff0 ? '--' : `f/${Number((v / 10).toFixed(1))}`
+    case 'tv': {
+      if (v === 0xffffffff) return 'Bulb'
+      if (v === 0) return '--'
+      // Bit cao nhất: số giây x 1000; không có: mẫu số x 1000.
+      if (v >= 0x80000000) return `${Number(((v - 0x80000000) / 1000).toFixed(1))}"`
+      return `1/${Number((v / 1000).toFixed(1))}`
+    }
+    case 'ev': {
+      // Đơn vị 1/3 EV
+      const n = signBit(v)
+      const a = Math.abs(n)
+      const text = [Math.floor(a / 3) || '', ['', '1/3', '2/3'][a % 3]].filter(Boolean).join(' ')
+      return n === 0 ? '0' : `${n > 0 ? '+' : '-'}${text}`
+    }
+    case 'wb': return LUMIX_WB[v] ?? `Khác (0x${v.toString(16)})`
+    case 'mode': return hexLabel(v)
+    case 'kelvin': return `${v}K`
+    case 'tint': return tintLabel(signBit(v))
+  }
+}
+
 /** Đổi phản hồi thô của helper ra danh sách để hiện trên giao diện. */
-export function describeProps(brand: 'canon' | 'sony', raw: RawProp[]): CameraProp[] {
-  const fmt = brand === 'canon' ? canonLabel : sonyLabel
+export function describeProps(brand: 'canon' | 'sony' | 'lumix', raw: RawProp[]): CameraProp[] {
+  const fmt = brand === 'canon' ? canonLabel : brand === 'lumix' ? lumixLabel : sonyLabel
   const order: CameraPropKey[] = ['mode', 'iso', 'av', 'tv', 'ev', 'wb', 'kelvin', 'tint']
   return raw
     .filter((p) => order.includes(p.key))

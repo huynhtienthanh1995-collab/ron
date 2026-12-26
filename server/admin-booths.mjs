@@ -15,7 +15,7 @@ nav.tabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px 24px 0}nav.tabs button
 
 export const boothsJs = String.raw`
 const PAPER = { '4x6': ['Máy in chính', 'Khung 4x6'], '2x6': ['Máy in thứ 2', 'Khung dải 2x6 (cắt đôi)'], '5x7': ['Máy in khổ 5x7', 'Khung 5x7'], '6x8': ['Máy in khổ 6x8', 'Khung 6x8'], A4: ['Máy in khổ A4', 'Khung A4 (in báo)'] }
-const CAM = { webcam: 'Webcam / thẻ HDMI', canon: 'Canon qua USB', sony: 'Sony qua USB', gphoto2: 'gphoto2 (Mac)' }
+const CAM = { webcam: 'Webcam / thẻ HDMI', canon: 'Canon qua USB', sony: 'Sony qua USB', lumix: 'Lumix qua USB (Windows)', gphoto2: 'gphoto2 (Mac)' }
 const CMD = {
   'printer.enable': a => a.enabled ? 'Bật in ảnh' : 'Tắt in ảnh',
   'printer.select': a => 'Đổi ' + PAPER[a.paper][0].toLowerCase(),
@@ -213,7 +213,7 @@ function boothCard(key) {
     q('[data-penable]').textContent = b.status.printEnabled ? 'Tắt in' : 'Bật in'
     const d = q('[data-driver]')
     if (document.activeElement !== d) {
-      d.innerHTML = Object.keys(CAM).filter(k => k !== 'gphoto2' || b.status.platform !== 'win32').map(k => '<option value="' + k + '">' + CAM[k] + '</option>').join('')
+      d.innerHTML = Object.keys(CAM).filter(k => k !== (b.status.platform === 'win32' ? 'gphoto2' : 'lumix')).map(k => '<option value="' + k + '">' + CAM[k] + '</option>').join('')
       d.value = b.status.camera.driver
     }
     // Đang chọn máy in hoặc gõ số căn chỉnh thì không vẽ lại, kẻo mất chữ đang nhập.

@@ -118,11 +118,12 @@ async function autoDetectCamera(): Promise<void> {
     const s = store.getSettings()
     const driver = pickDriver(cam, {
       canon: fs.existsSync(helperPath(helperRoot, 'canon')),
-      sony: fs.existsSync(helperPath(helperRoot, 'sony'))
+      sony: fs.existsSync(helperPath(helperRoot, 'sony')),
+      lumix: fs.existsSync(helperPath(helperRoot, 'lumix'))
     })
     if (!driver) {
       // Windows không có gphoto2: giữ nguồn ảnh đang chọn, chỉ báo cho biết.
-      notify(`Thấy ${cam.name}, nhưng bản cài này chưa kèm chương trình điều khiển ${cam.brand === 'canon' ? 'Canon' : cam.brand === 'sony' ? 'Sony' : 'hãng này'} qua USB.`)
+      notify(`Thấy ${cam.name}, nhưng bản cài này chưa kèm chương trình điều khiển ${cam.brand === 'canon' ? 'Canon' : cam.brand === 'sony' ? 'Sony' : cam.brand === 'panasonic' ? 'Lumix' : 'hãng này'} qua USB.`)
       return
     }
     if (s.camera.driver !== driver) {

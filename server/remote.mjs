@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'
 
 const PAPERS = ['4x6', '2x6', '5x7', '6x8', 'A4']
-const DRIVERS = ['webcam', 'canon', 'sony', 'gphoto2']
+const DRIVERS = ['webcam', 'canon', 'sony', 'lumix', 'gphoto2']
 /** Lệnh chờ quá lâu thì bỏ, để booth có mạng lại không tự in thử hay cập nhật giữa sự kiện. */
 export const COMMAND_TTL = 2 * 60000
 /** Đã giao cho booth mà quá lâu không thấy trả lời. */

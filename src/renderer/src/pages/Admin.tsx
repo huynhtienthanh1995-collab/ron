@@ -629,7 +629,7 @@ function CameraTab(): React.JSX.Element {
           checked={s.camera.autoDetect !== false}
           onChange={(e) => void save({ camera: { ...s.camera, autoDetect: e.target.checked } })}
         />
-        Tự dò máy ảnh cắm qua USB và kết nối luôn ({isWin ? 'Canon, Sony' : 'Canon, Sony, Nikon, Fuji, Lumix'})
+        Tự dò máy ảnh cắm qua USB và kết nối luôn ({isWin ? 'Canon, Sony, Lumix' : 'Canon, Sony, Nikon, Fuji, Lumix'})
       </label>
       {autoMsg && <p className="hint">{autoMsg}</p>}
       <label>
@@ -644,6 +644,7 @@ function CameraTab(): React.JSX.Element {
           <option value="webcam">Webcam / thẻ HDMI capture (Sony, Canon qua HDMI)</option>
           <option value="canon">Canon qua USB (EDSDK)</option>
           <option value="sony">Sony qua USB (Camera Remote SDK)</option>
+          {isWin && <option value="lumix">Lumix qua USB (PC Tether)</option>}
           {!isWin && <option value="gphoto2">Canon / Lumix / Nikon / Fuji qua USB (gphoto2, Mac)</option>}
         </select>
       </label>
@@ -686,6 +687,12 @@ function CameraTab(): React.JSX.Element {
         <p className="hint">
           Lần đầu dùng máy Sony trên máy tính này: bấm <b>Cài driver Sony</b> và chọn Yes khi Windows hỏi. Trên máy ảnh bật PC Remote, cách
           kết nối USB, nơi lưu ảnh là PC Only. Tắt Imaging Edge trước khi kết nối.
+        </p>
+      )}
+      {isWin && s.camera.driver === 'lumix' && (
+        <p className="hint">
+          Không cần cài driver. Trên máy Lumix chọn chế độ USB là <b>PC(Tether)</b>, chất lượng ảnh JPEG hoặc RAW+JPEG, nên để thẻ nhớ trong
+          máy. Tắt LUMIX Tether, LUMIX Webcam, Lightroom trước khi kết nối.
         </p>
       )}
       {s.camera.driver !== 'webcam' && (
