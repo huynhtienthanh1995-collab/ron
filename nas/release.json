@@ -1,7 +1,7 @@
 {
- "id": "2026-12-26-trang-anh",
+ "id": "2026-12-26-chep-link",
  "server": {
-  "commit": "58f36221ad039499a2a236f8005306cb80ea850f",
+  "commit": "3d8e768134f0053ec0c3b2cfc7e6cd839ea9d171",
   "files": {
    "Dockerfile": "c155028100108ad4740c4a3ef8c311921a044627a9042baa686dffab89e6a497",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -22,8 +22,8 @@
    "index.mjs": "c1ce8c00632d989f3ca20fcfb2d759d1b1e6a0b800faf2fe69aa0347898f3b59",
    "package-lock.json": "daed91fe340d08933b05bf873bcebe26e1c79a9208733236c020ba752ac715cd",
    "package.json": "919476b24f2ef4d17fa3b37dbd4adbdcfec370b8f9c30f9e54633396db2df318",
-   "photos-page.mjs": "3b12882a2433fe87a2c6065d3991c2cb7c56160ea3df81d7b36e155b59d9d225",
-   "photos.mjs": "dbfd3e268466385624e8d12da1b77e1049fed49bcc251ac74831dd3ced11a9ba",
+   "photos-page.mjs": "dce322f65c47cdb09174f5ee8f2e9657d6b9d512be592a4502d7144db99ff4f0",
+   "photos.mjs": "196fc9a55433e691caf56df71277982c6b6f67e2658c64b43537d0822848beba",
    "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
    "remote.mjs": "9e59324e49aa04d81c917854573fb7939b04dec1e77b1a65307c69200ba39ed2",
    "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
