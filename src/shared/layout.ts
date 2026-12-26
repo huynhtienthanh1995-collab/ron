@@ -157,8 +157,15 @@ export function defaultTemplates(): Template[] {
   ]
 }
 
-/** Cỡ mã QR in trên ảnh (mm). Dưới 12 mm nhiều điện thoại không lấy nét được. */
-export const QR_MM = { min: 12, max: 40, normal: 16 }
+/** Cỡ mã QR in trên ảnh (mm). Ở 8 mm mỗi ô vuông của mã chỉ còn khoảng 2,5 chấm của máy in 300 dpi. */
+export const QR_MM = { min: 8, max: 40, normal: 16 }
+
+/** Lời nhắc khi mã nhỏ tới mức có thể khó quét, null nếu đủ lớn. */
+export function qrSizeWarning(mm: number): string | null {
+  if (mm < 11) return 'Mã dưới 11 mm rất nhỏ, chỉ quét được khi tờ in sắc nét. Hãy in thử và quét trước khi dùng.'
+  if (mm < 14) return 'Mã nhỏ hơn 14 mm, một số điện thoại cũ có thể khó quét.'
+  return null
+}
 
 /** Ô trắng chứa mã QR, tính bằng pixel của trang thiết kế, luôn nằm trọn trong trang. */
 export function qrRect(qr: PrintQr, paper: PaperKind, orientation: Orientation): Rect {
