@@ -95,6 +95,9 @@ describe('trang quản lý ảnh sự kiện', () => {
     expect(j.owner).toBe(false)
     expect(j.events.map((e: any) => e.title)).toEqual(['Cưới Lan Minh'])
     expect(JSON.stringify(j)).not.toMatch(/ron@|RRRR|Tiệc/)
+    // Link album khách chép được thì mở được mà không cần đăng nhập.
+    expect(j.events[0].link).toBe(`/e/${wed}`)
+    expect((await call('GET', j.events[0].link)).j).toContain('2 lượt chụp')
     expect((await guest('shots', { event: wed })).j.items.map((x: any) => x.id)).toEqual([shots[1], shots[0]])
     for (const name of ['shots', 'zip']) expect((await guest(name, { event: party })).status).toBe(404)
     for (const [name, body] of [['trash', { event: wed, ids: shots }], ['trash'], ['restore', { ids: shots }], ['purge', { ids: shots }], ['accounts'], ['accounts', { action: 'update', name: 'lan-minh', events: [wed, party] }], ['trash-pic?id=x']] as [string, object?][]) expect([name, (await guest(name, body)).status]).toEqual([name, name.startsWith('trash-pic') ? 404 : 403])

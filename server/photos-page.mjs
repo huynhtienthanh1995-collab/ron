@@ -21,6 +21,7 @@ main{max-width:1500px;margin:0 auto;padding:28px max(16px,3vw) 120px;display:gri
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row>.grow{flex:1 1 240px}.row>select{flex:0 1 240px}
 .events{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:18px}
 .event{display:block;padding:0;text-align:left;overflow:hidden;border-radius:14px}
+.card{display:grid;gap:8px;align-content:start}.event{width:100%}
 .event img,.event .none{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;object-position:50% 25%;background:#0c0b0b}
 .event .none{display:grid;place-items:center;color:var(--soft);font-size:14px}
 .event div{padding:12px 14px 14px}.event strong{display:block;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
@@ -227,9 +228,10 @@ function client() {
       total.textContent = events.length ? list.length + ' sự kiện, ' + list.reduce((s, e) => s + e.count, 0).toLocaleString('vi-VN') + ' lượt chụp' : ''
       grid.replaceChildren(...list.map((e) => {
         const [a, b] = [e.first && dateOf(e.first), e.last && dateOf(e.last)]
-        return h('button', { class: 'event', onclick: () => (location.hash = 'e=' + e.id) },
+        return h('div', { class: 'card' }, h('button', { class: 'event', onclick: () => (location.hash = 'e=' + e.id) },
           e.cover ? h('img', { src: '/a/' + e.cover.id + '/' + e.cover.pic, alt: '', loading: 'lazy' }) : h('span', { class: 'none' }, 'Chưa có ảnh'),
-          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + ' lượt chụp' + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth)))
+          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + ' lượt chụp' + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth))),
+          h('button', { 'aria-label': 'Chép link album ' + titleOf(e), onclick: () => copyLink(e) }, 'Chép link album'))
       }))
       if (!list.length) grid.append(h('p', { class: 'soft' }, events.length ? 'Không có sự kiện nào khớp.' : me.owner ? 'Chưa có sự kiện nào trên web. Ảnh hiện ở đây khi booth dùng "Trang web tải ảnh".' : 'Tài khoản này chưa có sự kiện nào. Hãy liên hệ người tổ chức.'))
     }
@@ -356,7 +358,8 @@ function client() {
     more.onclick = run(() => load(false))
     bar.append(...[h('strong'), h('button', { class: 'pri', onclick: run(() => pack([...picked])) }, 'Tải về'), me.owner && h('button', { class: 'bad', onclick: run(() => remove([...picked])) }, 'Xoá'), h('button', { onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'), h('button', { onclick: () => { picked.clear(); mark() } }, 'Bỏ chọn')].filter(Boolean))
     acts.append(h('button', { class: 'pri', 'data-need': true, hidden: true, onclick: run(() => pack()) }, 'Tải tất cả ảnh'), h('button', { 'data-need': true, hidden: true, onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'))
-    if (me.owner) acts.append(h('button', { onclick: () => accountForm({ events: [id] }) }, 'Tạo tài khoản khách'), h('button', { onclick: () => copy(new URL(ev.link, location.origin).href, 'Đã chép link album.') }, 'Chép link album'))
+    if (me.owner) acts.append(h('button', { onclick: () => accountForm({ events: [id] }) }, 'Tạo tài khoản khách'))
+    acts.append(h('button', { onclick: () => ev && copyLink(ev) }, 'Chép link album'))
     try {
       await load(true)
     } catch (e) {
@@ -366,6 +369,8 @@ function client() {
       acts.replaceChildren()
     }
   }
+  /** Link xem cả album, không cần đăng nhập. */
+  const copyLink = (e) => copy(new URL(e.link, location.origin).href, 'Đã chép link. Ai có link đều xem được album này.')
   async function copy(text, done) {
     try {
       await navigator.clipboard.writeText(text)

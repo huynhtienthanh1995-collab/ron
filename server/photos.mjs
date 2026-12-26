@@ -84,8 +84,9 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
 
   const info = (id, who) => {
     const s = albums.summary(id)
-    const { email, machine, ...e } = s
-    return who.owner ? { ...e, booth: boothName(email, machine), link: `${guestUrl()}/e/${id}` } : e
+    const { email, machine, ...rest } = s
+    const e = { ...rest, link: `${guestUrl()}/e/${id}` }
+    return who.owner ? { ...e, booth: boothName(email, machine) } : e
   }
   const accountView = ([name, a]) => ({ name, createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
   const idList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
