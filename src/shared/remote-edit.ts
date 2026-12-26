@@ -60,7 +60,10 @@ const EVENT = {
   airdrop: bool,
   gifMode: bool,
   frameGif: bool,
-  boomerangMode: bool
+  boomerangMode: bool,
+  aiMode: bool,
+  aiFreeText: bool,
+  aiTries: num(1, 5)
 }
 const GREEN = { enabled: bool, color, tolerance: num(0, 100), smoothness: num(0, 100), pick: oneOf('guest', 'cycle') }
 export const GREEN_DEFAULT: GreenScreen = { enabled: false, color: '#3cb043', tolerance: 40, smoothness: 30, backgrounds: [], pick: 'guest' }

@@ -4,8 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { AlbumStatus, BoothEvent, Settings, Template, UploadLink } from '@shared/types'
+import type { AiWish, AlbumStatus, BoothEvent, Settings, Template, UploadLink } from '@shared/types'
 import { paperInches, paperOf, validateSlots } from '@shared/layout'
+import { AiBooth } from './ai'
 import { albumFiles, driveFileUrl, driveFolderUrl, ensureEventFolders, folderName, isGoogleDrivePath, readDriveId, syncEvent, syncSession } from './album'
 import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
@@ -251,6 +252,7 @@ const web: WebAlbum = new WebAlbum({
 })
 
 const inbox = new WebInbox(web, (jpeg) => !nativeImage.createFromBuffer(jpeg).isEmpty())
+const ai = new AiBooth(web, (image) => !nativeImage.createFromBuffer(image).isEmpty())
 
 async function adoptWeb(): Promise<void> {
   if (await web.adoptDefault(() => runner.busy())) mainWindow?.webContents.send(IPC.settingsChanged)
@@ -651,6 +653,15 @@ function registerIpc(): void {
     share.closeInbox()
     inbox.close()
   })
+
+  // Hoá trang AI
+  ipcMain.handle(IPC.aiStatus, () => ai.status())
+  ipcMain.handle(IPC.aiDraw, (_e, photo: string, wish: AiWish) => ai.draw(Buffer.from(photo.slice(photo.indexOf(',') + 1), 'base64'), wish))
+  ipcMain.handle(IPC.aiAsk, (e) => {
+    const ev = store.getEvent(store.getSettings().currentEventId)
+    return ai.ask({ title: ev?.name ?? '', accent: ev?.accentColor }, (text) => !e.sender.isDestroyed() && e.sender.send(IPC.aiWish, text))
+  })
+  ipcMain.handle(IPC.aiCancel, () => ai.cancel())
 
   // App
   // Album

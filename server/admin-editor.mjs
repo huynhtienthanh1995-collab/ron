@@ -295,6 +295,8 @@ const EVENT_FIELDS = [
   ['filterMode', 'Bộ lọc', 'select', [['off', 'Tắt'], ['fixed', 'Một bộ lọc cho cả sự kiện'], ['guest', 'Cho khách tự chọn']]], ['filter', 'Bộ lọc dùng / chọn sẵn', 'select', FILTERS], ['beauty', 'Làm mịn da (0 = tắt)', 'number', [0, 10]],
   [0, 'Gửi ảnh và ảnh động', 'head'],
   ['airdrop', 'Nút AirDrop (chỉ Mac)', 'check'], ['zalo', 'Nút Gửi qua Zalo', 'check'], ['frameGif', 'Tạo thêm GIF khi khung có từ 2 ảnh', 'check'], ['gifMode', 'Nút Ảnh GIF', 'check'], ['boomerangMode', 'Nút Boomerang', 'check'],
+  [0, 'Hoá trang AI (chỉ booth của công ty bạn)', 'head'],
+  ['aiMode', 'Cho khách hoá trang bằng AI', 'check'], ['aiFreeText', 'Cho khách tự mô tả nhân vật', 'check'], ['aiTries', 'Số ảnh AI tối đa mỗi lượt chụp', 'number', [1, 5]],
   [0, 'Phông xanh', 'head'],
   ['gs.enabled', 'Bật phông xanh', 'check'], ['gs.color', 'Màu cần xoá', 'color'], ['gs.tolerance', 'Độ nhạy (0-100)', 'number', [0, 100]], ['gs.smoothness', 'Độ mịn viền (0-100)', 'number', [0, 100]], ['gs.pick', 'Chọn ảnh nền', 'select', [['guest', 'Khách tự chọn'], ['cycle', 'Tự đổi mỗi lượt']]]
 ]
@@ -302,7 +304,7 @@ const WELCOME_FIELDS = [
   [0, 'Hình nền màn hình chờ (chọn hình ở phần Ảnh kèm sự kiện)', 'head'],
   ['welcomeDim', 'Làm tối hình (%, 0 = tắt)', 'number', [0, 80]], ['welcomeHideText', 'Ẩn tên sự kiện và lời chào khi hình đã có chữ', 'check']
 ]
-const EVENT_DEFAULT = { welcomeDim: 40, welcomeHideText: false, reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFrame: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false }
+const EVENT_DEFAULT = { welcomeDim: 40, welcomeHideText: false, reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFrame: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false, aiMode: false, aiFreeText: false, aiTries: 2 }
 
 function eventsPanel(getBooth) {
   const p = panel(getBooth)

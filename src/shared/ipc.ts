@@ -2,6 +2,9 @@ import type { RemoteDrawJob, RemoteInfo } from './remote'
 import type { CameraProp, CameraPropKey } from './camera-props'
 import type { UsbPrinter } from './printer-drivers'
 import type {
+  AiResult,
+  AiStatus,
+  AiWish,
   AlbumStatus,
   BoothEvent,
   LicenseStatus,
@@ -133,6 +136,16 @@ export interface RonBoothApi {
     /** Mã QR phải đổi (mất hoặc có lại mạng), hoặc null: khách vừa mở trang hay đang gửi ảnh. */
     onChange(cb: (link: UploadLink | null) => void): () => void
   }
+  /** Hoá trang AI qua máy chủ RonBooth. */
+  ai: {
+    status(): Promise<AiStatus>
+    /** Gửi một ảnh (JPEG data URL) đi hoá trang; chỉ gọi sau khi khách đã đồng ý. */
+    draw(photo: string, wish: AiWish): Promise<AiResult>
+    /** Link để khách nhập mô tả bằng điện thoại, null nếu không mở được. */
+    ask(): Promise<string | null>
+    cancel(): Promise<void>
+    onWish(cb: (text: string) => void): () => void
+  }
   /** Album trên Google Drive / NAS qua thư mục đồng bộ. */
   album: {
     status(): Promise<AlbumStatus>
@@ -249,6 +262,11 @@ export const IPC = {
   uploadStop: 'upload:stop',
   uploadPhoto: 'upload:photo',
   uploadChange: 'upload:change',
+  aiStatus: 'ai:status',
+  aiDraw: 'ai:draw',
+  aiAsk: 'ai:ask',
+  aiCancel: 'ai:cancel',
+  aiWish: 'ai:wish',
   albumStatus: 'album:status',
   albumPickFolder: 'album:pick-folder',
   albumSyncNow: 'album:sync-now',
