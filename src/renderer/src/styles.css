@@ -358,3 +358,27 @@ p.ok { color: #5fd38d; }
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+/* Hoá trang AI */
+.ai-panel { position: fixed; inset: 0; z-index: 20; background: #000d; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
+.ai-card { display: flex; flex-direction: column; gap: 18px; align-items: stretch; max-width: 640px; max-height: 100%; overflow: auto; padding: 32px; box-sizing: border-box; border-radius: 20px; background: var(--panel); text-align: center; font-size: 20px; line-height: 1.5; }
+.ai-card.wide { max-width: 1080px; width: 100%; }
+.ai-card h2, .ai-card p { margin: 0; }
+.ai-card button { font-size: 20px; padding: 16px 24px; }
+.ai-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.ai-card .ai-grid button, .ai-card .ai-pair button, .ai-card .ai-photos button { padding: 0; overflow: hidden; border: 3px solid transparent; border-radius: 14px; display: flex; flex-direction: column; }
+.ai-grid img { width: 100%; height: 23vh; object-fit: cover; display: block; }
+.ai-grid span, .ai-pair span { padding: 12px; width: 100%; box-sizing: border-box; }
+.ai-grid button:active { border-color: var(--accent); }
+.ai-pair { display: flex; gap: 18px; justify-content: center; }
+.ai-pair img { max-width: 100%; max-height: 52vh; display: block; margin: 0 auto; }
+.ai-card .ai-pair .on, .ai-card .ai-photos .on { border-color: var(--accent); }
+.ai-photos { display: flex; gap: 12px; justify-content: center; }
+.ai-photos img { height: 84px; display: block; }
+.ai-wait { max-height: 48vh; max-width: 100%; align-self: center; border-radius: 12px; opacity: 0.6; animation: ai-wait 2s ease-in-out infinite alternate; }
+@keyframes ai-wait { to { opacity: 0.95; } }
+.ai-own { display: flex; gap: 32px; justify-content: center; }
+.ai-own > div { display: flex; flex-direction: column; gap: 14px; }
+.ai-own > div:first-child { flex: 1; }
+.ai-own textarea { font-size: 22px; padding: 14px; resize: none; }
+.ai-foot { display: flex; gap: 14px; justify-content: center; }

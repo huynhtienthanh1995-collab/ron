@@ -98,6 +98,13 @@ const api: RonBoothApi = {
     },
     onChange: (cb) => on(IPC.uploadChange, cb)
   },
+  ai: {
+    status: () => inv(IPC.aiStatus),
+    draw: (photo, wish) => inv(IPC.aiDraw, photo, wish),
+    ask: () => inv(IPC.aiAsk),
+    cancel: () => inv(IPC.aiCancel),
+    onWish: (cb) => on(IPC.aiWish, cb)
+  },
   album: {
     status: () => inv(IPC.albumStatus),
     pickFolder: () => inv(IPC.albumPickFolder),

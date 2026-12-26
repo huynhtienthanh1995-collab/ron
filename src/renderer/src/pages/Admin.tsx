@@ -12,7 +12,7 @@ import { WelcomeImageEditor } from '../components/WelcomeImage'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template, WebAlbumStatus, WebLink } from '@shared/types'
+import { AI_TRIES, type AlbumStatus, type BoothEvent, type CameraStatus, type PaperKind, type PrinterChoice, type SessionRecord, type Settings, type ShareInfo, type Template, type WebAlbumStatus, type WebLink } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
@@ -380,6 +380,29 @@ function EventsTab(): React.JSX.Element {
           </label>
           <p className="hint">
             Trang tải ảnh khi khách quét QR luôn có nút &quot;Gửi qua Zalo / chia sẻ&quot;. Khách chụp ảnh xong quét QR, bấm nút đó để gửi ảnh vào Zalo.
+          </p>
+        </fieldset>
+        <fieldset>
+          <legend>Hoá trang AI</legend>
+          <label className="check">
+            <input type="checkbox" checked={!!edit.aiMode} onChange={(e) => set('aiMode', e.target.checked)} />
+            Cho khách hoá trang thành nhân vật ở màn xem lại
+          </label>
+          {edit.aiMode && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={!!edit.aiFreeText} onChange={(e) => set('aiFreeText', e.target.checked)} />
+                Cho khách tự mô tả nhân vật (gõ tại booth hoặc quét mã bằng điện thoại)
+              </label>
+              <label>
+                Số ảnh AI tối đa mỗi lượt chụp
+                <input type="number" min={1} max={5} value={edit.aiTries ?? AI_TRIES} onChange={(e) => set('aiTries', Math.min(5, Math.max(1, Math.round(Number(e.target.value)) || 1)))} />
+              </label>
+              {edit.greenScreen?.enabled && <p className="err">Đang bật phông xanh: hoá trang AI không chạy cùng phông xanh, nút sẽ không hiện.</p>}
+            </>
+          )}
+          <p className="hint">
+            Cần internet. Mỗi ảnh AI đều tính tiền. Ảnh được gửi tới dịch vụ AI của Google ở nước ngoài nên khách phải bấm đồng ý trước. Chỉ dành cho ảnh có toàn người từ 18 tuổi: tiệc có nhiều trẻ em thì nên tắt. Ảnh AI luôn có dòng &quot;Ảnh tạo bằng AI&quot;.
           </p>
         </fieldset>
         <GreenScreenEditor value={edit.greenScreen} onChange={(g) => set('greenScreen', g)} settings={gsSettings} />

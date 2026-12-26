@@ -183,3 +183,17 @@ Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấ
 - Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, mỗi lần tối đa 10 ảnh; Android tải thẳng từng ảnh.
 - Selfie chỉ nằm trong bộ nhớ lúc so, không lưu. Dữ liệu khuôn mặt nằm ở `data/albums/<mã>/faces.bin`, bị xoá khi xoá ảnh (kể cả khi mới chuyển vào Thùng rác), khi bấm **Tắt**, và tự xoá sau 30 ngày.
 - Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.
+
+## Hoá trang AI
+
+Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn xem lại, chọn nhân vật hoặc tự mô tả, rồi in ảnh AI hay giữ ảnh thường. Chỉ booth được đánh dấu **Máy của công ty** dùng được, tài khoản của công ty mua chưa dùng được.
+
+1. Tạo khoá **trả phí** ở https://aistudio.google.com/apikey. Khoá miễn phí thì Google được dùng ảnh gửi lên để cải thiện sản phẩm.
+2. Mở `/admin` bằng trình duyệt → **Khách**, nhập khoá ở ô **Chụp AI hoá trang** và số ảnh tối đa mỗi ngày (tính chung mọi booth). Nên đặt thêm hạn mức chi tiêu ở phía Google.
+3. Trên booth: Admin → Sự kiện → Sửa → **Hoá trang AI**.
+
+- Khoá nằm trong `data/db.json` trên NAS, không gửi xuống booth. Ảnh gửi đi và mô tả của khách chỉ ở trong bộ nhớ máy chủ, không ghi ra ổ đĩa.
+- Dùng Nano Banana 3, ảnh 2K, khoảng 0,05 USD mỗi ảnh (giá tháng 12/2026). Số tiền trên trang quản lý là ước tính.
+- Điều khoản Gemini API không cho dùng trong ứng dụng mà người dưới 18 tuổi dễ dùng tới. Booth bắt khách xác nhận mọi người đều từ 18 tuổi, và AI được dặn từ chối ảnh có trẻ em, nhưng không thể chắc chắn hoàn toàn: tiệc có nhiều trẻ em thì tắt mục này.
+- Ảnh AI luôn có dòng **Ảnh tạo bằng AI** ở góc. Ảnh gốc vẫn được lưu cùng lượt chụp.
+- Mất mạng thì nút không hiện, booth vẫn chụp và in bình thường.

@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
+import { AI_IMAGE_MAX, createAi } from './ai.mjs'
 import { messagePage } from './album-page.mjs'
 import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './albums.mjs'
 import { createCompanies } from './companies.mjs'
@@ -68,6 +69,7 @@ export function createApp(opts) {
   const cfg = db.data.config
   const remote = createRemote({ db, now, seen: (...a) => presets.seen(...a), off: (...a) => presets.off(...a) })
   const lockout = createLockout({ now })
+  const ai = createAi({ cfg, save: () => db.save(), now, fetch: opts.aiFetch, wait: opts.aiWait })
   /** Khoá riêng cho trang của công ty mua, để họ nhập sai không khoá luôn trang của chủ phần mềm. */
   const companyLockout = createLockout({ now })
   const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, hashPw: (p) => hashPw(p), pwOk: (p, h) => pwOk(p, h), freeBytes: opts.freeBytes, partMax: opts.partMax, limited: (email) => Boolean(companies.orgOf(email)), over: (email) => overQuota(email) })
@@ -158,6 +160,12 @@ export function createApp(opts) {
     return { error: [403, { error: 'Tài khoản này chưa được đánh dấu "Máy của công ty" trên trang quản lý, mục Khách.' }] }
   }
 
+  /** Chụp AI tốn tiền theo từng ảnh nên chỉ mở cho booth của chủ phần mềm, công ty mua chưa dùng được. */
+  function aiBooth(who) {
+    if (!who.error && companies.orgOf(who.email)) return { error: [403, { error: 'Chụp AI chưa mở cho tài khoản này.' }] }
+    return webBooth(who)
+  }
+
   // ---- Tên miền riêng cho trang của khách (vd. https://anh.tenmien.vn) ----
   const hostOf = (h) => {
     try {
@@ -216,6 +224,26 @@ export function createApp(opts) {
     async 'POST /api/web/remove'(b) {
       const who = boothOf(b)
       return who.error ?? albums.remove(who, String(b.id ?? ''), !webBooth(who).error)
+    },
+
+    /** Chụp AI: có dùng được không, và danh sách nhân vật. */
+    async 'POST /api/ai/status'(b) {
+      return aiBooth(boothOf(b)).error ?? ai.status()
+    },
+    /** Booth hiện mã QR để khách nhập mô tả bằng điện thoại. */
+    async 'POST /api/ai/ask'(b) {
+      const who = aiBooth(boothOf(b))
+      return who.error ?? withBase(ai.ask(who, b, { title: cleanTitle(b.title), accent: cleanAccent(b.accent) }))
+    },
+    async 'POST /api/ai/answer'(b) {
+      const who = aiBooth(boothOf(b))
+      return who.error ?? ai.answer(who, String(b.id ?? ''))
+    },
+    async 'GET /api/admin/ai'() {
+      return [200, ai.settings()]
+    },
+    async 'POST /api/admin/ai'(b) {
+      return ai.set(b)
     },
 
     async 'POST /api/auth/request'(b) {
@@ -500,7 +528,42 @@ export function createApp(opts) {
     return sendHtml(res, 200, (nonce) => uploadPage({ id, ...v }, nonce))
   }
 
+  /** Trang để khách nhập mô tả nhân vật AI: GET và POST /m/<mã>. */
+  async function guestWish(req, res, url, send) {
+    const id = url.pathname.slice(3)
+    if (req.method === 'GET') {
+      if (!ai.page(id, '')) return sendHtml(res, 410, () => messagePage('Mã này đã hết hạn', 'Hãy quét lại mã trên màn hình quầy chụp ảnh.'))
+      return sendHtml(res, 200, (nonce) => ai.page(id, nonce))
+    }
+    let b = {}
+    try {
+      b = Object(JSON.parse((await readBody(req, 5000)).toString('utf8')))
+    } catch {
+      /* nội dung sai: coi như chưa nhập gì */
+    }
+    return send(...ai.tell(id, b))
+  }
+
   const raw = {
+    async 'POST /api/ai/image'(req, _res, url, send) {
+      const who = aiBooth(boothHeader(req))
+      if (who.error) return send(...who.error)
+      const body = await readBody(req, AI_IMAGE_MAX)
+      return body ? send(...ai.start(who, url.searchParams, body)) : send(413, { error: 'Ảnh quá lớn.' })
+    },
+    async 'GET /api/ai/image'(req, res, url, send) {
+      const who = aiBooth(boothHeader(req))
+      if (who.error) return send(...who.error)
+      const r = await ai.result(who, url.searchParams.get('id') ?? '')
+      if (!r) return send(410, { error: 'Ảnh AI này đã hết hạn.' })
+      if (r.error) return send(422, { error: r.error })
+      if (r.wait) {
+        res.writeHead(204, { 'cache-control': 'no-store' })
+        return res.end()
+      }
+      res.writeHead(200, { 'content-type': r.image.type, 'content-length': r.image.data.length, 'cache-control': 'no-store' })
+      res.end(r.image.data)
+    },
     async 'GET /api/web/inbox'(req, res, url, send) {
       const who = webBooth(boothHeader(req))
       if (who.error) return send(...who.error)
@@ -591,7 +654,7 @@ export function createApp(opts) {
     return !who.error && db.data.customers[who.email].machines[who.machine].manager === true ? who : null
   }
   /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
-  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url', '/api/admin/company-create', '/api/admin/company-admin'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url', '/api/admin/ai', '/api/admin/company-create', '/api/admin/company-admin'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
 
   const companyToken = (req) => /^Company ([\w-]{20,100})$/.exec(req.headers.authorization ?? '')?.[1] ?? ''
   const one = (scope, b) => scope.sees(norm(b.email), String(b.machine ?? ''))
@@ -682,12 +745,14 @@ export function createApp(opts) {
     const host = hostOf(req.headers.host)
     if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
     const toUpload = ['GET', 'POST'].includes(req.method) && url.pathname.startsWith('/u/')
+    const wish = ['GET', 'POST'].includes(req.method) && /^\/m\/[\w-]{22}$/.test(url.pathname)
     const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/(key|trash)$/.exec(url.pathname) : null
     const selfie = req.method === 'POST' ? /^\/e\/([\w-]{22})\/faces$/.exec(url.pathname) : null
     if (photos.owns(url.pathname)) return photos.handle(req, res, url, send)
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
-    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !unlock && !selfie) return albums.nothing(res)
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !wish && !unlock && !selfie) return albums.nothing(res)
     if (toUpload) return guestUpload(req, res, url, send)
+    if (wish) return guestWish(req, res, url, send)
     if (selfie) {
       res.setHeader('cache-control', 'no-store')
       if (!faces.ready(selfie[1])) return send(404, { error: 'Album này không bật tìm theo khuôn mặt.' })
@@ -812,7 +877,7 @@ export function createApp(opts) {
     try {
       const [status, out] = await fn(body, viaApp, req, scope)
       if (status === 200) audit(route, body, scope)
-      if (status === 200 && /^\/api\/(remote|web|license)\//.test(url.pathname)) noteBoothHost(host)
+      if (status === 200 && /^\/api\/(remote|web|ai|license)\//.test(url.pathname)) noteBoothHost(host)
       send(status, out)
     } catch (e) {
       console.error(e)
@@ -822,6 +887,7 @@ export function createApp(opts) {
   /** Xoá ảnh của booth có đặt số ngày giữ ảnh, khi hết hạn. */
   handle.sweep = () => {
     inboxes.sweep()
+    ai.sweep()
     return Promise.all([presets.sweep(), albums.sweep(), measure()])
   }
   /** Quét ảnh mới của các sự kiện đang bật tìm theo khuôn mặt. */

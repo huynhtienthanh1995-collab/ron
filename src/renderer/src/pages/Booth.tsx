@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { accentVars } from '@shared/accent'
-import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink, WebReserve } from '@shared/types'
+import { AI_TRIES, type AiStatus, type BoothEvent, type SessionRecord, type Settings, type ShareInfo, type Template, type UploadLink, type WebReserve } from '@shared/types'
+import AiDress from '../components/AiDress'
 import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
 import { ShareButtons } from '../components/ShareButtons'
@@ -79,6 +80,13 @@ export default function Booth(): React.JSX.Element {
   const [frameGif, setFrameGif] = useState<string | 'wait' | null>(null)
   const [frameGifQr, setFrameGifQr] = useState<string | null>(null)
 
+  // Hoá trang AI. Ảnh gốc của ô đã thay bằng ảnh AI được giữ lại để đổi về và lưu cùng lượt chụp.
+  const [ai, setAi] = useState<AiStatus | null>(null)
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiAgreed, setAiAgreed] = useState(false)
+  const [aiMade, setAiMade] = useState(0)
+  const [originals, setOriginals] = useState<Record<number, string>>({})
+
   const gs = ev?.greenScreen
   const chromaOn = !!gs?.enabled && !phone && !motion
   const chromaFor = (i: number): (KeyOptions & { bg: HTMLImageElement | null }) | undefined =>
@@ -114,6 +122,13 @@ export default function Booth(): React.JSX.Element {
       setEv(e)
       setCopies(e?.copies ?? 1)
       setFilter(startFilter(e))
+      // Ảnh khách gửi từ điện thoại không hoá trang được: không biết người trong ảnh có đồng ý không.
+      if (e?.aiMode && !e.greenScreen?.enabled && !phone && !motion) {
+        void window.ronbooth.ai.status().then((st) => {
+          if (!st.ready) console.warn('[ai] chưa dùng được:', st.error)
+          setAi(st)
+        })
+      }
       const gs = e?.greenScreen
       if (gs?.enabled && !phone && !motion) {
         const imgs = (
@@ -176,6 +191,7 @@ export default function Booth(): React.JSX.Element {
     const only = redo !== null && redo < photosRef.current.length ? redo : null
     const shots: string[] = only !== null ? [...photosRef.current] : []
     if (only === null) setPhotos([])
+    setOriginals((o) => (only === null ? {} : Object.fromEntries(Object.entries(o).filter(([k]) => Number(k) !== only))))
     const order = only !== null ? [only] : tpl.slots.map((_, i) => i)
     const stop = (): boolean => aborted.current
     try {
@@ -337,6 +353,25 @@ export default function Booth(): React.JSX.Element {
     }
   }
 
+  /** Thay ảnh của một ô (ảnh AI, hoặc trả lại ảnh gốc) rồi ghép lại ảnh in. */
+  const swapPhoto = async (i: number, image: string): Promise<void> => {
+    if (!tpl) return
+    const next = photos.map((p, k) => (k === i ? image : p))
+    setRecomposing(true)
+    try {
+      setComposite(await composeFinal(tpl, next, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
+      setPhotos(next)
+    } finally {
+      setRecomposing(false)
+    }
+  }
+  const aiAspects = ((): number[] => {
+    if (!tpl) return []
+    const d = designSize(tpl.paper, tpl.orientation)
+    return tpl.slots.map((s) => (s.w * d.width) / (s.h * d.height))
+  })()
+  const aiLeft = Math.max(0, (ev?.aiTries ?? AI_TRIES) - aiMade)
+
   // Khách đổi bộ lọc ở màn xem lại: ghép lại ảnh in.
   const pickFilter = async (id: string): Promise<void> => {
     if (id === filter || !tpl || recomposing) return
@@ -427,7 +462,8 @@ export default function Booth(): React.JSX.Element {
         eventId: ev.id,
         templateId: tpl?.id ?? '',
         composite,
-        photos: motion ? [] : photos,
+        // Ảnh gốc của các ô đã hoá trang nằm sau cùng.
+        photos: motion ? [] : [...photos, ...Object.values(originals)],
         source: phone ? 'phone' : 'booth',
         kind: motion ?? 'photo',
         gifPending: withGif,
@@ -642,6 +678,23 @@ export default function Booth(): React.JSX.Element {
                 ))}
               </div>
             )}
+            {ai?.ready && aiLeft > 0 && !chromaOn && (
+              <button className="ai-open" disabled={busy || recomposing} onClick={() => setAiOpen(true)}>
+                Hoá trang bằng AI
+              </button>
+            )}
+            {Object.keys(originals).length > 0 && (
+              <button
+                className="ghost"
+                disabled={busy || recomposing}
+                onClick={() => {
+                  const [i, image] = Object.entries(originals)[0]
+                  void swapPhoto(Number(i), image).then(() => setOriginals(({ [Number(i)]: _, ...rest }) => rest))
+                }}
+              >
+                Bỏ ảnh AI, dùng lại ảnh gốc
+              </button>
+            )}
             {!phone && !motion && photos.length > 1 && (
               <div className="redo-pick">
                 <p>Chưa ưng ảnh nào? Chạm vào ảnh đó để chụp lại</p>
@@ -703,6 +756,26 @@ export default function Booth(): React.JSX.Element {
             </button>
           </div>
         </section>
+      )}
+
+      {step === 'review' && aiOpen && ai && (
+        <AiDress
+          characters={ai.characters}
+          freeText={!!ev?.aiFreeText}
+          photos={photos.map((p, i) => originals[i] ?? p)}
+          current={photos}
+          aspects={aiAspects}
+          left={aiLeft}
+          agreed={aiAgreed}
+          onAgree={() => setAiAgreed(true)}
+          onMade={() => setAiMade((n) => n + 1)}
+          onUse={(i, image) => {
+            setAiOpen(false)
+            setOriginals((o) => ({ ...o, [i]: o[i] ?? photos[i] }))
+            void swapPhoto(i, image)
+          }}
+          onClose={() => setAiOpen(false)}
+        />
       )}
 
       {step === 'done' && (
