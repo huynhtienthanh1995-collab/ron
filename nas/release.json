@@ -1,7 +1,7 @@
 {
- "id": "2026-12-26-0.1.29",
+ "id": "2026-12-26-0.1.30",
  "server": {
-  "commit": "56a966c072991803a32d316ada9de00650ad28cd",
+  "commit": "6e4b3b4516d2916b5b23ad8e811dee25846e5e73",
   "files": {
    "Dockerfile": "14e425b372743dd230b046329a2487fa6821a6f7d9b1f22130263dad3b142f06",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -9,7 +9,7 @@
    "admin-booths.mjs": "2d1825be92573c21aeeaf147e77b29ee4e8ba6743f6f1edc1cbba2e23861011f",
    "admin-bulk.mjs": "59b670a973c1c09c05d5ad90e05e36dde507104ee10bca297531c8a751939795",
    "admin-companies.mjs": "2b04beeb7ff69002391bac619f5b8790403b3f29ae4ceb640543964bc2925955",
-   "admin-editor.mjs": "0b6d79619b155de1c42c7df5746311c54c5e4bb7c89df28509f15007489d38c6",
+   "admin-editor.mjs": "641850852871b6cd525866c4e0dfdc9b8f0569a3f9e2b61fad15c2ba528a04a2",
    "admin-live.mjs": "344d8f0d5b0ece085eba06b781a8d342214b88aeaa34604ef019a2197d81b7ee",
    "admin-page.mjs": "cfbcf977ed2f54793a493c34b6780b224e0ef2e64c6bc5a51b4fb930a0b505ad",
    "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
@@ -46,9 +46,9 @@
   }
  },
  "win": {
-  "version": "0.1.29",
-  "commit": "56a966c072991803a32d316ada9de00650ad28cd",
-  "appAsarSha256": "9faa70fa69337a3cad0fd04b8163024bde0d02e81c905ec1218ab930f13dd34d",
-  "notes": "Nhân vật AI đặt riêng cho từng sự kiện, bỏ dòng chữ Ảnh tạo bằng AI"
+  "version": "0.1.30",
+  "commit": "6e4b3b4516d2916b5b23ad8e811dee25846e5e73",
+  "appAsarSha256": "c9652d66c9f0e788a13942fa2b7aa25b3b68b2cbf87e8e4928eb4fa9d8dff99a",
+  "notes": "Thêm mịn da, son môi và má hồng ở màn chỉnh ảnh sau khi chụp"
  }
 }
