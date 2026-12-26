@@ -30,6 +30,8 @@ const UPLOAD_FREE = 50e9
 const UPLOAD_LIFE = 2 * DAY
 /** File gốc lớn nên mỗi phần zip lớn hơn, để khách không phải tải quá nhiều phần. */
 const ORIGINAL_PART = 2e9
+/** Mật khẩu có sẵn của album tự tạo, để khách tải tất cả và xoá ảnh; đổi được ở trang /anh. */
+export const DEFAULT_PASSWORD = '123456'
 /** Số lượt chụp trên mỗi trang của album cả sự kiện. */
 const PER_PAGE = 60
 /** Chừa lại chừng này chỗ trống cho NAS. */
@@ -121,6 +123,17 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     } catch {
       return null
     }
+  }
+  /**
+   * Đọc album để khách dùng. Album tự tạo luôn có mật khẩu: chưa ai đặt thì là mật khẩu mặc định, trừ khi đã tắt (`off`).
+   * Ghi lại ngay, vì chìa khoá tạm được ký bằng mật khẩu đã băm.
+   */
+  function guarded(id) {
+    const e = ID_RE.test(id) ? readEvent(id) : null
+    if (!e?.up || e.gone || e.dl || e.off) return e
+    const next = { ...e, dl: hashPw(DEFAULT_PASSWORD), dflt: true }
+    writeEvent(id, next)
+    return next
   }
   const writeEvent = (id, e) => {
     fs.mkdirSync(eventsDir, { recursive: true })
@@ -261,11 +274,11 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
   }
 
   /** Gửi một phần của file zip. `say` báo lỗi cho người tải. */
-  async function sendPart(e, n, title, res, say) {
+  async function sendPart(e, n, title, res, say, max) {
     if (zips >= ZIPS_MAX) return say(503, 'Đang có nhiều người tải', 'Hãy quay lại trang album và thử lại sau ít phút.')
     zips++
     try {
-      const all = await parts(e)
+      const all = await parts(e, max)
       const part = all[n - 1]
       if (!part) return say(404, 'Không có phần này', 'Hãy mở lại trang album để lấy danh sách mới.')
       const name = `${folderName(title || 'Album')}${all.length > 1 ? ` - phần ${n}` : ''}.zip`
@@ -289,7 +302,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     const e = readEvent(id)
     return ids ? { ...e, items: e.items.filter((x) => ids.has(x.id)) } : e
   }
-  const sizes = async (e) => (await parts(e)).map((p) => ({ size: zipSize(p.files), shots: p.shots, files: p.files.length }))
+  const sizes = async (e, max) => (await parts(e, max)).map((p) => ({ size: zipSize(p.files), shots: p.shots, files: p.files.length }))
 
   // ---- Tải tất cả ảnh của sự kiện ----
   /** Chìa khoá tạm sau khi nhập đúng mật khẩu, ký bằng chính mật khẩu đã băm: đổi mật khẩu là chìa khoá cũ hết dùng. */
@@ -313,10 +326,9 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
   }
 
   /** Chia ảnh của sự kiện thành từng phần, cũ trước, nên có ảnh mới thì chỉ phần cuối thay đổi. */
-  async function parts(e) {
+  async function parts(e, max = e.up ? Math.max(partMax, ORIGINAL_PART) : partMax) {
     const out = []
     const names = new Set()
-    const max = e.up ? Math.max(partMax, ORIGINAL_PART) : partMax
     for (const x of e.items.filter((i) => !i.end || i.end > now()).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
       const m = JSON.parse(await fs.promises.readFile(metaFile(x.id), 'utf8').catch(() => 'null'))
       if (!m || m.gone) continue
@@ -345,9 +357,9 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
   function setPassword(id, password) {
     const e = ID_RE.test(id) ? readEvent(id) : null
     if (!e || e.gone) return [404, { error: 'Không có album này trên web.' }]
-    const { dl: _old, ...rest } = e
+    const { dl: _old, dflt: _dflt, off: _off, ...rest } = e
     if (password && (password.length < 6 || password.length > 100)) return [400, { error: 'Mật khẩu cần ít nhất 6 ký tự.' }]
-    writeEvent(id, password ? { ...rest, dl: hashPw(password) } : rest)
+    writeEvent(id, password ? { ...rest, dl: hashPw(password), ...(e.up && password === DEFAULT_PASSWORD ? { dflt: true } : {}) } : e.up ? { ...rest, off: true } : rest)
     wrong.delete(id)
     return [200, { ok: true, download: Boolean(password) }]
   }
@@ -467,7 +479,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       return names
         .map((n) => [n.slice(0, -5), n.endsWith('.json') && ID_RE.test(n.slice(0, -5)) ? readEvent(n.slice(0, -5)) : null])
         .filter(([, e]) => e && !e.gone)
-        .map(([id, e]) => ({ id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, count: e.items.length, last: Math.max(0, ...e.items.map((x) => x.at)), locked: Boolean(e.dl), createdAt: e.createdAt }))
+        .map(([id, e]) => ({ id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, count: e.items.length, last: Math.max(0, ...e.items.map((x) => x.at)), locked: Boolean(e.dl) || (e.up === true && !e.off), createdAt: e.createdAt }))
         .sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
     },
 
@@ -479,7 +491,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (!e || e.gone) return null
       const items = sorted(e)
       const at = items.map((x) => x.at)
-      return { id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, count: items.length, first: at.length ? at.reduce((a, b) => Math.min(a, b)) : 0, last: at.reduce((a, b) => Math.max(a, b), 0), createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
+      return { id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, count: items.length, first: at.length ? at.reduce((a, b) => Math.min(a, b)) : 0, last: at.reduce((a, b) => Math.max(a, b), 0), ...(e.up ? { lock: e.off ? 'off' : !e.dl || e.dflt ? 'default' : 'own' } : {}), createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
     },
     /** Các lượt chụp, mới nhất trước; `day` dạng 2026-12-26 (giờ Việt Nam) để lọc theo ngày. */
     async shots(id, { day = '', skip = 0 } = {}) {
@@ -495,7 +507,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       return { items, total: list.length, ids: list.map((x) => x.id), days: [...days].map(([d, count]) => ({ day: d, count })) }
     },
     /** Chuyển các lượt của một sự kiện vào Thùng rác. Trả về số lượt đã chuyển. */
-    trash(eventId, ids) {
+    trash(eventId, ids, by) {
       const e = readEvent(eventId)
       const want = new Set(ids)
       const moved = []
@@ -505,7 +517,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         write(x.id, { email: m.email, machine: m.machine, gone: 'removed', goneAt: now(), keep: m })
         // Lấy lại từ Thùng rác thì ảnh được quét lại.
         dropFaces(x.id)
-        moved.push({ id: x.id, pic: x.pic, at: x.at, event: eventId, title: e.title, goneAt: now() })
+        moved.push({ id: x.id, pic: x.pic, at: x.at, event: eventId, title: e.title, goneAt: now(), ...(by ? { by } : {}) })
       }
       const out = new Set(moved.map((x) => x.id))
       // Đọc lại: live() có thể vừa bỏ lượt hết hạn khỏi album.
@@ -596,10 +608,16 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       return setPassword(id, password)
     },
 
-    /** POST /e/<mã>/key: nhập đúng mật khẩu thì trả về danh sách các phần để tải. */
-    async unlock(id, password) {
-      const e = ID_RE.test(id) ? readEvent(id) : null
+    /**
+     * POST /e/<mã>/key { password } hoặc { key }: nhập đúng mật khẩu thì trả về chìa khoá và danh sách các phần để tải.
+     * `small`: điện thoại, chia phần nhỏ hơn để dễ tải và giải nén.
+     */
+    async unlock(id, b) {
+      const e = guarded(id)
+      const password = String(b.password ?? '')
       if (!e || e.gone || !e.dl) return [404, { error: 'Album này không cho tải tất cả.' }]
+      const max = b.small === true ? partMax : undefined
+      if (b.key !== undefined) return keyOk(id, e, b.key) ? [200, { key: b.key, parts: await sizes(e, max) }] : [403, { error: 'Hãy nhập lại mật khẩu.', again: true }]
       const w = wrong.get(id)
       if (w && now() - w.at >= WRONG_LOCK) wrong.delete(id)
       else if (w?.n >= WRONG_MAX) return [429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' }]
@@ -607,15 +625,24 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         wrong.set(id, { n: (wrong.get(id)?.n ?? 0) + 1, at: now() })
         return [403, { error: 'Sai mật khẩu.' }]
       }
-      return [200, { key: keyFor(id, e, now() + KEY_LIFE), parts: await sizes(e) }]
+      return [200, { key: keyFor(id, e, now() + KEY_LIFE), parts: await sizes(e, max) }]
     },
 
-    /** GET /e/<mã>/zip?p=1&k=<chìa khoá> */
+    /** POST /e/<mã>/trash { key, ids }: khách xoá ảnh trong album tự tạo. Ảnh vào Thùng rác nên lấy lại được. */
+    erase(id, b) {
+      const e = ID_RE.test(id) ? readEvent(id) : null
+      if (!e?.up || e.gone) return [404, { error: 'Album này không cho khách xoá ảnh.' }]
+      if (!keyOk(id, e, b.key ?? '')) return [403, { error: 'Hãy nhập lại mật khẩu.', again: true }]
+      const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, PER_PAGE) : []
+      return [200, { count: this.trash(id, ids, 'khach') }]
+    },
+
+    /** GET /e/<mã>/zip?p=1&k=<chìa khoá>, thêm m=1 cho điện thoại. */
     async zip(id, url, res) {
       const e = ID_RE.test(id) ? readEvent(id) : null
       const say = (status, title, text) => sendHtml(res, status, () => messagePage(title, text))
       if (!e || e.gone || !keyOk(id, e, url.searchParams.get('k') ?? '')) return say(403, 'Cần nhập lại mật khẩu', 'Hãy mở lại trang album rồi nhập mật khẩu để tải ảnh.')
-      return sendPart(e, Number(url.searchParams.get('p')), e.title, res, say)
+      return sendPart(e, Number(url.searchParams.get('p')), e.title, res, say, url.searchParams.get('m') === '1' ? partMax : undefined)
     },
 
     /** Booth xin link album cả sự kiện. Có `old` là đổi link: chuyển hết lượt chụp sang mã mới, link cũ thôi dùng được. */
@@ -720,7 +747,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     /** GET /e/<mã>?p=2 : album cả sự kiện. */
     serveEvent(url, res) {
       const [, , id = '', extra] = url.pathname.split('/')
-      const e = ID_RE.test(id) && extra === undefined ? readEvent(id) : null
+      const e = extra === undefined ? guarded(id) : null
       if (e?.gone) return sendHtml(res, 410, () => messagePage('Link album đã đổi', 'Hãy hỏi lại người tổ chức để lấy link mới.'))
       if (!e) return sendHtml(res, 404, () => messagePage('Album chưa có ảnh', 'Ảnh sẽ có ở đây sau khi booth đưa lên. Hãy mở lại sau ít phút, hoặc quét lại mã QR nếu link bị sai.'))
       const items = sorted(e)

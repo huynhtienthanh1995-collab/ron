@@ -21,6 +21,9 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .grid a{display:block;border-radius:8px;background:#222;color:#b8b8b8;text-decoration:none;overflow:hidden;font-size:14px;padding-bottom:6px}
 .grid a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#1a1a1a;margin-bottom:6px}
+.two{display:flex;gap:10px}.two .btn{margin-top:0}.grid li{position:relative}.picking label{position:absolute;inset:0;cursor:pointer;border-radius:8px}.picking input{position:absolute;opacity:0}.picking label span{position:absolute;top:8px;left:8px;width:30px;height:30px;border-radius:8px;border:2px solid #fff;background:rgba(0,0,0,.6)}
+.picking input:checked~span{background:var(--accent)}.picking input:checked~span::after{content:"";position:absolute;left:9px;top:3px;width:7px;height:14px;border:solid var(--ink);border-width:0 3px 3px 0;transform:rotate(45deg)}.picking label:has(:checked){box-shadow:inset 0 0 0 4px var(--accent)}.picking label:has(:focus-visible){outline:3px solid #fff;outline-offset:2px}
+.bar{position:fixed;inset:auto 0 0;z-index:2;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#222;border-top:1px solid #444}.bar p{flex:1 1 100%;text-align:center;color:#fff}.bar .btn{width:auto;margin:0;min-height:48px}.bar .btn:disabled{opacity:.5}body:has(.bar) .wrap{padding-bottom:220px}
 .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
 .all{max-width:420px;margin:16px auto 0}.all form{margin-top:14px;text-align:left}.all input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}.all .main{margin:12px 0 0;text-align:center}.all #say{margin-top:12px}
 .face{max-width:460px;margin:18px auto 0}.face>div{margin-top:14px;padding:16px;border-radius:12px;background:#1c1c1c;text-align:left}.face h2,.hits h2{font-size:18px;margin:0 0 8px}.face p{font-size:15px;margin-bottom:10px}.face label.ok{display:flex;gap:12px;align-items:flex-start;padding:6px 0 14px;color:#fff;cursor:pointer}.face label.ok input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--accent)}.face #fsay{margin:14px 0 0;color:#fff}.face .btn[aria-disabled=true]{opacity:.45}.face .btn{text-align:center}
@@ -59,7 +62,7 @@ export function eventPage(e, nonce) {
   const grid = e.items.map((x) => `<li><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${time(x.at)}</a></li>`).join('')
   const pager = e.pages > 1 ? `<nav class="pager" aria-label="Chuyển trang">${e.page > 1 ? link(e.page - 1, 'Mới hơn') : ''}<span>Trang ${e.page}/${e.pages}</span>${e.page < e.pages ? link(e.page + 1, 'Cũ hơn') : ''}</nav>` : ''
   const body = `<h1>${esc(title)}</h1>${
-    e.total ? `<p>${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? FACE : ''}${e.download ? ALL : ''}<ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
+    e.total ? `<p>${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? FACE : ''}${e.download ? all(e.up) : ''}<ul class="grid" id="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
   }`
   return shell(title, e.accent, body, [e.download && allClient, e.faces && faceClient].filter(Boolean).map((f) => `<script nonce="${nonce}">(${f})(${JSON.stringify(e.id)})</script>`).join(''), true)
 }
@@ -171,44 +174,160 @@ function faceClient(id) {
   for (const i of inputs) i.onchange = () => find(i)
 }
 
-/** Nút tải tất cả ảnh, cần mật khẩu của người tổ chức. */
-const ALL = `<div class="all"><button class="btn plain" id="ask" aria-expanded="false" aria-controls="box">Tải tất cả ảnh</button>
-<form id="box" hidden><label for="pw">Mật khẩu do người tổ chức cung cấp</label><input id="pw" type="password" autocomplete="off" maxlength="100" required>
+/** Nút tải tất cả ảnh và (ở album tự tạo) xoá ảnh, cần mật khẩu của người tổ chức. */
+const all = (erase) => `<div class="all"><div class="two"><button class="btn plain" id="ask">Tải tất cả ảnh</button>${erase ? '<button class="btn plain" id="del">Xoá ảnh</button>' : ''}</div>
+<form id="box" hidden><label for="pw">Mật khẩu do người tổ chức cung cấp</label><input id="pw" type="password" autocomplete="off" autocapitalize="none" maxlength="100" required>
 <button class="btn main" id="ok">Tiếp tục</button></form><p id="say" role="status"></p><div id="parts"></div></div>`
 
-/** Chạy trên máy của người tải. */
+/** Chạy trên máy của khách. */
 function allClient(id) {
   const $ = (s) => document.getElementById(s)
   const size = (b) => (b >= 1e9 ? (b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB')
-  $('ask').onclick = () => {
-    $('box').hidden = !$('box').hidden
-    $('ask').setAttribute('aria-expanded', String(!$('box').hidden))
-    if (!$('box').hidden) $('pw').focus()
+  const phone = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const say = (t) => ($('say').textContent = t)
+  const KEY = 'album-' + id
+  /** Chìa khoá tạm, giữ trong thẻ này để chuyển trang không phải nhập lại mật khẩu. */
+  let key = ''
+  const keep = (k) => {
+    key = k
+    try {
+      if (k) sessionStorage.setItem(KEY, k)
+      else sessionStorage.removeItem(KEY)
+    } catch (e) {
+      /* trình duyệt chặn lưu */
+    }
+  }
+  try {
+    key = sessionStorage.getItem(KEY) || ''
+  } catch (e) {
+    /* trình duyệt chặn lưu */
+  }
+  async function post(path, body) {
+    const r = await fetch('/e/' + id + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const j = await r.json()
+    if (!r.ok) throw Object.assign(new Error(j.error), { again: j.again })
+    return j
+  }
+  const fail = (e) => {
+    if (e.again) {
+      keep('')
+      stop()
+      form()
+    }
+    say(e instanceof TypeError || e instanceof SyntaxError ? 'Mạng yếu, hãy thử lại.' : e.message)
+  }
+  /** Việc đang chờ mật khẩu: tải hay xoá. */
+  let next = null
+  const form = () => {
+    $('box').hidden = false
+    $('pw').value = ''
+    $('pw').focus()
+  }
+  function begin(job) {
+    const same = next === job && !$('box').hidden
+    next = job
+    $('parts').replaceChildren()
+    say('')
+    if (same) return void ($('box').hidden = true)
+    if (key) job().catch(fail)
+    else form()
   }
   $('box').onsubmit = async (ev) => {
     ev.preventDefault()
     $('ok').disabled = true
-    $('say').textContent = 'Đang kiểm tra…'
+    say('Đang kiểm tra…')
     try {
-      const r = await fetch('/e/' + id + '/key', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) })
-      const j = await r.json()
-      if (!r.ok) throw new Error(j.error)
+      keep((await post('/key', { password: $('pw').value, small: phone })).key)
       $('box').hidden = true
-      $('ask').hidden = true
-      const many = j.parts.length > 1
-      $('say').textContent = (many ? 'Ảnh được chia thành ' + j.parts.length + ' phần, bấm tải từng phần. Phần nào lỗi thì chỉ cần tải lại phần đó. ' : '') + 'Nên tải bằng máy tính, vì file lớn và cần giải nén.'
-      j.parts.forEach((p, i) => {
-        const a = document.createElement('a')
-        a.className = 'btn main'
-        a.href = '/e/' + id + '/zip?p=' + (i + 1) + '&k=' + encodeURIComponent(j.key)
-        a.textContent = (many ? 'Tải phần ' + (i + 1) : 'Tải về') + ' (' + p.shots + (p.shots === p.files ? ' ảnh, ' : ' lượt chụp, ') + size(p.size) + ')'
-        $('parts').append(a)
-      })
+      say('')
+      await next()
     } catch (e) {
-      $('say').textContent = e instanceof TypeError || e instanceof SyntaxError ? 'Mạng yếu, hãy thử lại.' : e.message
+      fail(e)
     }
     $('ok').disabled = false
   }
+
+  async function download() {
+    stop()
+    say('Đang chuẩn bị…')
+    const { parts } = await post('/key', { key, small: phone })
+    if (!parts.length) return say('Album không còn ảnh nào.')
+    const many = parts.length > 1
+    say((many ? 'Ảnh được chia thành ' + parts.length + ' phần, bấm tải từng phần. Phần nào lỗi thì chỉ cần tải lại phần đó. ' : '') + (phone ? 'Tải xong, mở file zip trong ứng dụng Tệp hoặc mục Tải về để giải nén. Nếu đang xem trong Zalo mà không tải được, hãy mở link này bằng Safari hoặc Chrome.' : 'File zip cần giải nén sau khi tải.'))
+    $('parts').replaceChildren(...parts.map((p, i) => {
+      const a = document.createElement('a')
+      a.className = 'btn main'
+      a.href = '/e/' + id + '/zip?p=' + (i + 1) + (phone ? '&m=1' : '') + '&k=' + encodeURIComponent(key)
+      a.textContent = (many ? 'Tải phần ' + (i + 1) : 'Tải về') + ' (' + p.shots + (p.shots === p.files ? ' ảnh, ' : ' lượt chụp, ') + size(p.size) + ')'
+      return a
+    }))
+  }
+  $('ask').onclick = () => begin(download)
+
+  // ---- Xoá ảnh: chọn trong lưới, rồi xác nhận ở thanh dưới cùng ----
+  const grid = $('grid')
+  let bar = null
+  const boxes = () => [...grid.querySelectorAll('input')]
+  function stop() {
+    if (!bar) return
+    bar.remove()
+    bar = null
+    grid.classList.remove('picking')
+    grid.querySelectorAll('label').forEach((x) => x.remove())
+  }
+  const button = (text, name, onclick) => Object.assign(document.createElement('button'), { className: 'btn ' + name, textContent: text, onclick })
+  function draw(sure) {
+    const n = boxes().filter((x) => x.checked).length
+    const text = document.createElement('p')
+    text.setAttribute('role', 'status')
+    if (sure) {
+      text.textContent = 'Xoá ' + n + ' ảnh khỏi album? Mọi người có link sẽ không xem được nữa. Muốn lấy lại, hãy báo người tổ chức trong 30 ngày.'
+      const yes = button('Xoá ' + n + ' ảnh', 'main', () => {
+        yes.disabled = true
+        erase().catch((e) => {
+          fail(e)
+          if (bar) {
+            draw(false)
+            bar.querySelector('p').textContent = $('say').textContent
+          }
+        })
+      })
+      const no = button('Quay lại', 'plain', () => draw(false))
+      bar.replaceChildren(text, yes, no)
+      return no.focus()
+    }
+    text.textContent = n ? 'Đã chọn ' + n + ' ảnh' : 'Bấm vào ảnh muốn xoá'
+    const go = button('Xoá', 'main', () => draw(true))
+    go.disabled = !n
+    const every = n === boxes().length
+    bar.replaceChildren(text, go, button(every ? 'Bỏ chọn' : 'Chọn cả trang này', 'plain', () => {
+      boxes().forEach((x) => (x.checked = !every))
+      draw(false)
+    }), button('Thôi', 'plain', stop))
+  }
+  async function choose() {
+    if (bar) return
+    bar = document.createElement('div')
+    bar.className = 'bar'
+    document.body.append(bar)
+    grid.classList.add('picking')
+    for (const li of grid.children) {
+      const label = document.createElement('label')
+      const box = Object.assign(document.createElement('input'), { type: 'checkbox', value: li.querySelector('a').pathname.split('/').pop(), onchange: () => draw(false) })
+      box.setAttribute('aria-label', 'Chọn ' + li.querySelector('img').alt)
+      label.append(box, document.createElement('span'))
+      li.append(label)
+    }
+    draw(false)
+    grid.scrollIntoView({ block: 'start' })
+  }
+  async function erase() {
+    const ids = boxes().filter((x) => x.checked).map((x) => x.value)
+    await post('/trash', { key, ids })
+    // Vẽ lại cả trang, để số ảnh, số trang và kết quả tìm theo khuôn mặt đều đúng.
+    location.reload()
+  }
+  if ($('del')) $('del').onclick = () => (bar ? stop() : begin(choose))
 }
 
 /** a: { id, title, accent, ready, total, fresh, endsAt }. Chưa có ảnh nào thì trang tự chờ. */

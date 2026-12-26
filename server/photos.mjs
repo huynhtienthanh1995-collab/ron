@@ -172,6 +172,14 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
       if (b.action === 'remove') return albums.removeEvent(id)
       return albums.renameEvent(id, title) ? [200, { ok: true }] : [409, { error: 'Tên sự kiện này do booth đặt, hãy đổi trên booth.' }]
     },
+    /** Mật khẩu để khách tải tất cả và xoá ảnh trong link album. */
+    async 'POST password'(b, who) {
+      const id = open(who, b.event)
+      if (!id) return NO_EVENT
+      if (!isUp(id)) return [409, { error: 'Mật khẩu của album này đặt trên booth hoặc ở trang quản lý.' }]
+      const password = String(b.password ?? '').trim()
+      return password ? albums.password(null, id, password) : [400, { error: 'Hãy nhập mật khẩu.' }]
+    },
     async 'POST upload-start'(b, who) {
       const id = open(who, b.event)
       return id ? albums.uploadStart(id, b) : NO_EVENT

@@ -434,6 +434,29 @@ function client() {
     name.focus()
   }
 
+  /** Đổi mật khẩu để khách tải tất cả và xoá ảnh trong link album. */
+  function lockForm(ev, done) {
+    const pw = h('input', { id: 'lp', minlength: 6, maxlength: 100, required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' })
+    const say = h('p', { class: 'bad', role: 'alert' })
+    const save = h('button', { class: 'pri' }, 'Lưu mật khẩu')
+    const form = h('form', { class: 'form' }, h('h2', {}, 'Mật khẩu cho khách'), h('p', { class: 'soft' }, 'Khách mở link album, nhập mật khẩu này để tải tất cả hoặc xoá ảnh. Ảnh khách xoá nằm trong Thùng rác 30 ngày.'), h('label', { class: 'f' }, 'Mật khẩu mới, ít nhất 6 ký tự', pw), h('p', { class: 'soft small' }, 'Hãy ghi lại, vì sau khi lưu trang không hiện lại mật khẩu.'), say, h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
+    form.onsubmit = async (e) => {
+      e.preventDefault()
+      save.disabled = true
+      try {
+        await call('password', { event: ev.id, password: pw.value })
+        d.close()
+        toast('Đã đổi mật khẩu.')
+        await done()
+      } catch (err) {
+        say.textContent = err.message
+        save.disabled = false
+      }
+    }
+    const d = dialog('', form)
+    pw.focus()
+  }
+
   // ---- Danh sách sự kiện ----
   async function listView() {
     const mine = turn
@@ -495,12 +518,13 @@ function client() {
     const pick = h('input', { type: 'file', id: 'files', multiple: true, accept: 'image/jpeg,image/png', hidden: true })
     pick.onchange = () => { upload(ev, [...pick.files]); pick.value = '' }
     const own = h('div', { class: 'drop', hidden: true })
+    const lock = h('p', { class: 'soft small', hidden: true })
     const face = h('div', { class: 'item', hidden: true })
     const canDrop = (e) => ev && ev.up && me.edit && [...e.dataTransfer.types].includes('Files')
     main.ondragover = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.add('over') } }
     main.ondragleave = (e) => { if (!main.contains(e.relatedTarget)) own.classList.remove('over') }
     main.ondrop = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.remove('over'); upload(ev, [...e.dataTransfer.files]) } }
-    main.append(h('div', {}, title, meta), acts, own, face, days, grid, empty, more, bar)
+    main.append(h('div', {}, title, meta), acts, own, lock, face, days, grid, empty, more, bar)
     let again = 0
     /** Tìm theo khuôn mặt: mọi người dùng được khi đang bật, chỉ tài khoản chính bật tắt được. */
     const drawFaces = (f) => {
@@ -537,9 +561,11 @@ function client() {
     }
     /** Ô tải ảnh lên và các nút chỉ có ở sự kiện tự tạo. */
     const drawOwn = () => {
-      own.hidden = !(ev.up && me.edit)
+      own.hidden = lock.hidden = !(ev.up && me.edit)
+      lock.textContent = ev.lock === 'off' ? 'Khách chỉ xem và lưu từng ảnh, chưa được tải tất cả hay xoá. Đặt mật khẩu để mở lại.' : 'Trong link album, khách nhập mật khẩu để tải tất cả hoặc xoá ảnh. ' + (ev.lock === 'default' ? 'Mật khẩu đang là 123456, ai có link cũng dễ đoán ra. Hãy đổi nếu link được gửi cho nhiều người.' : 'Mật khẩu đã được đổi, không còn là 123456.')
       if (own.hidden || own.childElementCount) return
       own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
+        h('button', { onclick: () => lockForm(ev, () => load(true)) }, 'Mật khẩu cho khách'),
         h('button', { onclick: () => eventForm(ev, () => load(true)) }, 'Đổi tên'),
         h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện'))
     }
@@ -762,7 +788,7 @@ function client() {
       list.replaceChildren(...items.map((x) => {
         const img = h('img', { alt: 'Ảnh chụp lúc ' + timeOf(x.at), 'data-id': x.id })
         see.observe(img)
-        return h('li', {}, img, h('p', { class: 'small' }, x.title || 'Sự kiện chưa đặt tên'), h('p', { class: 'soft small' }, 'Xoá hẳn ngày ' + dateOf(x.until)), h('div', { class: 'row' }, h('button', { onclick: run(() => back([x.id])) }, 'Lấy lại'), h('button', { class: 'bad', onclick: run(() => purge([x.id])) }, 'Xoá hẳn')))
+        return h('li', {}, img, h('p', { class: 'small' }, x.title || 'Sự kiện chưa đặt tên'), h('p', { class: 'soft small' }, (x.by ? 'Khách xoá · ' : '') + 'Xoá hẳn ngày ' + dateOf(x.until)), h('div', { class: 'row' }, h('button', { onclick: run(() => back([x.id])) }, 'Lấy lại'), h('button', { class: 'bad', onclick: run(() => purge([x.id])) }, 'Xoá hẳn')))
       }))
     }
     await run(draw)()

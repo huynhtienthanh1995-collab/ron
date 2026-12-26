@@ -682,7 +682,7 @@ export function createApp(opts) {
     const host = hostOf(req.headers.host)
     if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
     const toUpload = ['GET', 'POST'].includes(req.method) && url.pathname.startsWith('/u/')
-    const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/key$/.exec(url.pathname) : null
+    const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/(key|trash)$/.exec(url.pathname) : null
     const selfie = req.method === 'POST' ? /^\/e\/([\w-]{22})\/faces$/.exec(url.pathname) : null
     if (photos.owns(url.pathname)) return photos.handle(req, res, url, send)
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
@@ -696,14 +696,14 @@ export function createApp(opts) {
       return image?.length ? send(...(await faces.search(selfie[1], image))) : send(413, { error: 'Ảnh quá lớn.' })
     }
     if (unlock) {
-      const text = await readBody(req, 2000)
-      let password = ''
+      const text = await readBody(req, 4000)
+      let b = {}
       try {
-        password = String(JSON.parse(text.toString('utf8')).password ?? '')
+        b = Object(JSON.parse(text.toString('utf8')))
       } catch {
         /* nội dung sai: coi như chưa nhập mật khẩu */
       }
-      return send(...(await albums.unlock(unlock[1], password)))
+      return send(...(unlock[2] === 'key' ? await albums.unlock(unlock[1], b) : albums.erase(unlock[1], b)))
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       return adminHtml(res, false)

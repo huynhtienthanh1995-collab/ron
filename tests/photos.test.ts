@@ -343,5 +343,63 @@ describe('trang quản lý ảnh sự kiện', () => {
       await owner('accounts', { action: 'remove', name: 'nv-hoa' })
       expect((await put(st, event, p, 'goc.jpg', 0, big)).status).toBe(401)
     })
+
+    it('link album: khách nhập mật khẩu 123456 để tải tất cả và xoá, đổi được cho từng sự kiện', async () => {
+      const ids = [await send(owner, token, event, 'A.jpg', big, t), await send(owner, token, event, 'B.jpg', big, t + 5000), await send(owner, token, event, 'C.jpg', big, t + 9000)]
+      const key = (b: object, id = event): Promise<Res> => call('POST', `/e/${id}/key`, b)
+      const erase = (b: object, id = event): Promise<Res> => call('POST', `/e/${id}/trash`, b)
+      const view = async (): Promise<any> => (await owner('shots', { event })).j
+      const html = (await call('GET', `/e/${event}`)).j
+      expect(html).toContain('Tải tất cả ảnh')
+      expect(html).toContain('id="del"')
+      expect((await view()).event.lock).toBe('default')
+      expect((await key({ password: '1234567' })).status).toBe(403)
+      const { j } = await key({ password: '123456' })
+      expect(j.parts).toMatchObject([{ shots: 3 }])
+      expect((await key({ key: j.key, small: true })).j.parts).toMatchObject([{ shots: 3 }])
+      expect((await call('GET', `/e/${event}/zip?p=1&m=1&k=${encodeURIComponent(j.key)}`)).status).toBe(200)
+
+      // Xoá cần chìa khoá, chỉ xoá ảnh của đúng album, vào Thùng rác có ghi là khách xoá.
+      expect((await erase({ ids: [ids[0]] })).status).toBe(403)
+      expect((await erase({ key: j.key + 'x', ids: [ids[0]] })).status).toBe(403)
+      expect((await erase({ key: j.key, ids: 'x' })).j.count).toBe(0)
+      expect((await erase({ key: j.key, ids: [ids[0], shots[0], '../../x'] })).j.count).toBe(1)
+      expect((await call('GET', `/a/${ids[0]}/goc.jpg`)).status).toBe(404)
+      expect((await call('GET', `/a/${shots[0]}`)).status).toBe(200)
+      expect((await owner('trash')).j.items).toMatchObject([{ id: ids[0], by: 'khach' }])
+      await owner('restore', { ids: [ids[0]] })
+      expect((await view()).event.count).toBe(3)
+
+      // Chìa khoá của album này không dùng được cho album khác; album booth không cho khách xoá.
+      const other = (await owner('event', { action: 'create', title: 'Khác' })).j.id
+      const x = await send(owner, token, other, 'X.jpg', big)
+      await call('GET', `/e/${other}`)
+      expect((await erase({ key: j.key, ids: [x] }, other)).status).toBe(403)
+      expect((await key({ password: '123456' }, wed)).status).toBe(404)
+      expect((await erase({ key: j.key, ids: shots }, wed)).status).toBe(404)
+      expect((await call('GET', `/e/${wed}`)).j).not.toContain('id="del"')
+
+      // Nhân viên đổi được, khách thì không; đổi xong chìa khoá và mật khẩu cũ hết dùng.
+      await owner('accounts', { action: 'create', name: 'nv-hoa', password: 'matkhau88', staff: true })
+      await owner('accounts', { action: 'create', name: 'khach', password: 'matkhau88', events: [event] })
+      const staff = as((await login('nv-hoa', 'matkhau88')).j.token)
+      const guest = as((await login('khach', 'matkhau88')).j.token)
+      expect((await guest('password', { event, password: 'moi-tinh' })).status).toBe(403)
+      expect((await staff('password', { event, password: 'abc' })).status).toBe(400)
+      expect((await staff('password', { event, password: '' })).status).toBe(400)
+      expect((await staff('password', { event: wed, password: 'moi-tinh' })).status).toBe(404)
+      expect((await owner('password', { event: wed, password: 'moi-tinh' })).status).toBe(409)
+      expect((await staff('password', { event, password: 'moi-tinh' })).status).toBe(200)
+      expect((await view()).event.lock).toBe('own')
+      expect((await erase({ key: j.key, ids: [ids[1]] })).status).toBe(403)
+      expect((await key({ password: '123456' })).status).toBe(403)
+      expect((await key({ password: 'moi-tinh' })).status).toBe(200)
+      expect((await key({ password: '123456' }, other)).status).toBe(200)
+
+      // Dò mật khẩu bị chặn.
+      let last = 0
+      for (let i = 0; i < 21; i++) last = (await key({ password: 'x' })).status
+      expect(last).toBe(429)
+    })
   })
 })
