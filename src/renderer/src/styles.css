@@ -384,6 +384,9 @@ p.ok { color: #5fd38d; }
 .ai-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .ai-card .ai-grid button, .ai-card .ai-pair button, .ai-card .ai-photos button { padding: 0; overflow: hidden; border: 3px solid transparent; border-radius: 14px; display: flex; flex-direction: column; }
 .ai-grid img { width: 100%; height: 23vh; object-fit: cover; display: block; }
+.ai-blank { height: 23vh; display: grid; place-items: center; font-size: 48px; opacity: 0.5; }
+.ai-choose { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.ai-choose img, .ai-choose .ai-blank { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; font-size: 20px; }
 .ai-grid span, .ai-pair span { padding: 12px; width: 100%; box-sizing: border-box; }
 .ai-grid button:active { border-color: var(--accent); }
 .ai-pair { display: flex; gap: 18px; justify-content: center; }
