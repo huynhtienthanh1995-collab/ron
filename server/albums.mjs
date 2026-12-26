@@ -42,6 +42,11 @@ const FREE_LOW = 100e9
 const PART_MAX = 500e6
 const ZIPS_MAX = 4
 const KEY_LIFE = 12 * 3600000
+/** Khách chọn vài ảnh: tối đa mỗi lần, và số lựa chọn máy chủ nhớ cùng lúc. */
+const PICK_MAX = 2000
+const PICKS_MAX = 500
+/** Chọn không quá chừng này thì gửi kèm tên từng ảnh, để điện thoại lưu thẳng từng ảnh. */
+const PICK_ITEMS = 60
 /** Nhập sai mật khẩu album: tính chung cho cả sự kiện, vì sau Cloudflare không phân biệt chắc chắn được từng người. */
 const WRONG_MAX = 20
 const WRONG_LOCK = 15 * 60000
@@ -314,6 +319,9 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     return a.length === b.length && crypto.timingSafeEqual(a, b)
   }
   const wrong = new Map()
+  /** Mã lựa chọn trong link tải zip -> các lượt đã chọn, vì link không chứa được danh sách dài. */
+  const picks = new Map()
+  const chosen = (v) => new Set((Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, PICK_MAX))
   let zips = 0
 
   /** Hai máy ảnh có thể trùng tên file: thêm (2), (3)... để giải nén không đè lên nhau. */
@@ -611,14 +619,22 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
 
     /**
      * POST /e/<mã>/key { password } hoặc { key }: nhập đúng mật khẩu thì trả về chìa khoá và danh sách các phần để tải.
-     * `small`: điện thoại, chia phần nhỏ hơn để dễ tải và giải nén.
+     * `small`: điện thoại, chia phần nhỏ hơn để dễ tải và giải nén. `ids`: chỉ tải các lượt này.
      */
     async unlock(id, b) {
       const e = guarded(id)
       const password = String(b.password ?? '')
       if (!e || e.gone || !e.dl) return [404, { error: 'Album này không cho tải tất cả.' }]
       const max = b.small === true ? partMax : undefined
-      if (b.key !== undefined) return keyOk(id, e, b.key) ? [200, { key: b.key, parts: await sizes(e, max) }] : [403, { error: 'Hãy nhập lại mật khẩu.', again: true }]
+      if (b.key !== undefined) {
+        if (!keyOk(id, e, b.key)) return [403, { error: 'Hãy nhập lại mật khẩu.', again: true }]
+        if (b.ids === undefined) return [200, { key: b.key, parts: await sizes(e, max) }]
+        const ids = chosen(b.ids)
+        for (const [k, x] of picks) if (x.exp <= now() || picks.size >= PICKS_MAX) picks.delete(k)
+        const token = crypto.randomBytes(16).toString('base64url')
+        picks.set(token, { id, ids, exp: now() + KEY_LIFE })
+        return [200, { key: b.key, pick: token, parts: await sizes(pick(id, ids), max), items: ids.size <= PICK_ITEMS ? this.faceItems(id, ids) : [] }]
+      }
       const w = wrong.get(id)
       if (w && now() - w.at >= WRONG_LOCK) wrong.delete(id)
       else if (w?.n >= WRONG_MAX) return [429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' }]
@@ -634,16 +650,18 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       const e = ID_RE.test(id) ? readEvent(id) : null
       if (!e?.up || e.gone) return [404, { error: 'Album này không cho khách xoá ảnh.' }]
       if (!keyOk(id, e, b.key ?? '')) return [403, { error: 'Hãy nhập lại mật khẩu.', again: true }]
-      const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, PER_PAGE) : []
-      return [200, { count: this.trash(id, ids, 'khach') }]
+      return [200, { count: this.trash(id, chosen(b.ids), 'khach') }]
     },
 
-    /** GET /e/<mã>/zip?p=1&k=<chìa khoá>, thêm m=1 cho điện thoại. */
+    /** GET /e/<mã>/zip?p=1&k=<chìa khoá>, thêm m=1 cho điện thoại, c=<mã lựa chọn> khi chỉ tải vài ảnh. */
     async zip(id, url, res) {
       const e = ID_RE.test(id) ? readEvent(id) : null
       const say = (status, title, text) => sendHtml(res, status, () => messagePage(title, text))
       if (!e || e.gone || !keyOk(id, e, url.searchParams.get('k') ?? '')) return say(403, 'Cần nhập lại mật khẩu', 'Hãy mở lại trang album rồi nhập mật khẩu để tải ảnh.')
-      return sendPart(e, Number(url.searchParams.get('p')), e.title, res, say, url.searchParams.get('m') === '1' ? partMax : undefined)
+      const c = url.searchParams.get('c')
+      const some = c === null ? null : picks.get(c)
+      if (some !== null && !(some?.id === id && some.exp > now())) return say(403, 'Link tải đã hết hạn', 'Hãy mở lại trang album rồi chọn ảnh lại.')
+      return sendPart(some ? pick(id, some.ids) : e, Number(url.searchParams.get('p')), e.title, res, say, url.searchParams.get('m') === '1' ? partMax : undefined)
     },
 
     /** Booth xin link album cả sự kiện. Có `old` là đổi link: chuyển hết lượt chụp sang mã mới, link cũ thôi dùng được. */

@@ -351,13 +351,25 @@ describe('trang quản lý ảnh sự kiện', () => {
       const view = async (): Promise<any> => (await owner('shots', { event })).j
       const html = (await call('GET', `/e/${event}`)).j
       expect(html).toContain('Tải tất cả ảnh')
-      expect(html).toContain('id="del"')
+      expect(html).toContain('id="pick"')
       expect((await view()).event.lock).toBe('default')
       expect((await key({ password: '1234567' })).status).toBe(403)
       const { j } = await key({ password: '123456' })
       expect(j.parts).toMatchObject([{ shots: 3 }])
       expect((await key({ key: j.key, small: true })).j.parts).toMatchObject([{ shots: 3 }])
       expect((await call('GET', `/e/${event}/zip?p=1&m=1&k=${encodeURIComponent(j.key)}`)).status).toBe(200)
+
+      // Chọn vài ảnh để tải: chỉ có đúng các ảnh đó, link chỉ dùng được cho album này.
+      expect((await key({ ids: [ids[1]] })).status).toBe(403)
+      const some = (await key({ key: j.key, ids: [ids[1], ids[2], shots[0], '../x', 5] })).j
+      expect(some.parts).toMatchObject([{ shots: 2 }])
+      expect(some.items.map((x: any) => x.files)).toEqual([[{ name: 'goc.jpg', size: big.length }], [{ name: 'goc.jpg', size: big.length }]])
+      const part = async (c: string, k = j.key): Promise<globalThis.Response> => fetch(`${base}/e/${event}/zip?p=1&c=${c}&k=${encodeURIComponent(k)}`)
+      const zip = Buffer.from(await (await part(some.pick)).arrayBuffer()).toString('latin1')
+      expect(['A.jpg', 'B.jpg', 'C.jpg'].map((n) => zip.includes(n))).toEqual([false, true, true])
+      expect((await part('')).status).toBe(403)
+      expect((await part(some.pick, 'x')).status).toBe(403)
+      expect((await key({ key: j.key, ids: [] })).j.parts).toEqual([])
 
       // Xoá cần chìa khoá, chỉ xoá ảnh của đúng album, vào Thùng rác có ghi là khách xoá.
       expect((await erase({ ids: [ids[0]] })).status).toBe(403)
@@ -377,7 +389,7 @@ describe('trang quản lý ảnh sự kiện', () => {
       expect((await erase({ key: j.key, ids: [x] }, other)).status).toBe(403)
       expect((await key({ password: '123456' }, wed)).status).toBe(404)
       expect((await erase({ key: j.key, ids: shots }, wed)).status).toBe(404)
-      expect((await call('GET', `/e/${wed}`)).j).not.toContain('id="del"')
+      expect((await call('GET', `/e/${wed}`)).j).not.toContain('id="pick"')
 
       // Nhân viên đổi được, khách thì không; đổi xong chìa khoá và mật khẩu cũ hết dùng.
       await owner('accounts', { action: 'create', name: 'nv-hoa', password: 'matkhau88', staff: true })

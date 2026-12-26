@@ -696,7 +696,7 @@ export function createApp(opts) {
       return image?.length ? send(...(await faces.search(selfie[1], image))) : send(413, { error: 'Ảnh quá lớn.' })
     }
     if (unlock) {
-      const text = await readBody(req, 4000)
+      const text = await readBody(req, 80000)
       let b = {}
       try {
         b = Object(JSON.parse(text.toString('utf8')))

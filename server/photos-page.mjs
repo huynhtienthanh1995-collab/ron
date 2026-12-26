@@ -33,7 +33,7 @@ main{max-width:1500px;margin:0 auto;padding:28px max(16px,3vw) 120px;display:gri
 .shots .pic span{display:block;padding:6px 10px 8px;font-size:14px;color:var(--soft)}
 .shots label{position:absolute;top:0;left:0;width:48px;height:48px;display:grid;place-items:center;cursor:pointer}
 .shots label span{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:rgba(0,0,0,.65)}
-.shots li.on .pic{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.choosing .pic:hover{border-color:var(--acc)}.shots li.on .pic{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .bar{position:fixed;inset:auto 0 0;z-index:2;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#262322;border-top:1px solid var(--line)}
 .bar strong{margin-right:8px}
 .list{display:grid;gap:10px;max-width:900px}.item{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.item>div:first-child{flex:1 1 240px;overflow-wrap:anywhere}
@@ -503,6 +503,8 @@ function client() {
     const mine = turn
     const main = frame('')
     const picked = new Set()
+    /** Đang chọn ảnh: bấm vào ảnh là chọn hoặc bỏ chọn, không mở xem. */
+    let choosing = false
     let day = ''
     let ev = null
     let items = []
@@ -515,6 +517,7 @@ function client() {
     const acts = h('div', { class: 'row' })
     const bar = h('div', { class: 'bar', hidden: true })
     const empty = h('p', { class: 'soft', hidden: true })
+    const start = h('button', { 'data-need': true, hidden: true }, 'Chọn ảnh')
     const pick = h('input', { type: 'file', id: 'files', multiple: true, accept: 'image/jpeg,image/png', hidden: true })
     pick.onchange = () => { upload(ev, [...pick.files]); pick.value = '' }
     const own = h('div', { class: 'drop', hidden: true })
@@ -570,26 +573,32 @@ function client() {
         h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện'))
     }
     // Có ảnh mới tải lên: vẽ lại, trừ khi đang chọn ảnh hoặc đang cuộn xem trang sau.
-    uploaded = (event) => { if (mine === turn && event === id && !picked.size && items.length <= 120) load(true).catch(() => {}) }
+    uploaded = (event) => { if (mine === turn && event === id && !choosing && items.length <= 120) load(true).catch(() => {}) }
 
     const mark = () => {
       for (const li of grid.children) {
         const on = picked.has(li.dataset.id)
         li.classList.toggle('on', on)
         li.querySelector('input').checked = on
+        if (choosing) li.querySelector('.pic').setAttribute('aria-pressed', String(on))
+        else li.querySelector('.pic').removeAttribute('aria-pressed')
       }
-      bar.hidden = !picked.size
-      bar.querySelector('strong').textContent = 'Đã chọn ' + picked.size + (ev && ev.up ? ' ảnh' : ' lượt')
+      grid.classList.toggle('choosing', choosing)
+      start.textContent = choosing ? 'Thôi chọn' : 'Chọn ảnh'
+      bar.hidden = !choosing
+      bar.querySelector('strong').textContent = picked.size ? 'Đã chọn ' + picked.size + (ev && ev.up ? ' ảnh' : ' lượt') : 'Bấm vào ảnh để chọn, bấm lần nữa để bỏ chọn'
+      bar.querySelectorAll('[data-some]').forEach((b) => (b.disabled = !picked.size))
     }
     const tile = (x) => {
       const box = h('input', { type: 'checkbox', 'aria-label': 'Chọn lượt chụp lúc ' + timeOf(x.at) })
       box.onchange = () => {
         if (box.checked) picked.add(x.id)
         else picked.delete(x.id)
+        choosing = true
         mark()
       }
       return h('li', { 'data-id': x.id },
-        h('button', { class: 'pic', onclick: () => look(x) }, h('img', { src: '/a/' + x.id + '/' + x.pic, alt: 'Ảnh chụp lúc ' + timeOf(x.at), loading: 'lazy' }), h('span', {}, x.name || timeOf(x.at))),
+        h('button', { class: 'pic', onclick: () => (choosing ? box.click() : look(x)) }, h('img', { src: '/a/' + x.id + '/' + x.pic, alt: 'Ảnh chụp lúc ' + timeOf(x.at), loading: 'lazy' }), h('span', {}, x.name || timeOf(x.at))),
         h('label', {}, h('span', {}, box)))
     }
     async function load(reset) {
@@ -621,6 +630,7 @@ function client() {
       if (!(await ask('Xoá ' + list.length + unit(ev) + '?', 'Khách sẽ không mở được ảnh này nữa' + (ev.up ? '' : ', kể cả bằng mã QR đã phát') + '. Ảnh nằm trong Thùng rác 30 ngày, ' + (me.owner ? 'lấy lại được trong thời gian đó.' : 'tài khoản chính lấy lại được trong thời gian đó.') + (ev.up ? '' : ' Ảnh trên máy booth vẫn còn.'), 'Xoá'))) return false
       const r = await call('trash', { event: id, ids: list })
       list.forEach((x) => picked.delete(x))
+      if (!picked.size) choosing = false
       toast('Đã chuyển ' + r.count + unit(ev) + ' vào Thùng rác.')
       await load(true)
       return true
@@ -656,8 +666,10 @@ function client() {
         ...r.parts.map((p, i) => h('a', { class: 'btn', href: link(i) }, 'Tải phần ' + (i + 1) + ' (' + p.shots + (ev.up ? ' ảnh, ' : ' lượt, ') + size(p.size) + ')'))))
     }
     more.onclick = run(() => load(false))
-    bar.append(...[h('strong'), h('button', { class: 'pri', onclick: run(() => pack([...picked])) }, 'Tải về'), me.edit && h('button', { class: 'bad', onclick: run(() => remove([...picked])) }, 'Xoá'), h('button', { onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'), h('button', { onclick: () => { picked.clear(); mark() } }, 'Bỏ chọn')].filter(Boolean))
-    acts.append(h('button', { class: 'pri', 'data-need': true, hidden: true, onclick: run(() => pack()) }, 'Tải tất cả ảnh'), h('button', { 'data-need': true, hidden: true, onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'))
+    const quit = () => { choosing = false; picked.clear(); mark() }
+    start.onclick = () => { if (choosing) quit(); else { choosing = true; mark() } }
+    bar.append(...[h('strong'), h('button', { class: 'pri', 'data-some': true, onclick: run(() => pack([...picked])) }, 'Tải về'), me.edit && h('button', { class: 'bad', 'data-some': true, onclick: run(() => remove([...picked])) }, 'Xoá'), h('button', { onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'), h('button', { 'data-some': true, onclick: () => { picked.clear(); mark() } }, 'Bỏ chọn hết'), h('button', { onclick: quit }, 'Xong')].filter(Boolean))
+    acts.append(h('button', { class: 'pri', 'data-need': true, hidden: true, onclick: run(() => pack()) }, 'Tải tất cả ảnh'), start)
     if (me.owner) acts.append(h('button', { onclick: () => accountForm({ events: [id] }) }, 'Tạo tài khoản khách'))
     acts.append(h('button', { onclick: () => ev && copyLink(ev) }, 'Chép link album'))
     try {
