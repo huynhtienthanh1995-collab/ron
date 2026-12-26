@@ -151,13 +151,35 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 - Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi được giữ trong `docker/ronbooth-license/data/khach-gui/<tên sự kiện>/`, đặt tên theo ngày giờ, kể cả khi khách huỷ giữa chừng. Thư mục này không mở được từ web. Xoá lượt chụp trong Admin không xoá ảnh ở đây, cần xoá thì dùng File Station. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
 - Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
 
+### Trang quản lý ảnh sự kiện
+Mở `/anh` trên địa chỉ máy chủ hoặc trên tên miền trang ảnh của khách.
+
+- **Tài khoản chính:** tên đăng nhập `admin`, mật khẩu là mật khẩu quản lý. Xem, tải, xoá ảnh trên web của mọi sự kiện. Đăng nhập ở đây chỉ có quyền với ảnh, không vào được `/admin`.
+- **Khách:** mở sự kiện, bấm **Tạo tài khoản khách**, rồi gửi tên đăng nhập và mật khẩu cho khách. Khách chỉ xem và tải ảnh của sự kiện đã chọn. Sự kiện chạy nhiều booth có nhiều album, hãy đánh dấu hết các album đó.
+- **Lấy link từng sự kiện:** bấm **Chép link album** ở danh sách hoặc trong sự kiện, tài khoản khách cũng có nút này. Ai có link đều xem được album mà không cần đăng nhập.
+- **Gửi ảnh chụp thường (không phải booth):** bấm **Tạo sự kiện mới**, rồi **Tải ảnh lên** (JPG, PNG, tối đa 150 MB mỗi ảnh). File gốc giữ nguyên, khách bấm **Tải ảnh gốc** là nhận đúng file đó. Rớt mạng thì trang tự gửi tiếp; lỡ đóng trang thì chọn lại các ảnh cũ, ảnh đã có không bị tải trùng. Máy chủ ngừng nhận ảnh tải lên khi ổ đĩa còn dưới 50 GB, để dành chỗ cho booth.
+- **Khách tải tất cả hoặc xoá ảnh (chỉ sự kiện tự tạo):** trong link album có nút **Tải tất cả ảnh** và **Chọn ảnh**. Bấm **Chọn ảnh** để đánh dấu vài ảnh rồi tải hoặc xoá, bấm lại vào ảnh để bỏ chọn. Tải và xoá đều hỏi mật khẩu. Mật khẩu có sẵn là `123456`; tài khoản chính và nhân viên đổi cho từng sự kiện bằng nút **Mật khẩu cho khách**. Nhập sai 20 lần thì album khoá phần này 15 phút. Ảnh khách xoá nằm trong Thùng rác, ghi rõ **Khách xoá**. Album của booth vẫn dùng mật khẩu đặt trên booth, và khách không xoá được ảnh.
+- **Nhân viên:** vào **Tài khoản**, bấm **Tạo tài khoản**, đánh dấu **Đây là nhân viên**. Nhân viên tạo sự kiện, tải lên và xoá ảnh chụp thường của mọi sự kiện loại này; không thấy ảnh booth, không tạo được tài khoản.
+- **Thùng rác:** ảnh xoá ở đây giữ 30 ngày rồi mới mất hẳn, và vẫn chiếm chỗ trên ổ đĩa tới lúc đó; dọn ngay thì vào **Thùng rác**. Ảnh trên máy booth không bị xoá. Xoá từ booth hoặc từ mục Booth từ xa thì ảnh trên web mất hẳn ngay.
+- Ảnh của công ty mua phần mềm không hiện ở trang này, xem ở `/admin`.
+- Xoá tài khoản khách không làm hỏng link ảnh khách đã lưu: ai có link album hoặc link ảnh vẫn mở được như trước.
+
 ### Dùng tên miền riêng cho trang ảnh
 1. Trỏ tên miền phụ (vd. `anh.tenmien.vn`) về NAS, thêm chứng chỉ và một reverse proxy cho tên miền đó về cùng cổng `8787`. Reverse proxy phải giữ nguyên header Host (mặc định của Synology).
 2. Mở `/admin` bằng trình duyệt → **Khách**, nhập tên miền ở ô **Tên miền trang ảnh của khách**, bấm **Kiểm tra và lưu**. Cổng khác 443 thì ghi kèm, vd. `anh.tenmien.vn:8443`.
 
-Tên miền này chỉ mở trang ảnh, không mở trang quản lý. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
+Tên miền này chỉ mở trang ảnh và trang `/anh`, không mở trang quản lý `/admin`. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
 
 - Ổ đĩa NAS còn dưới 100 GB thì trang quản lý hiện lời nhắc. Còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
 
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh trên web (`albums`, `album-events`) và ảnh khách gửi (`khach-gui`). Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.
+
+## Tìm ảnh theo khuôn mặt
+
+Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.
+
+- Ảnh được quét ngay trên NAS trong một tiến trình phụ, ưu tiên thấp nhất, dùng một nhân CPU và khoảng 350 MB RAM. Tiến trình tự tắt sau một phút hết việc.
+- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, mỗi lần tối đa 10 ảnh; Android tải thẳng từng ảnh.
+- Selfie chỉ nằm trong bộ nhớ lúc so, không lưu. Dữ liệu khuôn mặt nằm ở `data/albums/<mã>/faces.bin`, bị xoá khi xoá ảnh (kể cả khi mới chuyển vào Thùng rác), khi bấm **Tắt**, và tự xoá sau 30 ngày.
+- Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.

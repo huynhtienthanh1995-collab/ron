@@ -29,12 +29,12 @@ async function showWeb(main) {
   try { r = await call('GET', '/api/admin/web-events') } catch { main.textContent = 'Chưa tải được, hãy mở lại mục này.'; return }
   if (!main.isConnected) return
   main.innerHTML = COMPANY ? '<div style="margin-bottom:14px">Đã dùng <b>' + size(r.used) + '</b> trên ' + size(r.quota) + '. Ảnh trên web không tự xoá, trừ booth có đặt số ngày giữ ảnh.</div><div class="albums"></div>' : '<div style="margin-bottom:14px;max-width:1080px"><div>Ổ đĩa NAS còn trống <b>' + gb(r.free) + '</b>. Ảnh trên web không tự xoá, trừ booth có đặt số ngày giữ ảnh.</div>'
-    + '<div class="small" style="margin-top:4px">Ảnh khách gửi từ điện thoại nằm trong thư mục <code>data/khach-gui</code> trên NAS, chia theo tên sự kiện.</div></div><div class="albums"></div>'
+    + '<div class="small" style="margin-top:4px">Ảnh khách gửi từ điện thoại nằm trong thư mục <code>data/khach-gui</code> trên NAS, chia theo tên sự kiện.</div><div style="margin-top:10px"><a href="/anh" target="_blank" rel="noopener" style="color:var(--acc)">Mở trang quản lý ảnh</a> để xem, tải, xoá ảnh và tạo tài khoản cho khách.</div></div><div class="albums"></div>'
   const list = main.querySelector('.albums')
   if (!r.events.length) list.innerHTML = '<div class="small">Chưa có album sự kiện nào trên web.</div>'
   for (const e of r.events) {
     const url = (r.guestUrl || location.origin) + '/e/' + e.id
-    const el = $('<div class="al"><div><b>' + esc(e.title || 'Sự kiện chưa đặt tên') + '</b><div class="small">' + e.count + ' lượt chụp' + (e.last ? ' · mới nhất ' + when(e.last) : '') + ' · ' + esc(e.booth) + (e.org ? ' · <span class="tag trial">' + esc(e.org) + '</span>' : '') + '</div></div>'
+    const el = $('<div class="al"><div><b>' + esc(e.title || 'Sự kiện chưa đặt tên') + '</b><div class="small">' + e.count + (e.up ? ' ảnh' : ' lượt chụp') + (e.last ? ' · mới nhất ' + when(e.last) : '') + ' · ' + esc(e.booth) + (e.org ? ' · <span class="tag trial">' + esc(e.org) + '</span>' : '') + '</div></div>'
       + '<span class="tag ' + (e.locked ? 'lic' : 'off') + '">' + (e.locked ? 'Cho tải tất cả, có mật khẩu' : 'Chưa cho tải tất cả') + '</span>'
       + '<div class="acts"><button data-open>Mở album</button><button data-pw>' + (e.locked ? 'Đổi mật khẩu' : 'Đặt mật khẩu tải tất cả') + '</button>' + (e.locked ? '<button data-off>Tắt tải tất cả</button>' : '') + '</div></div>').firstChild
     const set = async (password) => { try { await call('POST', '/api/admin/web-password', { id: e.id, password }) } catch { return } showWeb(main) }

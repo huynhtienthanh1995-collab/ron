@@ -10,6 +10,8 @@ import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './alb
 import { createCompanies } from './companies.mjs'
 import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
+import { createFaces, SELFIE_MAX } from './faces.mjs'
+import { createPhotos } from './photos.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createPresets } from './presets.mjs'
 import { createLockout, createRemote, isQuiet } from './remote.mjs'
@@ -88,6 +90,17 @@ export function createApp(opts) {
     used: (org) => companies.emails(org).reduce((s, e) => s + albums.used(e), guestFiles.used(org.folder)),
     oldAlbums: (email) => albums.events().filter((e) => e.email === email).length,
     left: (email, machines) => machines.forEach((m) => presets.cancel(email, m))
+  })
+  const faces = createFaces({ now, albums, runner: opts.faceRunner })
+  /** Trang quản lý ảnh sự kiện /anh: chủ phần mềm vào bằng mật khẩu quản lý, khách vào bằng tài khoản được cấp. */
+  const photos = createPhotos({
+    db, now, albums, faces, hashPw, pwOk, readBody,
+    ownerOk: (pw) => (cfg.adminHash ? pwOk(pw, cfg.adminHash) : Boolean(opts.adminPassword) && sha(pw) === sha(opts.adminPassword)),
+    ownerMark: () => sha(`anh:${cfg.adminHash ?? opts.adminPassword ?? ''}`),
+    // Ảnh của công ty mua phần mềm không hiện ở đây: chủ phần mềm mở từ trang quản lý, có ghi nhật ký cho công ty đó.
+    hidden: (email) => Boolean(companies.orgOf(email)),
+    boothName: (email, machine) => remote.nameOf(email, machine) || email || 'Ảnh tải lên',
+    guestUrl: () => cfg.guestUrl ?? ''
   })
   const overQuota = (email) => {
     const org = companies.orgOf(email)
@@ -308,10 +321,10 @@ export function createApp(opts) {
     },
     /** Album các sự kiện trên web, cho mục "Ảnh trên web". */
     async 'GET /api/admin/web-events'(_b, _viaApp, _req, scope) {
-      const name = (e) => remote.nameOf(e.email, e.machine) || e.email
+      const name = (e) => remote.nameOf(e.email, e.machine) || e.email || 'Ảnh tải lên'
       const disk = scope ? { used: companies.view(scope.org).used, quota: scope.org.quotaGb * 1e9 } : albums.disk()
       const org = (e) => (scope ? '' : companies.orgOf(e.email)?.name ?? '')
-      return [200, { ...disk, guestUrl: cfg.guestUrl ?? '', events: albums.events().filter((e) => !scope || scope.seesAlbum(e)).map((e) => ({ id: e.id, org: org(e), title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
+      return [200, { ...disk, guestUrl: cfg.guestUrl ?? '', events: albums.events().filter((e) => !scope || scope.seesAlbum(e)).map((e) => ({ id: e.id, org: org(e), up: e.up, title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
     },
     async 'POST /api/admin/web-password'(b) {
       return albums.password(null, String(b.id ?? ''), String(b.password ?? ''))
@@ -669,19 +682,28 @@ export function createApp(opts) {
     const host = hostOf(req.headers.host)
     if (req.method === 'GET' && url.pathname === '/api/guest-check') return send(200, { token: guestToken })
     const toUpload = ['GET', 'POST'].includes(req.method) && url.pathname.startsWith('/u/')
-    const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/key$/.exec(url.pathname) : null
+    const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/(key|trash)$/.exec(url.pathname) : null
+    const selfie = req.method === 'POST' ? /^\/e\/([\w-]{22})\/faces$/.exec(url.pathname) : null
+    if (photos.owns(url.pathname)) return photos.handle(req, res, url, send)
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
-    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !unlock) return albums.nothing(res)
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !unlock && !selfie) return albums.nothing(res)
     if (toUpload) return guestUpload(req, res, url, send)
+    if (selfie) {
+      res.setHeader('cache-control', 'no-store')
+      if (!faces.ready(selfie[1])) return send(404, { error: 'Album này không bật tìm theo khuôn mặt.' })
+      if (url.searchParams.get('dong-y') !== '1') return send(400, { error: 'Cần đồng ý trước khi gửi ảnh khuôn mặt.' })
+      const image = await readBody(req, SELFIE_MAX)
+      return image?.length ? send(...(await faces.search(selfie[1], image))) : send(413, { error: 'Ảnh quá lớn.' })
+    }
     if (unlock) {
-      const text = await readBody(req, 2000)
-      let password = ''
+      const text = await readBody(req, 80000)
+      let b = {}
       try {
-        password = String(JSON.parse(text.toString('utf8')).password ?? '')
+        b = Object(JSON.parse(text.toString('utf8')))
       } catch {
         /* nội dung sai: coi như chưa nhập mật khẩu */
       }
-      return send(...(await albums.unlock(unlock[1], password)))
+      return send(...(unlock[2] === 'key' ? await albums.unlock(unlock[1], b) : albums.erase(unlock[1], b)))
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
       return adminHtml(res, false)
@@ -802,6 +824,9 @@ export function createApp(opts) {
     inboxes.sweep()
     return Promise.all([presets.sweep(), albums.sweep(), measure()])
   }
+  /** Quét ảnh mới của các sự kiện đang bật tìm theo khuôn mặt. */
+  handle.faces = faces.kick
+  handle.stop = faces.stop
   return handle
 }
 
@@ -809,7 +834,7 @@ export function listen(handler, port) {
   // Booth rớt mạng giữa lúc gửi ảnh, ổ đĩa lỗi...: chỉ hỏng yêu cầu đó, không được làm tắt cả máy chủ.
   const srv = http.createServer((req, res) => {
     Promise.resolve(handler(req, res)).catch((e) => {
-      if (!req.destroyed) console.error(e)
+      if (!res.destroyed) console.error(e)
       if (res.headersSent) return res.destroy()
       res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ error: 'Lỗi máy chủ.' }))
