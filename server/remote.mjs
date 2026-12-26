@@ -75,7 +75,7 @@ export function cleanStatus(s = {}) {
 const FORWARD = new Set([
   'camera.props', 'camera.set', 'printer.sizes', 'printer.size', 'settings.get', 'settings.save', 'app.restart',
   'event.list', 'event.get', 'event.select', 'event.templates', 'event.save', 'event.image', 'event.resetPrint', 'event.remove',
-  'template.get', 'template.save', 'template.detect', 'template.overlay', 'template.remove', 'album.list', 'album.image'
+  'template.get', 'template.save', 'template.detect', 'template.overlay', 'template.remove', 'album.list', 'album.image', 'album.remove'
 ])
 /** Lệnh chỉ để đọc: không ghi nhật ký. Mở album (trang đầu) thì có ghi, vì là ảnh của khách. */
 const isQuiet = (type, a) => ['camera.props', 'printer.sizes', 'settings.get', 'event.list', 'event.get', 'template.get', 'template.detect', 'album.image'].includes(type) || (type === 'album.list' && a.page > 0)
@@ -192,6 +192,7 @@ export function createRemote({ db, now, seen = () => {}, off = () => {} }) {
     if (now() - b.seen >= ONLINE_MS) return [409, { error: 'Booth đang mất kết nối, chưa gửi được lệnh.' }]
     const clean = cleanCommand(type, args)
     if (!clean) return [400, { error: 'Lệnh không hợp lệ.' }]
+    if (type === 'album.remove' && !(b.status?.level >= 5)) return [409, { error: 'Booth cần bản RonBooth mới hơn để xoá ảnh từ xa.' }]
     expire(b)
     const key = keyOf(email, machine)
     const quiet = isQuiet(type, clean)

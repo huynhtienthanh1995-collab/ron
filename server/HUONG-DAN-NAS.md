@@ -48,7 +48,7 @@ Sau đó mở `/admin` → **Booth từ xa**, bấm vào booth:
 - **Tổng quan**: tình trạng, máy in, căn chỉnh, in thử, thông số máy ảnh (ISO, khẩu độ, tốc độ, cân bằng trắng...), cập nhật app.
 - **Khung**: thay ảnh PNG, thêm khung, kéo ô ảnh, chọn khung cho sự kiện.
 - **Sự kiện**: đổi sự kiện đang chạy, tạo, sửa, xoá.
-- **Album**: xem ảnh khách chụp. Phải bật riêng trên booth: Admin → Hệ thống → **Cho xem ảnh từ xa**.
+- **Album**: xem và xoá ảnh khách chụp. Phải bật riêng trên booth: Admin → Hệ thống → **Cho xem ảnh từ xa**.
 - **Cài đặt**: xoay/lật hình, chia sẻ QR, Wi-Fi, kiosk, mã PIN, mở lại app.
 
 - **Đổi tên** (nút cạnh tên booth): đặt tên theo địa điểm hoặc tên máy, booth đang tắt cũng đổi được. Tên này hiện ở mọi mục của trang quản lý, không đổi tên trong Windows và không hiện cho khách. Để trống thì hiện lại tên máy tính.
@@ -57,6 +57,10 @@ Bốn mục Khung, Sự kiện, Album, Cài đặt và thông số máy ảnh c�
 
 - Ảnh và file chỉ đi qua bộ nhớ của máy chủ tối đa vài phút, không ghi vào ổ đĩa. Ai có mật khẩu quản lý đều xem được album của booth đã bật.
 
+- Xoá ảnh từ xa (booth 0.1.26 trở lên): trong Album bấm **Chọn ảnh để xoá**, hoặc mở một ảnh rồi bấm **Xoá lượt này**.
+  - Trên booth: ảnh vào Thùng rác của máy, lấy lại được tới khi dọn Thùng rác.
+  - Trên web: album online và trang tải ảnh của khách bị xoá hẳn, lấy lại từ Thùng rác cũng không đưa lên lại.
+  - Bản đã chép sang album Google Drive / thư mục NAS không bị xoá, phải xoá tay ở đó.
 - Booth tự gọi ra máy chủ, không cần mở cổng ở nơi đặt booth.
 - Lệnh booth chưa nhận trong 2 phút thì tự huỷ. Mỗi lệnh chỉ giao một lần.
 - Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.

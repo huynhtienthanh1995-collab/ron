@@ -266,6 +266,19 @@ describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
     expect((await booths())[0].log.map((c: any) => c.type)).toEqual(['settings.save'])
   })
 
+  it('xoá ảnh từ xa: booth bản cũ bị từ chối, nhật ký không ghi mã lượt', async () => {
+    const args = { event: 'ev-1', sessions: ['luot-1', 'luot-2'] }
+    await poll({ enabled: true, status: status({ level: 4 }) })
+    expect(await command('album.remove', args)).toMatchObject({ status: 409, j: { error: expect.stringContaining('mới hơn') } })
+    await poll({ enabled: true, status: status({ level: 5 }) })
+    expect((await command('album.remove', args)).status).toBe(200)
+    const { j } = await poll({ enabled: true, status: status({ level: 5 }) })
+    expect(parseCommand(j.commands[0])).toEqual({ type: 'album.remove', ...args })
+    expect((await booths())[0].log[0].type).toBe('album.remove')
+    expect(db()).not.toContain('luot-1')
+    for (const sessions of [[], 'luot-1', ['../x'], [''], Array(25).fill('a')]) expect(parseCommand({ type: 'album.remove', args: { event: 'ev-1', sessions } })).toBeNull()
+  })
+
   it('file tải lên chỉ booth đó lấy được, và chỉ trong vài phút', async () => {
     const png = Buffer.from([0x89, 0x50, 0, 255, 10, 13])
     let file: Buffer | null = null

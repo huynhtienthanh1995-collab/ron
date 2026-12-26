@@ -19,6 +19,7 @@ export const editorCss = `
 .booth .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}.booth .thumbs button{padding:6px;display:flex;flex-direction:column;gap:4px;font-size:12px}.booth .thumbs img{width:100%;height:150px;object-fit:contain}
 .view{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:9;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}.view img{flex:1;min-height:0;max-width:100%;object-fit:contain}.view .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
 .view a{color:#fff}
+.booth .thumbs button.on{outline:3px solid var(--acc);outline-offset:-1px}
 @media(max-width:760px){.booth .edit{grid-template-columns:1fr}}
 `
 
@@ -365,36 +366,73 @@ function eventsPanel(getBooth) {
 function albumPanel(getBooth) {
   const p = panel(getBooth)
   let events = [], current = ''
+  /** Các lượt đang đánh dấu để xoá; null khi không ở chế độ chọn. */
+  let picked = null
+  const canRemove = () => getBooth().status.level >= 5
+  async function remove(ids, page) {
+    if (!ids.length || !confirm('Xoá ' + ids.length + ' lượt chụp?\n\nẢnh trên booth vào Thùng rác của máy đó. Ảnh trên web (album online và trang tải ảnh của khách) bị xoá hẳn, mã QR đã phát không mở được nữa.')) return
+    p.run('Đang xoá…', async () => {
+      const r = await ask(getBooth(), 'album.remove', { event: current, sessions: ids })
+      const list = async n => (await ask(getBooth(), 'album.list', { event: current, page: n })).data
+      let a = await list(page)
+      if (!a.items.length && page > 0) a = await list(page - 1)
+      draw(a)
+      return r.message
+    })
+  }
   const show = (ev, page) => p.run('Đang lấy ảnh từ booth…', async () => {
     const a = (await ask(getBooth(), 'album.list', { event: ev, page })).data
     current = ev
     draw(a)
   })
   function draw(a) {
+    picked = null
     const url = getBooth().status.albumUrl
     const w = el1('<div><div class="row"><select aria-label="Sự kiện">' + options(events.map(e => [e.id, e.name + ' (' + e.date + ')']), current) + '</select><button data-re>Tải lại</button>' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">Mở album online của sự kiện đang chạy</a>' : '') + '</div>'
-      + '<p class="small">' + a.total + ' lượt chụp. Ảnh lấy thẳng từ booth, không lưu trên NAS.</p><div class="thumbs"></div><div class="row" style="margin-top:12px"><button data-p>Trang trước</button><span class="small">' + (a.page + 1) + ' / ' + Math.max(1, a.pages) + '</span><button data-n>Trang sau</button></div></div>')
+      + '<p class="small">' + a.total + ' lượt chụp. Ảnh lấy thẳng từ booth, không lưu trên NAS.' + (canRemove() ? '' : ' Muốn xoá ảnh từ đây, booth cần cập nhật RonBooth.') + '</p>' + (canRemove() && a.items.length ? '<div class="row" style="margin-bottom:12px"><button data-pick>Chọn ảnh để xoá</button><button data-del class="bad" hidden></button></div>' : '') + '<div class="thumbs"></div><div class="row" style="margin-top:12px"><button data-p>Trang trước</button><span class="small">' + (a.page + 1) + ' / ' + Math.max(1, a.pages) + '</span><button data-n>Trang sau</button></div></div>')
     w.querySelector('select').onchange = e => show(e.target.value, 0)
     w.querySelector('[data-re]').onclick = () => show(current, a.page)
     const prev = w.querySelector('[data-p]'), next = w.querySelector('[data-n]')
     prev.disabled = a.page < 1; next.disabled = a.page + 1 >= a.pages
     prev.onclick = () => show(current, a.page - 1)
     next.onclick = () => show(current, a.page + 1)
+    const pick = w.querySelector('[data-pick]'), del = w.querySelector('[data-del]')
+    const mark = () => {
+      pick.textContent = picked ? 'Thôi chọn' : 'Chọn ảnh để xoá'
+      del.hidden = !picked
+      del.disabled = !picked || !picked.size
+      del.textContent = picked && picked.size ? 'Xoá ' + picked.size + ' lượt đã chọn' : 'Bấm vào ảnh muốn xoá'
+      w.querySelectorAll('.thumbs button').forEach((c, i) => {
+        const on = Boolean(picked && picked.has(a.items[i].id))
+        c.classList.toggle('on', on)
+        if (picked) c.setAttribute('aria-pressed', on); else c.removeAttribute('aria-pressed')
+      })
+    }
+    if (pick) {
+      pick.onclick = () => { picked = picked ? null : new Set(); mark() }
+      del.onclick = () => remove([...picked], a.page)
+    }
     for (const s of a.items) {
       const c = el1('<button><img alt="Lượt chụp ' + esc(when(s.at)) + '" src="' + picture(s.thumb) + '"><span>' + esc(when(s.at)) + '</span><span class="small">In ' + Number(s.printed) + ' tờ</span></button>')
-      c.onclick = () => view(s, 0)
+      c.onclick = () => {
+        if (!picked) return view(s, 0, a.page)
+        if (!picked.delete(s.id)) picked.add(s.id)
+        mark()
+      }
       w.querySelector('.thumbs').append(c)
     }
     p.body.replaceChildren(w)
   }
-  async function view(s, n) {
+  async function view(s, n, page) {
     document.querySelector('.view')?.remove()
-    const v = el1('<div class="view" role="dialog" aria-label="Xem ảnh"><div class="row"><button data-c>Đóng</button>' + Array.from({ length: Number(s.photos) + 1 + (s.gif ? 1 : 0) }, (_, i) => '<button data-n="' + i + '"' + (i === n ? ' class="pri"' : '') + '>' + (i > Number(s.photos) ? 'Ảnh GIF' : i ? 'Ảnh ' + i : 'Ảnh in') + '</button>').join('') + '<a data-dl hidden>Tải về</a></div><span role="status">Đang lấy ảnh từ booth…</span></div>')
+    const v = el1('<div class="view" role="dialog" aria-label="Xem ảnh"><div class="row"><button data-c>Đóng</button>' + Array.from({ length: Number(s.photos) + 1 + (s.gif ? 1 : 0) }, (_, i) => '<button data-n="' + i + '"' + (i === n ? ' class="pri"' : '') + '>' + (i > Number(s.photos) ? 'Ảnh GIF' : i ? 'Ảnh ' + i : 'Ảnh in') + '</button>').join('') + '<a data-dl hidden>Tải về</a>' + (canRemove() ? '<button data-x class="bad">Xoá lượt này</button>' : '') + '</div><span role="status">Đang lấy ảnh từ booth…</span></div>')
     const close = () => { v.remove(); document.removeEventListener('keydown', esc_) }
     const esc_ = e => { if (e.key === 'Escape') close() }
     document.addEventListener('keydown', esc_)
     v.querySelector('[data-c]').onclick = close
-    v.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { close(); view(s, Number(x.dataset.n)) })
+    v.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { close(); view(s, Number(x.dataset.n), page) })
+    const x = v.querySelector('[data-x]')
+    if (x) x.onclick = () => { close(); remove([s.id], page) }
     document.body.append(v)
     const st = v.querySelector('[role=status]')
     try {
