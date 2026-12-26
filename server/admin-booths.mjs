@@ -32,7 +32,7 @@ const CMD = {
   'settings.save': () => 'Cài đặt',
   'event.select': () => 'Đổi sự kiện', 'event.templates': () => 'Chọn khung cho sự kiện', 'event.save': () => 'Sửa sự kiện', 'event.image': () => 'Ảnh của sự kiện', 'event.resetPrint': () => 'Đặt lại số in', 'event.remove': () => 'Xoá sự kiện',
   'template.save': () => 'Sửa khung', 'template.overlay': () => 'Ảnh khung', 'template.remove': () => 'Xoá khung',
-  'album.list': () => 'Xem album'
+  'album.list': () => 'Xem album', 'album.remove': () => 'Xoá ảnh'
 }
 const ALLOW = { enabled: 'hỗ trợ từ xa', photos: 'xem ảnh từ xa', live: 'xem hình trực tiếp' }
 const ADJ = [['scale', 'Phóng (%)', 85, 110, 0.5], ['x', 'Phải (mm)', -8, 8, 0.25], ['y', 'Xuống (mm)', -8, 8, 0.25], ['gap', 'Tách dải (mm)', -4, 8, 0.25]]
@@ -58,8 +58,8 @@ function summaryHtml(b) {
   if (b.online && !s.printEnabled) warn.push('Đang tắt in')
   if (b.online && s.printLimit > 0 && s.printCount >= s.printLimit) warn.push('Hết lượt in')
   if (b.preset && ['waiting', 'running'].includes(b.preset.state)) warn.push('Có cài đặt đang chờ')
-  return '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span><b>' + esc(s.name || b.machine) + '</b>'
-    + '<span class="small grow">' + esc(b.owner || b.email) + (s.event ? ' · ' + esc(s.event) : '') + '</span>'
+  return '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span><b>' + esc(s.name || b.machine) + '</b><button class="small" data-rename>Đổi tên</button>'
+    + '<span class="small grow">' + (b.org && !COMPANY ? '<span class="tag trial">' + esc(b.org) + '</span> ' : '') + esc(b.owner || b.email) + (s.event ? ' · ' + esc(s.event) : '') + '</span>'
     + warn.map(w => '<span class="tag trial">' + w + '</span>').join('')
     + '<span class="small">' + (b.online ? 'v' + esc(s.version) : 'Lần cuối ' + when(b.seen)) + '</span>'
 }
@@ -67,7 +67,7 @@ function summaryHtml(b) {
 function infoHtml(b) {
   const s = b.status, up = s.update
   const upText = up.state === 'downloading' ? (up.progress >= 1 ? 'Đã tải xong, chờ khách chụp xong để cài' : 'Đang tải ' + Math.round(up.progress * 100) + '%') : up.state === 'installing' ? 'Đang cài, app sẽ tự mở lại' : up.state === 'available' ? 'Có bản mới ' + esc(up.latest) : up.state === 'none' ? 'Bản mới nhất' : ''
-  return '<div>Phiên bản <b>' + esc(s.version) + '</b> (' + (s.platform === 'win32' ? 'Windows' : s.platform === 'darwin' ? 'Mac' : esc(s.platform)) + ')' + (upText ? ' · ' + upText : '') + (up.error ? ' · <span class="bad">' + esc(up.error) + '</span>' : '') + '</div>'
+  return (b.label && b.host ? '<div>Tên máy tính: ' + esc(b.host) + '</div>' : '') + '<div>Phiên bản <b>' + esc(s.version) + '</b> (' + (s.platform === 'win32' ? 'Windows' : s.platform === 'darwin' ? 'Mac' : esc(s.platform)) + ')' + (upText ? ' · ' + upText : '') + (up.error ? ' · <span class="bad">' + esc(up.error) + '</span>' : '') + '</div>'
     + '<div>Đã in <b>' + s.printCount + '</b> tờ' + (s.printLimit > 0 ? ' / ' + s.printLimit : '') + ' · ' + (s.busy ? '<b>Khách đang ở màn chụp</b>' : 'Đang rảnh') + '</div>'
     + s.errors.map(e => '<div class="small bad">' + when(e.at) + ' · ' + esc(e.text) + '</div>').join('')
 }
@@ -81,6 +81,13 @@ function cameraHtml(b) {
 function logHtml(b) {
   if (!b.log.length) return '<div class="small">Chưa có thao tác nào.</div>'
   return b.log.map(c => '<div><span class="small">' + clock(c.at) + '</span> ' + esc(CMD[c.type] ? CMD[c.type](c.args) : c.type) + ': <span class="' + (c.state === 'done' ? 'good' : STATE[c.state] ? '' : 'bad') + '">' + esc(STATE[c.state] || c.message) + '</span></div>').join('')
+}
+
+async function rename(b) {
+  const v = await askText('Tên cho ' + (b.status.name || b.machine) + ': địa điểm hoặc tên máy, ví dụ "Go An Lạc" hay "Booth 1". Để trống thì hiện lại tên máy tính.', b.label)
+  if (v === null) return
+  try { await call('POST', '/api/admin/booth-name', { email: b.email, machine: b.machine, name: v }) } catch { return }
+  refreshBooths()
 }
 
 async function allow(b, what, on) {
@@ -189,10 +196,14 @@ function boothCard(key) {
     }
     q('.sub').append(t)
   }
-  let drawn = ''
+  // Nút nằm trong summary: chặn mặc định để bấm vào không mở hay đóng booth.
+  q('summary').onclick = e => { if (e.target.closest('[data-rename]')) { e.preventDefault(); rename(b) } }
+  let drawn = '', drawnSummary = ''
   el.update = nb => {
     b = nb
-    q('summary').innerHTML = summaryHtml(b)
+    // Chỉ vẽ lại khi có đổi, kẻo mất cú bấm "Đổi tên" rơi đúng lúc làm mới.
+    const top = summaryHtml(b)
+    if (top !== drawnSummary) q('summary').innerHTML = drawnSummary = top
     q('[data-info]').innerHTML = infoHtml(b)
     q('[data-allows]').innerHTML = allowHtml(b)
     q('[data-allows]').hidden = !q('[data-allows]').innerHTML
@@ -224,7 +235,7 @@ async function refreshBooths() {
   if (!main) return stopBooths()
   let j
   try {
-    const r = await fetch('/api/admin/booths', { headers: { authorization: 'Bearer ' + pw } })
+    const r = await fetch('/api/admin/booths', { headers: { authorization: auth() } })
     j = await r.json()
     if (r.status === 401 || r.status === 429) { stopBooths(); return login(j.error) }
     if (!r.ok) throw new Error(j.error)
@@ -252,7 +263,7 @@ async function refreshBooths() {
 }
 
 async function webAll(btn) {
-  if (!confirm('Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh? Booth nào không muốn dùng thì đổi lại sau trong Cài đặt của booth đó.')) return
+  if (!confirm('Chuyển mã QR của mọi booth ' + (COMPANY ? '' : 'của bạn ') + 'đang kết nối sang trang web tải ảnh? Booth nào không muốn dùng thì đổi lại sau trong Cài đặt của booth đó.')) return
   btn.disabled = true
   try {
     const { booths } = await call('POST', '/api/admin/web-all', {})
@@ -267,7 +278,7 @@ function loadBooths() {
   const app = document.getElementById('app')
   app.innerHTML = ''
   app.append(...head('booths').childNodes)
-  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div style="margin-bottom:14px"><button id="bwebgo">Dùng trang web tải ảnh cho mọi booth</button><div id="bweb" class="small" role="status" style="margin-top:6px"></div></div><div id="bidle"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
+  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div style="margin-bottom:14px"><button id="bwebgo">Dùng trang web tải ảnh cho mọi booth' + (COMPANY ? '' : ' của tôi') + '</button><div id="bweb" class="small" role="status" style="margin-top:6px"></div></div><div id="bidle"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
   document.getElementById('booths').className = ''
   document.getElementById('bwebgo').onclick = e => webAll(e.currentTarget)
   stopBooths()

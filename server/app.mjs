@@ -7,14 +7,15 @@ import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
 import { messagePage } from './album-page.mjs'
 import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './albums.mjs'
+import { createCompanies } from './companies.mjs'
 import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createPresets } from './presets.mjs'
-import { createLockout, createRemote } from './remote.mjs'
+import { createLockout, createRemote, isQuiet } from './remote.mjs'
 
 const DAY = 86400000
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_RE = /^[^\s@|]+@[^\s@|]+\.[^\s@|]+$/
 
 /** Đọc thân yêu cầu, trả về null nếu dài quá mức. */
 async function readBody(req, max) {
@@ -65,15 +66,36 @@ export function createApp(opts) {
   const cfg = db.data.config
   const remote = createRemote({ db, now, seen: (...a) => presets.seen(...a), off: (...a) => presets.off(...a) })
   const lockout = createLockout({ now })
-  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, hashPw: (p) => hashPw(p), pwOk: (p, h) => pwOk(p, h), freeBytes: opts.freeBytes, partMax: opts.partMax })
+  /** Khoá riêng cho trang của công ty mua, để họ nhập sai không khoá luôn trang của chủ phần mềm. */
+  const companyLockout = createLockout({ now })
+  const albums = createAlbums({ dir: path.join(opts.dataDir, 'albums'), eventsDir: path.join(opts.dataDir, 'album-events'), now, hashPw: (p) => hashPw(p), pwOk: (p, h) => pwOk(p, h), freeBytes: opts.freeBytes, partMax: opts.partMax, limited: (email) => Boolean(companies.orgOf(email)), over: (email) => overQuota(email) })
   const presets = createPresets({ db, dir: path.join(opts.dataDir, 'dat-san'), now, room: albums.room, remote: () => remote })
-  const inboxes = createInboxes({ now, files: createGuestFiles({ dir: path.join(opts.dataDir, 'khach-gui'), now, room: albums.room }), hold: opts.inboxHold })
+  const guestFiles = createGuestFiles({ dir: path.join(opts.dataDir, 'khach-gui'), now, room: albums.room, company: (email) => {
+    const org = companies.orgOf(email)
+    return org ? { folder: org.folder, over: overQuota(email) } : null
+  } })
+  const inboxes = createInboxes({ now, files: guestFiles, hold: opts.inboxHold })
   const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(String(pw), salt, 32).toString('hex')}`
   const pwOk = (pw, stored) => {
     const [salt, h] = String(stored).split(':')
     const a = Buffer.from(hashPw(pw, salt).split(':')[1], 'hex')
     const b = Buffer.from(h ?? '', 'hex')
     return a.length === b.length && crypto.timingSafeEqual(a, b)
+  }
+  const companies = createCompanies({
+    db, now, hashPw, pwOk, trialDays,
+    dir: path.join(opts.dataDir, 'nhat-ky-cong-ty'),
+    used: (org) => companies.emails(org).reduce((s, e) => s + albums.used(e), guestFiles.used(org.folder)),
+    oldAlbums: (email) => albums.events().filter((e) => e.email === email).length,
+    left: (email, machines) => machines.forEach((m) => presets.cancel(email, m))
+  })
+  const overQuota = (email) => {
+    const org = companies.orgOf(email)
+    return Boolean(org) && companies.full(org)
+  }
+  const measure = () => {
+    const orgs = Object.values(db.data.orgs)
+    return orgs.length ? Promise.all([albums.measure(), guestFiles.measure(orgs.map((o) => o.folder))]) : null
   }
   const sendMail = (to, subject, text) => {
     if (cfg.smtp?.user && opts.makeMailer) return opts.makeMailer(cfg.smtp)(to, subject, text)
@@ -88,14 +110,15 @@ export function createApp(opts) {
 
   /** Key cho một máy của khách: theo hạn bản quyền nếu đã mua, không thì theo hạn dùng thử. */
   function keyFor(c, machine) {
-    const licensed = c.licenseEnd !== undefined && c.licenseEnd !== null
-    const payload = { n: c.name || c.email, m: machine, e: licensed ? c.licenseEnd : c.trialEnd, i: now(), a: c.email }
+    const end = companies.licenseEnd(c)
+    const licensed = end !== null
+    const payload = { n: c.name || c.email, m: machine, e: licensed ? end : c.trialEnd, i: now(), a: c.email }
     if (!licensed) payload.t = 1
     return signKey(payload)
   }
 
   function account(c, machine) {
-    return { manager: c.machines[machine]?.manager === true, email: c.email, name: c.name, trialEnd: c.trialEnd, licenseEnd: c.licenseEnd ?? null }
+    return { manager: c.machines[machine]?.manager === true, email: c.email, name: c.name, trialEnd: c.trialEnd, licenseEnd: companies.licenseEnd(c) }
   }
 
   /** Nhận ra booth theo phiên đăng nhập: { email, machine } hoặc { error }. */
@@ -105,7 +128,7 @@ export function createApp(opts) {
     const machine = String(b?.machineCode ?? '').trim().toUpperCase()
     const m = c?.machines[machine]
     if (!m || m.tokenHash !== sha(String(b.token ?? ''))) return { error: [401, { error: 'Phiên đăng nhập không hợp lệ, đăng nhập lại.' }] }
-    if (c.disabled) return { error: [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }] }
+    if (companies.locked(c)) return { error: [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }] }
     return { email, machine }
   }
 
@@ -116,6 +139,8 @@ export function createApp(opts) {
   function webBooth(who) {
     if (who.error) return who
     const c = db.data.customers[who.email]
+    const org = companies.orgOf(who.email)
+    if (org) return org.quotaGb > 0 ? who : { error: [403, { error: 'Công ty chưa được cấp chỗ lưu ảnh trên web. Liên hệ RonBooth.' }] }
     if (c.company === true || Object.values(c.machines).some((m) => m.manager === true)) return who
     return { error: [403, { error: 'Tài khoản này chưa được đánh dấu "Máy của công ty" trên trang quản lý, mục Khách.' }] }
   }
@@ -212,16 +237,17 @@ export function createApp(opts) {
       }
       if (b.name) c.name = String(b.name).trim().slice(0, 100)
       if (b.phone) c.phone = String(b.phone).trim().slice(0, 30)
-      if (c.disabled) {
+      if (companies.locked(c)) {
         db.save()
         return [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }]
       }
-      if (!c.machines[machine] && Object.keys(c.machines).length >= (c.maxMachines ?? 1)) {
+      if (!companies.fits(c, machine)) {
         db.save()
-        return [403, { error: 'Tài khoản này đang dùng trên máy khác. Liên hệ RonBooth để thêm máy.' }]
+        return [403, { error: c.org ? 'Công ty đã dùng hết số máy được cấp. Liên hệ RonBooth để thêm máy.' : 'Tài khoản này đang dùng trên máy khác. Liên hệ RonBooth để thêm máy.' }]
       }
       const token = crypto.randomBytes(24).toString('base64url')
-      c.machines[machine] = { tokenHash: sha(token), addedAt: c.machines[machine]?.addedAt ?? now(), lastSeen: now() }
+      const { addedAt = now(), label } = c.machines[machine] ?? {}
+      c.machines[machine] = { tokenHash: sha(token), addedAt, lastSeen: now(), ...(label && { label }) }
       db.save()
       return [200, { token, key: keyFor(c, machine), account: account(c, machine) }]
     },
@@ -232,7 +258,7 @@ export function createApp(opts) {
       const machine = String(b.machineCode ?? '').trim().toUpperCase()
       const m = c?.machines[machine]
       if (!m || m.tokenHash !== sha(String(b.token ?? ''))) return [401, { error: 'Phiên đăng nhập không hợp lệ, đăng nhập lại.' }]
-      if (c.disabled) return [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }]
+      if (companies.locked(c)) return [403, { error: 'Tài khoản đã bị khoá. Liên hệ RonBooth.' }]
       m.lastSeen = now()
       db.save()
       return [200, { key: keyFor(c, machine), account: account(c, machine) }]
@@ -250,13 +276,20 @@ export function createApp(opts) {
       if (who.error) return who.error
       return [200, remote.hello(who.email, who.machine, b)]
     },
-    async 'GET /api/admin/booths'(_b, viaApp) {
+    async 'GET /api/admin/booths'(_b, viaApp, _req, scope) {
       const r = remote.list(viaApp || null)
-      return [200, { ...r, booths: r.booths.map((b) => ({ ...b, preset: presets.view(b) })) }]
+      const mine = (b) => !scope || scope.sees(b.email, b.machine)
+      return [200, { ...r, idle: r.idle.filter(mine), booths: r.booths.filter(mine).map((b) => {
+        const preset = presets.view(b)
+        const all = { ...b, org: companies.orgOf(b.email)?.name ?? '', preset }
+        if (!scope) return all
+        // Nhật ký trước khi vào công ty, và mã máy chính của chủ phần mềm, không phải của họ.
+        return { ...all, log: b.log.filter((c) => scope.since(b.email, c.at)).map(({ by: _by, ...c }) => c), preset: preset && scope.since(b.email, preset.at) ? preset : null }
+      }) }]
     },
     /** Đặt khung, màn hình chờ cho nhiều booth; booth mất mạng thì áp dụng khi có mạng lại. */
-    async 'POST /api/admin/presets'(b) {
-      return presets.set(b)
+    async 'POST /api/admin/presets'(b, _viaApp, _req, scope) {
+      return presets.set(b, scope?.org.id)
     },
     async 'POST /api/admin/preset-cancel'(b) {
       return presets.cancel(norm(b.email), String(b.machine ?? ''))
@@ -268,20 +301,28 @@ export function createApp(opts) {
     async 'POST /api/admin/booth-allow'(b, viaApp) {
       return remote.allow(viaApp || null, norm(b.email), String(b.machine ?? ''), b.what, b.on)
     },
-    async 'GET /api/admin/disk'() {
-      return [200, albums.disk()]
+    async 'GET /api/admin/disk'(_b, _viaApp, _req, scope) {
+      if (!scope) return [200, albums.disk()]
+      const [used, quota] = [companies.view(scope.org).used, scope.org.quotaGb * 1e9]
+      return [200, { used, quota, low: used >= quota * 0.9, full: used >= quota }]
     },
     /** Album các sự kiện trên web, cho mục "Ảnh trên web". */
-    async 'GET /api/admin/web-events'() {
-      const name = (e) => db.data.booths?.[`${e.email}|${e.machine}`]?.status?.name || e.email
-      return [200, { ...albums.disk(), guestUrl: cfg.guestUrl ?? '', events: albums.events().map((e) => ({ id: e.id, title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
+    async 'GET /api/admin/web-events'(_b, _viaApp, _req, scope) {
+      const name = (e) => remote.nameOf(e.email, e.machine) || e.email
+      const disk = scope ? { used: companies.view(scope.org).used, quota: scope.org.quotaGb * 1e9 } : albums.disk()
+      const org = (e) => (scope ? '' : companies.orgOf(e.email)?.name ?? '')
+      return [200, { ...disk, guestUrl: cfg.guestUrl ?? '', events: albums.events().filter((e) => !scope || scope.seesAlbum(e)).map((e) => ({ id: e.id, org: org(e), title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
     },
     async 'POST /api/admin/web-password'(b) {
       return albums.password(null, String(b.id ?? ''), String(b.password ?? ''))
     },
     /** Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh. */
-    async 'POST /api/admin/web-all'() {
-      return [200, { booths: remote.webAll((email) => !webBooth({ email }).error) }]
+    async 'POST /api/admin/web-all'(_b, _viaApp, _req, scope) {
+      // Chủ phần mềm bấm thì chỉ đổi booth của mình, không đụng tới booth của công ty mua.
+      return [200, { booths: remote.webAll((email) => !webBooth({ email }).error, (email, machine) => (scope ? scope.sees(email, machine) : !companies.orgOf(email))) }]
+    },
+    async 'POST /api/admin/booth-name'(b) {
+      return remote.rename(norm(b.email), String(b.machine ?? ''), b.name)
     },
     async 'POST /api/admin/booth-command'(b) {
       return remote.command(norm(b.email), String(b.machine ?? ''), b.type, b.args)
@@ -345,7 +386,8 @@ export function createApp(opts) {
     async 'GET /api/admin/customers'() {
       const list = Object.values(db.data.customers).map((c) => ({
         ...c,
-        machines: Object.entries(c.machines).map(([code, m]) => ({ code, addedAt: m.addedAt, lastSeen: m.lastSeen, manager: m.manager === true }))
+        orgName: companies.orgOf(c.email)?.name ?? '',
+        machines: Object.entries(c.machines).map(([code, m]) => ({ code, name: remote.nameOf(c.email, code), addedAt: m.addedAt, lastSeen: m.lastSeen, manager: m.manager === true }))
       }))
       list.sort((a, b) => b.createdAt - a.createdAt)
       return [200, { customers: list, now: now() }]
@@ -355,6 +397,8 @@ export function createApp(opts) {
     async 'POST /api/admin/update'(b) {
       const c = db.data.customers[norm(b.email)]
       if (!c) return [404, { error: 'Không có khách này.' }]
+      if (c.org && (b.company === true || b.manager === true)) return [409, { error: 'Tài khoản này thuộc công ty mua, không đặt làm máy của công ty bạn hay máy chính được.' }]
+      if (c.org && ['licenseDays', 'permanent', 'revoke', 'trialDays', 'maxMachines'].some((k) => b[k])) return [409, { error: 'Tài khoản này thuộc công ty mua: đặt hạn và số máy ở mục Công ty mua.' }]
       if (b.licenseDays) {
         const from = c.licenseEnd && c.licenseEnd > now() ? c.licenseEnd : now()
         c.licenseEnd = from + Number(b.licenseDays) * DAY
@@ -376,6 +420,52 @@ export function createApp(opts) {
       if (typeof b.note === 'string') c.note = b.note.slice(0, 500)
       db.save()
       return [200, { ok: true }]
+    },
+
+    // ---- Công ty mua phần mềm: chủ phần mềm quản lý ----
+    async 'GET /api/admin/companies'() {
+      return [200, { companies: companies.list(), now: now() }]
+    },
+    async 'POST /api/admin/company-create'(b) {
+      return companies.create(b)
+    },
+    async 'POST /api/admin/company-update'(b) {
+      const r = companies.update(b)
+      if (r[0] === 200 && b.addAccount !== undefined) void measure()
+      return r
+    },
+    async 'POST /api/admin/company-admin'(b) {
+      return companies.admin(b)
+    },
+    async 'POST /api/admin/company-log'(b) {
+      const org = companies.byId(b.id)
+      return org ? [200, { log: companies.readLog(org) }] : [404, { error: 'Không có công ty này.' }]
+    },
+    /** Chủ phần mềm mở album của công ty mua: lấy link ở đây để lần xem có trong nhật ký của công ty. */
+    async 'POST /api/admin/web-open'(b) {
+      const e = albums.events().find((x) => x.id === b.id)
+      return e ? [200, { ok: true }] : [404, { error: 'Không có album này trên web.' }]
+    },
+
+    // ---- Người quản trị của công ty mua ----
+    async 'POST /api/company/login'(b, _viaApp, req) {
+      if (companyLockout.locked(req)) return [429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' }]
+      const r = companies.login(b.email, b.password)
+      if (r[0] === 401) companyLockout.fail(req)
+      if (r[0] === 200) companyLockout.ok(req)
+      return r
+    },
+    async 'POST /api/company/logout'(_b, _viaApp, req, scope) {
+      return companies.logout(scope, companyToken(req))
+    },
+    async 'POST /api/company/password'(b, _viaApp, req, scope) {
+      if (companyLockout.locked(req)) return [429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' }]
+      const r = companies.password(scope, b.old, b.password)
+      if (r[0] === 403) companyLockout.fail(req)
+      return r
+    },
+    async 'GET /api/company/me'(_b, _viaApp, _req, scope) {
+      return [200, { company: companies.view(scope.org), log: companies.readLog(scope.org), email: scope.email, now: now() }]
     }
   }
 
@@ -469,9 +559,9 @@ export function createApp(opts) {
       res.setHeader('cache-control', 'no-store')
       return send(200, { state: r.state, message: r.message, data })
     },
-    async 'POST /api/admin/preset-file'(req, _res, _url, send) {
+    async 'POST /api/admin/preset-file'(req, _res, _url, send, scope) {
       const body = await readBody(req, 20e6)
-      return body ? send(...(await presets.upload(body))) : send(413, { error: 'File quá lớn (tối đa 20 MB).' })
+      return body ? send(...(await presets.upload(body, scope?.org.id))) : send(413, { error: 'File quá lớn (tối đa 20 MB).' })
     },
     async 'POST /api/admin/booth-file'(req, _res, url, send) {
       const body = await readBody(req, 20e6)
@@ -488,7 +578,57 @@ export function createApp(opts) {
     return !who.error && db.data.customers[who.email].machines[who.machine].manager === true ? who : null
   }
   /** Việc chỉ làm được khi vào bằng mật khẩu, để máy chính bị mất cũng không chiếm được máy chủ. */
-  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
+  const needsPassword = (path, body) => ['/api/admin/password', '/api/admin/smtp', '/api/admin/settings', '/api/admin/guest-url', '/api/admin/company-create', '/api/admin/company-admin'].includes(path) || (path === '/api/admin/update' && ('manager' in body || 'company' in body))
+
+  const companyToken = (req) => /^Company ([\w-]{20,100})$/.exec(req.headers.authorization ?? '')?.[1] ?? ''
+  const one = (scope, b) => scope.sees(norm(b.email), String(b.machine ?? ''))
+  /**
+   * Những việc người quản trị công ty mua được làm, kèm kiểm tra nội dung yêu cầu có đúng booth, album của công ty họ không.
+   * Đường nào không có ở đây thì họ không gọi được, nên thêm đường mới cho trang quản lý thì mặc định chỉ chủ phần mềm dùng.
+   * `true`: phần xử lý tự lọc theo scope.
+   */
+  const COMPANY_MAY = {
+    'GET /api/admin/booths': () => true,
+    'GET /api/admin/disk': () => true,
+    'GET /api/admin/web-events': () => true,
+    'POST /api/admin/web-all': () => true,
+    'POST /api/admin/preset-file': () => true,
+    'POST /api/admin/presets': (s, b) => Array.isArray(b.booths) && b.booths.every((x) => s.sees(x?.email, x?.machine)),
+    'POST /api/admin/preset-cancel': one,
+    'POST /api/admin/preset-retry': one,
+    'POST /api/admin/booth-command': one,
+    'POST /api/admin/booth-name': one,
+    'POST /api/admin/web-password': (s, b) => {
+      const e = albums.events().find((x) => x.id === b.id)
+      return Boolean(e) && s.seesAlbum(e)
+    },
+    'GET /api/admin/booth-live': (s, _b, url) => s.sees(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? ''),
+    'POST /api/admin/booth-file': (s, _b, url) => s.sees(norm(url.searchParams.get('email')), url.searchParams.get('machine') ?? ''),
+    'GET /api/admin/booth-result': (s, _b, url) => {
+      const t = remote.target(url.searchParams.get('id') ?? '')
+      return Boolean(t) && s.sees(t.email, t.machine)
+    }
+  }
+  const NOT_YOURS = [404, { error: 'Không tìm thấy trong công ty của bạn.' }]
+
+  /** Ghi việc vừa làm trên booth, album của công ty mua vào nhật ký công ty đó, dù người làm là chủ phần mềm hay công ty. */
+  function audit(route, b, scope) {
+    const booth = (e, m) => remote.nameOf(e, m) || m
+    const write = (email, what) => {
+      const org = companies.orgOf(email)
+      if (org) companies.log(org, scope?.email ?? 'owner', what)
+    }
+    const [email, machine] = [norm(b.email), String(b.machine ?? '')]
+    if (route === 'POST /api/admin/booth-command' && !isQuiet(b.type, b.args ?? {})) write(email, `${booth(email, machine)}: ${b.type}`)
+    if (route === 'POST /api/admin/booth-name') write(email, `Đổi tên booth thành ${booth(email, machine)}`)
+    if (route === 'POST /api/admin/presets') for (const x of b.booths) write(x.email, `${booth(x.email, x.machine)}: đặt sẵn khung, màn hình chờ`)
+    if (route === 'POST /api/admin/preset-cancel') write(email, `${booth(email, machine)}: huỷ cài đặt đang chờ`)
+    if (route === 'POST /api/admin/web-password' || route === 'POST /api/admin/web-open') {
+      const e = albums.events().find((x) => x.id === b.id)
+      if (e) write(e.email, `Album "${e.title}": ${route.endsWith('web-open') ? 'mở xem' : b.password ? 'đặt mật khẩu tải tất cả' : 'tắt tải tất cả'}`)
+    }
+    if (route === 'POST /api/admin/update') write(email, `Tài khoản ${email}: ${b.removeMachine ? `gỡ máy ${String(b.removeMachine).slice(0, 60)}` : typeof b.disabled === 'boolean' ? (b.disabled ? 'khoá' : 'mở khoá') : 'sửa'}`)
+  }
 
   let lastGood = ''
   const checkAdmin = (req) => {
@@ -505,6 +645,19 @@ export function createApp(opts) {
     const given = Buffer.from(pw)
     const want = Buffer.from(opts.adminPassword ?? '')
     return want.length > 0 && given.length === want.length && crypto.timingSafeEqual(given, want)
+  }
+
+  /** Trang quản lý hiện nội dung do booth của người khác gửi lên: chỉ chạy đúng đoạn mã của trang, chữ lạ có lọt vào cũng không chạy được. */
+  function adminHtml(res, company) {
+    const nonce = crypto.randomBytes(12).toString('base64')
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': `default-src 'none'; img-src 'self' data: blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+    })
+    res.end(adminPage(company, nonce))
   }
 
   async function handle(req, res) {
@@ -531,8 +684,10 @@ export function createApp(opts) {
       return send(...(await albums.unlock(unlock[1], password)))
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      return res.end(adminPage())
+      return adminHtml(res, false)
+    }
+    if (req.method === 'GET' && url.pathname === '/cong-ty') {
+      return adminHtml(res, true)
     }
     if (req.method === 'GET' && /^\/e\/[^/]+\/zip$/.test(url.pathname)) return albums.zip(url.pathname.split('/')[2], url, res)
     if (req.method === 'GET' && url.pathname.startsWith('/e/')) return albums.serveEvent(url, res)
@@ -594,10 +749,20 @@ export function createApp(opts) {
         return send(500, { error: 'Lỗi phát hành: ' + (e?.message ?? e) })
       }
     }
-    const fn = api[`${req.method} ${url.pathname}`] ?? raw[`${req.method} ${url.pathname}`]
+    const route = `${req.method} ${url.pathname}`
+    const fn = Object.hasOwn(api, route) ? api[route] : Object.hasOwn(raw, route) ? raw[route] : null
     if (!fn) return send(404, { error: 'Không tìm thấy.' })
-    const viaApp = (url.pathname.startsWith('/api/admin/') || url.pathname === '/api/setup') ? managerOf(req) : null
-    if (url.pathname.startsWith('/api/admin/') && !viaApp) {
+    // Yêu cầu từ trang của công ty mua: chỉ dùng quyền của phiên đó, kể cả khi máy đang gọi là máy chính.
+    let scope = null
+    if (/^Company /.test(req.headers.authorization ?? '') && url.pathname.startsWith('/api/admin/') || (url.pathname.startsWith('/api/company/') && url.pathname !== '/api/company/login')) {
+      scope = companies.session(companyToken(req))
+      if (!scope) return send(401, { error: 'Phiên đăng nhập đã hết, hãy đăng nhập lại.' })
+      if (url.pathname.startsWith('/api/admin/') && !Object.hasOwn(COMPANY_MAY, route)) return send(403, { error: 'Việc này chỉ chủ phần mềm làm được.' })
+      if (scope.must && !['/api/company/password', '/api/company/logout'].includes(url.pathname)) return send(403, { error: 'Hãy đổi mật khẩu tạm trước.', must: true })
+    }
+    const allowed = (b) => !scope || !Object.hasOwn(COMPANY_MAY, route) || COMPANY_MAY[route](scope, b, url)
+    const viaApp = !scope && (url.pathname.startsWith('/api/admin/') || url.pathname === '/api/setup') ? managerOf(req) : null
+    if (url.pathname.startsWith('/api/admin/') && !viaApp && !scope) {
       if (lockout.locked(req)) return send(429, { error: 'Nhập sai mật khẩu quá nhiều lần. Đợi 15 phút rồi thử lại.' })
       if (!checkAdmin(req)) {
         lockout.fail(req)
@@ -605,7 +770,7 @@ export function createApp(opts) {
       }
       lockout.ok(req)
     }
-    if (raw[`${req.method} ${url.pathname}`]) return fn(req, res, url, send)
+    if (Object.hasOwn(raw, route)) return allowed({}) ? fn(req, res, url, send, scope) : send(...NOT_YOURS)
     let body = {}
     if (req.method === 'POST') {
       // Tình trạng booth và nội dung sự kiện, khung dài hơn các lệnh khác.
@@ -617,9 +782,14 @@ export function createApp(opts) {
         return send(400, { error: 'JSON sai.' })
       }
     }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { error: 'JSON sai.' })
+    // Đọc thân có thể lâu: trong lúc đó công ty có thể vừa bị khoá hoặc mật khẩu vừa được cấp lại.
+    if (scope && !companies.session(companyToken(req))) return send(401, { error: 'Phiên đăng nhập đã hết, hãy đăng nhập lại.' })
+    if (!allowed(body)) return send(...NOT_YOURS)
     if (viaApp && needsPassword(url.pathname, body)) return send(403, { error: 'Việc này cần mật khẩu: mở trang quản lý bằng trình duyệt.' })
     try {
-      const [status, out] = await fn(body, viaApp, req)
+      const [status, out] = await fn(body, viaApp, req, scope)
+      if (status === 200) audit(route, body, scope)
       if (status === 200 && /^\/api\/(remote|web|license)\//.test(url.pathname)) noteBoothHost(host)
       send(status, out)
     } catch (e) {
@@ -630,7 +800,7 @@ export function createApp(opts) {
   /** Xoá ảnh của booth có đặt số ngày giữ ảnh, khi hết hạn. */
   handle.sweep = () => {
     inboxes.sweep()
-    return Promise.all([presets.sweep(), albums.sweep()])
+    return Promise.all([presets.sweep(), albums.sweep(), measure()])
   }
   return handle
 }

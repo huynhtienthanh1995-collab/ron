@@ -48,13 +48,19 @@ Sau đó mở `/admin` → **Booth từ xa**, bấm vào booth:
 - **Tổng quan**: tình trạng, máy in, căn chỉnh, in thử, thông số máy ảnh (ISO, khẩu độ, tốc độ, cân bằng trắng...), cập nhật app.
 - **Khung**: thay ảnh PNG, thêm khung, kéo ô ảnh, chọn khung cho sự kiện.
 - **Sự kiện**: đổi sự kiện đang chạy, tạo, sửa, xoá.
-- **Album**: xem ảnh khách chụp. Phải bật riêng trên booth: Admin → Hệ thống → **Cho xem ảnh từ xa**.
+- **Album**: xem và xoá ảnh khách chụp. Phải bật riêng trên booth: Admin → Hệ thống → **Cho xem ảnh từ xa**.
 - **Cài đặt**: xoay/lật hình, chia sẻ QR, Wi-Fi, kiosk, mã PIN, mở lại app.
 
-Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở lên.
+- **Đổi tên** (nút cạnh tên booth): đặt tên theo địa điểm hoặc tên máy, booth đang tắt cũng đổi được. Tên này hiện ở mọi mục của trang quản lý, không đổi tên trong Windows và không hiện cho khách. Để trống thì hiện lại tên máy tính.
+
+Bốn mục Khung, Sự kiện, Album, Cài đặt và thông số máy ảnh cần booth chạy bản 0.1.10 trở lên.
 
 - Ảnh và file chỉ đi qua bộ nhớ của máy chủ tối đa vài phút, không ghi vào ổ đĩa. Ai có mật khẩu quản lý đều xem được album của booth đã bật.
 
+- Xoá ảnh từ xa (booth 0.1.26 trở lên): trong Album bấm **Chọn ảnh để xoá**, hoặc mở một ảnh rồi bấm **Xoá lượt này**.
+  - Trên booth: ảnh vào Thùng rác của máy, lấy lại được tới khi dọn Thùng rác.
+  - Trên web: album online và trang tải ảnh của khách bị xoá hẳn, lấy lại từ Thùng rác cũng không đưa lên lại.
+  - Bản đã chép sang album Google Drive / thư mục NAS không bị xoá, phải xoá tay ở đó.
 - Booth tự gọi ra máy chủ, không cần mở cổng ở nơi đặt booth.
 - Lệnh booth chưa nhận trong 2 phút thì tự huỷ. Mỗi lệnh chỉ giao một lần.
 - Nhập sai mật khẩu quản lý 8 lần thì địa chỉ mạng đó bị khoá 15 phút.
@@ -106,6 +112,24 @@ Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ả
 - Đăng xuất rồi đăng nhập lại email trên máy đó thì phải đặt lại.
 - Đổi Gmail gửi mã, mật khẩu và chọn máy chính chỉ làm được khi mở bằng trình duyệt với mật khẩu.
 - Ai vào được Admin trên máy chính đều quản lý được khách, nên đặt PIN riêng cho máy này.
+
+## Công ty mua phần mềm
+Mở `/admin` bằng trình duyệt → **Công ty mua**.
+
+1. **Thêm công ty**: tên, email người quản trị, số máy, dung lượng ảnh. Trang hiện mật khẩu tạm một lần, chép gửi cho họ cùng địa chỉ `/cong-ty`.
+2. **Thêm tài khoản booth**: email mà booth của họ dùng để đăng nhập, chưa đăng ký cũng thêm được. Một email dùng được cho nhiều máy.
+3. Đặt hạn bản quyền. Chưa đặt thì mỗi tài khoản theo hạn riêng của nó (dùng thử hoặc đã mua).
+
+- Người quản trị công ty chỉ thấy booth, sự kiện, ảnh của công ty họ. Họ không gia hạn, thêm hay gỡ máy, thêm tài khoản hay tăng dung lượng được.
+- **Máy của công ty** ở mục Khách là máy của chính bạn, không dùng cho công ty mua.
+- Khoá công ty: người quản trị bị thoát, booth của họ ngừng dùng được khi có mạng. Link ảnh đã phát vẫn mở được.
+- Hết dung lượng: chỉ công ty đó ngừng đưa ảnh lên, booth quay về mã QR trong Wi-Fi.
+- Bạn vẫn xem được ảnh của công ty mua từ `/admin`. Mỗi lần mở album hoặc hình trực tiếp có ghi vào nhật ký mà công ty đó xem được. Mở thẳng thư mục bằng File Station thì không ghi.
+- Ảnh khách gửi từ điện thoại của họ nằm riêng trong `data/khach-gui/Công ty mua/<tên công ty>/`.
+- Thêm tài khoản đã có album thì trang hỏi có cho công ty xem album cũ không. Chọn không thì họ chỉ thấy album tạo từ lúc thêm; sự kiện đang chạy dở có album từ trước nên cũng ẩn. Album cũ vẫn tính vào dung lượng.
+- Ảnh còn trong máy booth thì ai điều khiển booth đó đều xem được. Bán hoặc chuyển máy đã dùng thì xoá sự kiện và ảnh cũ trên máy trước.
+- Tài khoản đã thuộc một công ty thì không chuyển sang công ty khác được, vì ảnh cũ đi theo tài khoản.
+- Nhật ký nằm trong `data/nhat-ky-cong-ty`.
 
 ## Trang web tải ảnh cho khách
 Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng email. Khách quét mã QR là mở được trang tải ảnh bằng 4G.

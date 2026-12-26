@@ -9,6 +9,7 @@ import { paperInches, paperLabel, QR_MM, validateSlots } from '@shared/layout'
 import { cleanAdjust } from '@shared/print-adjust'
 import { setByMain, WHAT_NAME, type RemoteState } from '@shared/remote-allow'
 import type { EventCounter } from './event-counter'
+import { removedMessage, type Removed } from './remove-sessions'
 import { editEvent, editSettings, editTemplate, GREEN_DEFAULT } from '@shared/remote-edit'
 import { ALBUM_PAGE, PAPERS, REMOTE_LEVEL, type RemoteCommand, type RemoteDrawJob, type RemoteReply, type RemoteStatus } from '@shared/remote'
 import type { BoothEvent, PaperKind, PrinterChoice, SessionRecord, Settings, Slot, Template } from '@shared/types'
@@ -35,6 +36,8 @@ interface Ctx {
   webAlbum?(eventId: string): string | null
   /** Lưu sự kiện và tạo album của sự kiện. */
   saveEvent(ev: BoothEvent): void
+  /** Đưa các lượt chụp vào Thùng rác và xoá bản trên web. */
+  removeSessions(eventId: string, ids: string[]): Promise<Removed>
   testPrint(printer: string | undefined, size: string | undefined, strip: boolean, inches: [number, number], image: string, devmode?: string): Promise<{ ok: boolean; error?: string; note?: string }>
 }
 
@@ -483,6 +486,10 @@ export class RemoteRunner {
         if (!image) throw new Error('Booth không còn ảnh này.')
         return { message: '', data: { image } }
       }
+      case 'album.remove':
+        // Người không được xem ảnh thì cũng không được xoá.
+        this.needPhotos()
+        return removedMessage(await this.c.removeSessions(this.event(cmd.event).id, cmd.sessions), store.getSettings().album.folders.some(Boolean))
       case 'camera.reconnect':
         await this.leaveBooth(cmd.force)
         return this.reconnect()
