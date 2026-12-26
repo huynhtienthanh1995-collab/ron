@@ -1,7 +1,7 @@
 {
- "id": "2026-12-26-mat-khau-khuon-mat",
+ "id": "2026-12-26-luu-anh-khuon-mat",
  "server": {
-  "commit": "ca214ed90f7b326d4d99d154c88cb1003b520d1c",
+  "commit": "fe1f22edec72f0f5515807288bc04d0433f8a00c",
   "files": {
    "Dockerfile": "74550b2fd85baa68e97f04fc0558b2d298f4d1438c3efbd1306c8e75faba3699",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -13,8 +13,8 @@
    "admin-page.mjs": "cd7d48df33a478c6ffe0e98429de34849cdadbf6dff28b2debdbccd3126638a8",
    "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
    "admin-web.mjs": "3f32023ef68ff5f7009b48697c3fbbeefc6f73c106ff9b8c4e609417b46ba1d4",
-   "album-page.mjs": "ca5acb6b153b9efd5b89adfefa642eba55d7c5be093e11189571aa59f9e22e4a",
-   "albums.mjs": "ec8acb011c0dfdc238cbe527b421241d40fe73c2876a066565151e62e92ae73a",
+   "album-page.mjs": "64276db4bcedae8df179fb586988b5a0152de48ce0db51f293fb760726faa171",
+   "albums.mjs": "6fc76ad58979f7a3b8daf57b419dc8064820e4ce0838209f304b52f119b1457f",
    "app.mjs": "e35de8704bc33b0d32c119193d0d11937b56e3c41795b7d30c2a15ebe1858980",
    "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
    "face-detect.onnx": "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
