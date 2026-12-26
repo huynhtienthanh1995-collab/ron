@@ -6,7 +6,7 @@ import { AI_TRIES, type AiStatus, type BoothEvent, type SessionRecord, type Sett
 import AiDress from '../components/AiDress'
 import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
-import ToneEditor from '../components/ToneEditor'
+import ToneEditor, { isEdited } from '../components/ToneEditor'
 import { ShareButtons } from '../components/ShareButtons'
 import { composeFinal, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
@@ -17,7 +17,7 @@ import { friendlyError } from '../lib/errors'
 import { designSize, photoRect } from '@shared/layout'
 import type { KeyOptions } from '@shared/chroma'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
-import { hasTone, NO_TONE, type Tone } from '@shared/tone'
+import { NO_TONE, type Tone } from '@shared/tone'
 import { useIdle } from '../lib/useIdle'
 
 type Step = 'template' | 'shoot' | 'upload' | 'review' | 'done'
@@ -71,7 +71,7 @@ export default function Booth(): React.JSX.Element {
   const [frameImg, setFrameImg] = useState<HTMLImageElement | null>(null)
   const [cheeseImg, setCheeseImg] = useState<string | null>(null)
   const [filter, setFilter] = useState('none')
-  // Chỉnh sáng và nhiệt độ màu sau khi chụp, theo từng ảnh. `quick` là ảnh ghép xem nhanh lúc đang kéo.
+  // Chỉnh sáng, màu, da và trang điểm sau khi chụp, theo từng ảnh. `quick` là ảnh ghép xem nhanh lúc đang kéo.
   const [tones, setTones] = useState<Tone[]>([])
   const [toning, setToning] = useState(false)
   const [quick, setQuick] = useState<string | null>(null)
@@ -399,10 +399,10 @@ export default function Booth(): React.JSX.Element {
     }
   }
 
-  // Chỉnh xong sáng và màu: ghép lại ảnh in ở độ phân giải đầy đủ.
+  // Chỉnh ảnh xong: ghép lại ảnh in ở độ phân giải đầy đủ.
   const applyTones = async (next: Tone[]): Promise<void> => {
     setToning(false)
-    if (!tpl || recomposing || (!next.some(hasTone) && !tones.some(hasTone))) return setQuick(null)
+    if (!tpl || recomposing || (!next.some(isEdited) && !tones.some(isEdited))) return setQuick(null)
     setRecomposing(true)
     try {
       setComposite(await composeFinal(tpl, photos, ev, { filter, beauty: ev?.beauty, tones: next, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
@@ -693,6 +693,8 @@ export default function Booth(): React.JSX.Element {
                 event={ev}
                 look={{ filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }}
                 tones={tones}
+                color={ev?.toneAdjust !== false}
+                beauty={ev?.makeupAdjust !== false}
                 qr={() => printUrl(tpl)}
                 onPreview={setQuick}
                 onDone={(t) => void applyTones(t)}
@@ -743,7 +745,7 @@ export default function Booth(): React.JSX.Element {
                   Bỏ ảnh AI, dùng lại ảnh gốc
                 </button>
               )}
-              {!motion && ev?.toneAdjust !== false && (
+              {!motion && (ev?.toneAdjust !== false || ev?.makeupAdjust !== false) && (
                 <button
                   disabled={busy || recomposing}
                   onClick={() => {
@@ -751,7 +753,7 @@ export default function Booth(): React.JSX.Element {
                     setToning(true)
                   }}
                 >
-                  Chỉnh sáng và màu
+                  {ev?.makeupAdjust === false ? 'Chỉnh sáng và màu' : ev?.toneAdjust === false ? 'Mịn da, trang điểm' : 'Chỉnh màu, trang điểm'}
                 </button>
               )}
               {!phone && !motion && photos.length > 1 && (

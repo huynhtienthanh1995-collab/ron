@@ -353,7 +353,11 @@ function EventsTab(): React.JSX.Element {
           <legend>Chỉnh màu và làm mịn da</legend>
           <label className="check">
             <input type="checkbox" checked={edit.toneAdjust !== false} onChange={(e) => set('toneAdjust', e.target.checked)} />
-            Nút &quot;Chỉnh sáng và màu&quot; ở màn xem lại (cứu ảnh bị tối hoặc sai màu, không đổi màu khung)
+            Cho chỉnh sáng và màu ở màn xem lại (cứu ảnh bị tối hoặc sai màu, không đổi màu khung)
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={edit.makeupAdjust !== false} onChange={(e) => set('makeupAdjust', e.target.checked)} />
+            Cho chỉnh mịn da và trang điểm ở màn xem lại (son môi, má hồng, xử lý ngay trên máy này)
           </label>
           <label>
             Bộ lọc

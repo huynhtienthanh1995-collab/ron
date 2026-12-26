@@ -114,6 +114,8 @@ export interface BoothEvent {
   beauty?: number
   /** Cho chỉnh sáng và nhiệt độ màu của ảnh ở màn xem lại (mặc định bật). */
   toneAdjust?: boolean
+  /** Cho chỉnh mịn da và trang điểm (son, má hồng) ở màn xem lại (mặc định bật). */
+  makeupAdjust?: boolean
   /** Nút "Gửi qua Zalo" ở màn cảm ơn (mặc định bật). */
   zalo?: boolean
   /** Nút AirDrop ở màn cảm ơn (chỉ Mac, mặc định bật). */
