@@ -100,6 +100,29 @@ afterEach(() => {
 })
 
 describe('hỗ trợ từ xa', () => {
+  it('đổi tên booth: hiện ở mọi mục, giữ khi booth gọi về, tắt máy và đăng nhập lại', async () => {
+    const rename = (name: unknown, machine = M, headers = {}): ReturnType<typeof call> => call('POST', '/api/admin/booth-name', { email: EMAIL, machine, name }, headers)
+    await poll({ enabled: true, status: status() })
+    t += 120000
+    expect(await rename('  Go   An Lạc ')).toMatchObject({ status: 200, j: { name: 'Go An Lạc' } })
+    expect((await booths())[0]).toMatchObject({ online: false, label: 'Go An Lạc', host: 'BOOTH-1', status: { name: 'Go An Lạc' } })
+    await poll({ enabled: true, status: status() })
+    session = await signIn(EMAIL, M)
+    await poll({ enabled: true, status: status() })
+    expect((await booths())[0].status.name).toBe('Go An Lạc')
+    expect((await call('GET', '/api/admin/customers')).j.customers[0].machines[0].name).toBe('Go An Lạc')
+    expect((await call('POST', '/api/admin/web-all', {})).j.booths[0].name).toBe('Go An Lạc')
+
+    expect((await rename('x'.repeat(61))).status).toBe(400)
+    expect((await rename(5)).status).toBe(400)
+    expect((await rename('x', 'KHAC')).status).toBe(404)
+    expect((await rename('x', 'constructor')).status).toBe(404)
+    expect((await rename('x', M, { authorization: '' })).status).toBe(401)
+
+    expect((await rename(' ')).j.name).toBe('BOOTH-1')
+    expect((await booths())[0]).toMatchObject({ label: '', status: { name: 'BOOTH-1' } })
+  })
+
   it('booth báo tình trạng, nhận lệnh và trả kết quả', async () => {
     const got: RemoteCommand[] = []
     const c = client(async (cmd) => {

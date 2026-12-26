@@ -221,7 +221,8 @@ export function createApp(opts) {
         return [403, { error: 'Tài khoản này đang dùng trên máy khác. Liên hệ RonBooth để thêm máy.' }]
       }
       const token = crypto.randomBytes(24).toString('base64url')
-      c.machines[machine] = { tokenHash: sha(token), addedAt: c.machines[machine]?.addedAt ?? now(), lastSeen: now() }
+      const { addedAt = now(), label } = c.machines[machine] ?? {}
+      c.machines[machine] = { tokenHash: sha(token), addedAt, lastSeen: now(), ...(label && { label }) }
       db.save()
       return [200, { token, key: keyFor(c, machine), account: account(c, machine) }]
     },
@@ -273,7 +274,7 @@ export function createApp(opts) {
     },
     /** Album các sự kiện trên web, cho mục "Ảnh trên web". */
     async 'GET /api/admin/web-events'() {
-      const name = (e) => db.data.booths?.[`${e.email}|${e.machine}`]?.status?.name || e.email
+      const name = (e) => remote.nameOf(e.email, e.machine) || e.email
       return [200, { ...albums.disk(), guestUrl: cfg.guestUrl ?? '', events: albums.events().map((e) => ({ id: e.id, title: e.title, count: e.count, last: e.last, locked: e.locked, booth: name(e) })) }]
     },
     async 'POST /api/admin/web-password'(b) {
@@ -282,6 +283,9 @@ export function createApp(opts) {
     /** Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh. */
     async 'POST /api/admin/web-all'() {
       return [200, { booths: remote.webAll((email) => !webBooth({ email }).error) }]
+    },
+    async 'POST /api/admin/booth-name'(b) {
+      return remote.rename(norm(b.email), String(b.machine ?? ''), b.name)
     },
     async 'POST /api/admin/booth-command'(b) {
       return remote.command(norm(b.email), String(b.machine ?? ''), b.type, b.args)
@@ -345,7 +349,7 @@ export function createApp(opts) {
     async 'GET /api/admin/customers'() {
       const list = Object.values(db.data.customers).map((c) => ({
         ...c,
-        machines: Object.entries(c.machines).map(([code, m]) => ({ code, addedAt: m.addedAt, lastSeen: m.lastSeen, manager: m.manager === true }))
+        machines: Object.entries(c.machines).map(([code, m]) => ({ code, name: remote.nameOf(c.email, code), addedAt: m.addedAt, lastSeen: m.lastSeen, manager: m.manager === true }))
       }))
       list.sort((a, b) => b.createdAt - a.createdAt)
       return [200, { customers: list, now: now() }]

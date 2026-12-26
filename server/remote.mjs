@@ -9,6 +9,7 @@ export const COMMAND_TTL = 2 * 60000
 const ANSWER_TTL = 3 * 60000
 export const ONLINE_MS = 50000
 const LOG_MAX = 50
+const LABEL_MAX = 60
 /** Ảnh, danh sách chuyển qua máy chủ chỉ giữ trong bộ nhớ chừng này rồi bỏ. */
 const KEEP_MS = 5 * 60000
 const MEMORY_MAX = 120e6
@@ -160,6 +161,14 @@ export function createRemote({ db, now, seen = () => {}, off = () => {} }) {
     }
   }
 
+  /** Tên người quản lý đặt cho máy. Lưu theo máy chứ không theo tình trạng, để booth gọi về hay đăng nhập lại không ghi đè. */
+  const labelOf = (email, machine) => db.data.customers[email]?.machines[machine]?.label ?? ''
+  /** Tên hiện ở trang quản lý: tên đã đặt, không có thì tên máy tính. Trống nếu chưa biết. */
+  const nameOf = (email, machine) => {
+    const b = booths[keyOf(email, machine)]
+    return labelOf(email, machine) || b?.status?.name || b?.idle?.name || ''
+  }
+
   const ownMain = (email) => Object.values(db.data.customers[email]?.machines ?? {}).some((m) => m.manager === true)
   /** Có máy chính được phép bật thay cho tài khoản này: máy chính cùng tài khoản, hoặc tài khoản có dấu "Máy của công ty". */
   const hasMain = (email) => ownMain(email) || (db.data.customers[email]?.company === true && Object.keys(db.data.customers).some(ownMain))
@@ -292,17 +301,31 @@ export function createRemote({ db, now, seen = () => {}, off = () => {} }) {
           if (!canAllow(by, b.email) || !b.idle || now() - b.idle.seen >= ONLINE_MS) continue
           expire(b)
           const last = b.log.find((c) => c.type === 'remote.allow' && now() - c.at < KEEP_MS)
-          idle.push({ email: b.email, owner: c.name ?? '', machine: b.machine, name: b.idle.name, version: b.idle.version, refused: b.idle.refused.includes('enabled'), last: last ? { state: last.state, message: last.message ?? '' } : null })
+          idle.push({ email: b.email, owner: c.name ?? '', machine: b.machine, name: nameOf(b.email, b.machine), version: b.idle.version, refused: b.idle.refused.includes('enabled'), last: last ? { state: last.state, message: last.message ?? '' } : null })
           continue
         }
         expire(b)
-        out.push({ email: b.email, machine: b.machine, owner: c.name ?? '', seen: b.seen, online: now() - b.seen < ONLINE_MS, canAllow: canAllow(by, b.email), status: b.status, log: b.log.slice(0, 20) })
+        out.push({ email: b.email, machine: b.machine, owner: c.name ?? '', seen: b.seen, online: now() - b.seen < ONLINE_MS, canAllow: canAllow(by, b.email), label: labelOf(b.email, b.machine), host: b.status.name, status: { ...b.status, name: nameOf(b.email, b.machine) }, log: b.log.slice(0, 20) })
       }
       out.sort((x, y) => Number(y.online) - Number(x.online) || y.seen - x.seen)
       return { booths: out, idle, now: now() }
     },
 
     command,
+    nameOf,
+
+    /** Đặt tên cho máy; trống thì dùng lại tên máy tính. Không gửi gì tới booth nên máy đang tắt cũng đổi được. */
+    rename(email, machine, label) {
+      const machines = db.data.customers[email]?.machines ?? {}
+      if (!Object.hasOwn(machines, machine)) return [404, { error: 'Không có máy này.' }]
+      if (typeof label !== 'string') return [400, { error: 'Tên không hợp lệ.' }]
+      const clean = label.normalize('NFC').replace(/\s+/g, ' ').trim()
+      if (clean.length > LABEL_MAX) return [400, { error: `Tên dài quá ${LABEL_MAX} ký tự.` }]
+      if (clean) machines[machine].label = clean
+      else delete machines[machine].label
+      db.save()
+      return [200, { name: nameOf(email, machine) || machine }]
+    },
 
     /** Tình trạng gần nhất của một booth đang bật hỗ trợ từ xa. */
     peek(email, machine) {
@@ -326,7 +349,7 @@ export function createRemote({ db, now, seen = () => {}, off = () => {} }) {
             const [status, r] = command(b.email, b.machine, 'settings.save', { value: { share: { qrSource: 'web' } } })
             if (status !== 200) skip = r.error
           }
-          return { name: st?.name || b.machine, skip }
+          return { name: nameOf(b.email, b.machine) || b.machine, skip }
         })
     },
 

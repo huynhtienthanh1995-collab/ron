@@ -51,7 +51,9 @@ Sau đó mở `/admin` → **Booth từ xa**, bấm vào booth:
 - **Album**: xem ảnh khách chụp. Phải bật riêng trên booth: Admin → Hệ thống → **Cho xem ảnh từ xa**.
 - **Cài đặt**: xoay/lật hình, chia sẻ QR, Wi-Fi, kiosk, mã PIN, mở lại app.
 
-Bốn mục sau và thông số máy ảnh cần booth chạy bản 0.1.10 trở lên.
+- **Đổi tên** (nút cạnh tên booth): đặt tên theo địa điểm hoặc tên máy, booth đang tắt cũng đổi được. Tên này hiện ở mọi mục của trang quản lý, không đổi tên trong Windows và không hiện cho khách. Để trống thì hiện lại tên máy tính.
+
+Bốn mục Khung, Sự kiện, Album, Cài đặt và thông số máy ảnh cần booth chạy bản 0.1.10 trở lên.
 
 - Ảnh và file chỉ đi qua bộ nhớ của máy chủ tối đa vài phút, không ghi vào ổ đĩa. Ai có mật khẩu quản lý đều xem được album của booth đã bật.
 
