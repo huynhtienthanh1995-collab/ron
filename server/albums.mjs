@@ -19,6 +19,8 @@ const FILES_MAX = 25
 const THUMB = 'thumb.jpg'
 /** Ảnh tải lên ở trang /anh: ảnh vừa để xem trên màn hình, file gốc giữ nguyên để tải về. */
 const VIEW = 'xem.jpg'
+/** Dữ liệu khuôn mặt của lượt (faces.mjs). Không nằm trong danh sách ảnh nên không đường nào tải về được. */
+const FACES = 'faces.bin'
 const aside = (f) => f === THUMB || f === VIEW
 export const ORIGINAL_MAX = 150e6
 const SMALL_MAX = 6e6
@@ -108,6 +110,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     fs.renameSync(metaFile(id) + '.tmp', metaFile(id))
   }
   const has = (id, name) => fs.existsSync(path.join(dir, id, name))
+  const dropFaces = (id) => fs.rmSync(path.join(dir, id, FACES), { force: true })
   const mine = (m, who) => m.email === who.email && m.machine === who.machine
 
   // ---- Album cả sự kiện: mỗi sự kiện một file, ghi các lượt chụp đã có ảnh trên web ----
@@ -500,6 +503,8 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         const m = live(x.id)
         if (!m || m.gone) continue
         write(x.id, { email: m.email, machine: m.machine, gone: 'removed', goneAt: now(), keep: m })
+        // Lấy lại từ Thùng rác thì ảnh được quét lại.
+        dropFaces(x.id)
         moved.push({ id: x.id, pic: x.pic, at: x.at, event: eventId, title: e.title, goneAt: now() })
       }
       const out = new Set(moved.map((x) => x.id))
@@ -543,6 +548,47 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     pack: (id, ids) => sizes(pick(id, ids)),
     sendPack: (id, ids, n, res, say) => sendPart(pick(id, ids), n, readEvent(id).title, res, say),
 
+    // ---- Tìm theo khuôn mặt (faces.mjs) ----
+    faceEvents() {
+      return this.events().filter((x) => readEvent(x.id)?.faces).map((x) => x.id)
+    },
+    /** Đang bật hay không, ngày tự tắt, số lượt đã quét trên tổng số. */
+    faceInfo(id) {
+      const e = readEvent(id)
+      if (!e?.faces) return { on: false }
+      const items = showing(e)
+      return { on: e.faces.until > now(), until: e.faces.until, total: items.length, done: items.filter((x) => has(x.id, FACES)).length }
+    },
+    /** Lưu lại ai bật, lúc nào: người bật đã xác nhận khách được báo và đồng ý. */
+    facesOn(id, { at, until, by }) {
+      writeEvent(id, { ...readEvent(id), faces: { at, until, by } })
+    },
+    /** Tắt là xoá hết dữ liệu khuôn mặt của sự kiện. */
+    facesOff(id) {
+      const { faces: _faces, ...e } = readEvent(id)
+      for (const x of e.items) dropFaces(x.id)
+      writeEvent(id, e)
+    },
+    faceTodo: (id) => showing(readEvent(id)).filter((x) => !has(x.id, FACES)).map((x) => x.id),
+    /** Các ảnh cần quét của một lượt; null nếu lượt không còn, sự kiện đã tắt, hoặc booth còn đang gửi ảnh lên. */
+    faceFiles(eventId, id) {
+      const m = readEvent(eventId)?.faces && live(id)
+      if (!m || m.gone || m.event !== eventId) return null
+      const here = m.files.filter((f) => has(id, f))
+      if (here.length < m.files.length && now() - m.createdAt < WAIT_MAX) return null
+      const [views, singles] = [here.filter((f) => f === VIEW), here.filter((f) => f.startsWith('anh-'))]
+      const list = views.length ? views : singles.length ? singles : here.filter((f) => f !== THUMB).slice(0, 1)
+      return list.map((f) => path.join(dir, id, f))
+    },
+    /** Bỏ kết quả nếu trong lúc quét sự kiện vừa tắt hoặc ảnh vừa bị xoá. */
+    putFaces(eventId, id, data) {
+      if (!this.faceFiles(eventId, id)) return
+      fs.writeFileSync(path.join(dir, id, `${FACES}.tmp`), data)
+      fs.renameSync(path.join(dir, id, `${FACES}.tmp`), path.join(dir, id, FACES))
+    },
+    faceShots: (id) => showing(readEvent(id)).map((x) => [x.id, path.join(dir, x.id), FACES]),
+    faceItems: (id, want) => showing(readEvent(id)).filter((x) => want.has(x.id)).map((x) => ({ id: x.id, pic: x.pic, at: x.at })),
+
     /** Đặt, đổi hoặc bỏ (chuỗi trống) mật khẩu tải tất cả. `who` null: từ trang quản lý. */
     password(who, id, password) {
       const e = ID_RE.test(id) ? readEvent(id) : null
@@ -581,7 +627,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (old && !old.gone && mine(old, who)) {
         const e = readEvent(id)
         // Giữ ngày tạo của album cũ: đổi link không làm album cũ thành album mới.
-        writeEvent(id, { ...e, createdAt: Math.min(e.createdAt, old.createdAt ?? 0), ...(old.dl && !e.dl ? { dl: old.dl } : {}), items: [...old.items, ...e.items.filter((x) => !old.items.some((y) => y.id === x.id))] })
+        writeEvent(id, { ...e, createdAt: Math.min(e.createdAt, old.createdAt ?? 0), ...(old.dl && !e.dl ? { dl: old.dl } : {}), ...(old.faces ? { faces: old.faces } : {}), items: [...old.items, ...e.items.filter((x) => !old.items.some((y) => y.id === x.id))] })
         writeEvent(oldId, { email: old.email, machine: old.machine, gone: 'replaced', goneAt: now(), to: id })
         for (const { id: s } of old.items) {
           const m = read(s)
@@ -608,7 +654,10 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       const keep = Math.min(3650, Math.max(0, Math.round(Number(b.keepDays)) || 0))
       const endsAt = old ? old.endsAt : keep ? createdAt + keep * DAY : undefined
       const event = b.event && keepEvent(who, b.event) ? String(b.event.id) : old?.event
-      if (old?.event && old.event !== event) dropItem(old.event, id)
+      if (old?.event && old.event !== event) {
+        dropItem(old.event, id)
+        dropFaces(id)
+      }
       write(id, {
         email: who.email,
         machine: who.machine,
@@ -642,6 +691,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         fs.writeFileSync(tmp, body)
         const before = sizeOf(path.join(dir, id, name))
         fs.renameSync(tmp, path.join(dir, id, name))
+        dropFaces(id)
         grow(m.email, body.length - before)
       } catch (e) {
         fs.rmSync(tmp, { force: true })
@@ -676,7 +726,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       const items = sorted(e)
       const pages = Math.max(1, Math.ceil(items.length / PER_PAGE))
       const page = Math.min(pages, Math.max(1, Math.floor(Number(url.searchParams.get('p'))) || 1))
-      return sendHtml(res, 200, (nonce) => eventPage({ id, up: e.up === true, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, items: items.slice((page - 1) * PER_PAGE, page * PER_PAGE), total: items.length, page, pages }, nonce))
+      return sendHtml(res, 200, (nonce) => eventPage({ id, up: e.up === true, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, faces: e.faces?.until > now() && items.length > 0, items: items.slice((page - 1) * PER_PAGE, page * PER_PAGE), total: items.length, page, pages }, nonce))
     },
 
     /** GET /a/<mã> và /a/<mã>/<tên ảnh>. */

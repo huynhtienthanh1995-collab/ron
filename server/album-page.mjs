@@ -23,6 +23,8 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#1a1a1a;margin-bottom:6px}
 .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
 .all{max-width:420px;margin:16px auto 0}.all form{margin-top:14px;text-align:left}.all input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}.all .main{margin:12px 0 0;text-align:center}.all #say{margin-top:12px}
+.face{max-width:460px;margin:18px auto 0}.face>div{margin-top:14px;padding:16px;border-radius:12px;background:#1c1c1c;text-align:left}.face h2,.hits h2{font-size:18px;margin:0 0 8px}.face p{font-size:15px;margin-bottom:10px}.face label.ok{display:flex;gap:12px;align-items:flex-start;padding:6px 0 14px;color:#fff;cursor:pointer}.face label.ok input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--accent)}.face #fsay{margin:14px 0 0;color:#fff}.face .btn[aria-disabled=true]{opacity:.45}.face .btn{text-align:center}
+.hits{margin-top:24px}.hits section+section{margin-top:28px}.hits .grid{margin-top:14px}.hits .rest{margin:32px 0 -8px;padding-top:20px;border-top:1px solid #333}
 .pick{position:absolute;width:1px;height:1px;opacity:0}.pick:focus-visible+.btn{outline:3px solid #fff;outline-offset:2px}
 .sent{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}.sent img{width:96px;height:96px;object-fit:cover;border-radius:8px}
 .tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
@@ -57,9 +59,116 @@ export function eventPage(e, nonce) {
   const grid = e.items.map((x) => `<li><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${time(x.at)}</a></li>`).join('')
   const pager = e.pages > 1 ? `<nav class="pager" aria-label="Chuyển trang">${e.page > 1 ? link(e.page - 1, 'Mới hơn') : ''}<span>Trang ${e.page}/${e.pages}</span>${e.page < e.pages ? link(e.page + 1, 'Cũ hơn') : ''}</nav>` : ''
   const body = `<h1>${esc(title)}</h1>${
-    e.total ? `<p>${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}. Bấm vào ảnh để xem và lưu về máy.</p>${e.download ? ALL : ''}<ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
+    e.total ? `<p>${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? FACE : ''}${e.download ? ALL : ''}<ul class="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
   }`
-  return shell(title, e.accent, body, e.download ? `<script nonce="${nonce}">(${allClient})(${JSON.stringify(e.id)})</script>` : '', true)
+  return shell(title, e.accent, body, [e.download && allClient, e.faces && faceClient].filter(Boolean).map((f) => `<script nonce="${nonce}">(${f})(${JSON.stringify(e.id)})</script>`).join(''), true)
+}
+
+/** Tìm ảnh theo khuôn mặt. Phải đồng ý thì mới chọn được ảnh; báo rõ đây là dữ liệu nhạy cảm. */
+const FACE = `<div class="face"><button class="btn main" id="fask" aria-expanded="false" aria-controls="fbox">Tìm ảnh có mặt bạn</button>
+<div id="fbox" hidden><p>Bạn gửi một ảnh selfie, trang sẽ tìm các ảnh có mặt bạn trong album này.</p>
+<p>Khuôn mặt là dữ liệu cá nhân nhạy cảm. Selfie chỉ dùng để tìm lần này, ngay trên máy chủ của đơn vị chụp ảnh, không lưu lại và không gửi cho bên khác. Bạn có thể không dùng tính năng này mà vẫn xem được cả album.</p>
+<label class="ok"><input type="checkbox" id="fok"><span>Tôi đồng ý cho quét khuôn mặt trong ảnh tôi gửi để tìm ảnh của tôi. Nếu là ảnh trẻ em, tôi là cha mẹ hoặc người giám hộ.</span></label>
+<input class="pick" type="file" id="fcam" accept="image/*" capture="user" disabled><label class="btn main" for="fcam" aria-disabled="true">Chụp selfie</label>
+<input class="pick" type="file" id="ffile" accept="image/*" disabled><label class="btn plain" for="ffile" aria-disabled="true">Chọn ảnh có sẵn</label>
+<p id="fsay" role="status"></p></div></div><div class="hits" id="hits"></div>`
+
+/** Chạy trên máy của khách. */
+function faceClient(id) {
+  const $ = (s) => document.getElementById(s)
+  const inputs = [$('fcam'), $('ffile')]
+  const show = (open) => {
+    $('fbox').hidden = !open
+    $('fask').setAttribute('aria-expanded', String(open))
+  }
+  const allow = (on) => {
+    for (const i of inputs) {
+      i.disabled = !on
+      document.querySelector('label[for=' + i.id + ']').setAttribute('aria-disabled', String(!on))
+    }
+  }
+  $('fask').onclick = () => show($('fbox').hidden)
+  // Quay lại trang bằng nút Back: trình duyệt có thể tự đánh dấu lại ô đồng ý, nên luôn bắt đầu từ chưa đồng ý.
+  addEventListener('pageshow', () => {
+    $('fok').checked = false
+    allow(false)
+  })
+  $('fok').onchange = () => allow($('fok').checked)
+  if (location.hash === '#mat') show(true)
+  /** Thu nhỏ và xoay đúng chiều ngay trên máy khách, nên thông tin kèm theo ảnh (vị trí, giờ chụp) cũng không gửi đi. */
+  async function shrink(file) {
+    const url = URL.createObjectURL(file)
+    try {
+      const img = new Image()
+      img.src = url
+      await img.decode().catch(() => {
+        throw new Error('Không đọc được ảnh này, hãy chọn ảnh khác.')
+      })
+      const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight))
+      const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(img.naturalWidth * k))
+      c.height = Math.max(1, Math.round(img.naturalHeight * k))
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+      return await new Promise((done) => c.toBlob(done, 'image/jpeg', 0.9))
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+  const time = (t) => {
+    const d = new Date(t + 7 * 3600000).toISOString()
+    return d.slice(11, 16) + ' ngày ' + d.slice(8, 10) + '/' + d.slice(5, 7)
+  }
+  function group(title, items) {
+    if (!items.length) return []
+    const box = document.createElement('section')
+    const h2 = document.createElement('h2')
+    h2.textContent = title + ' (' + items.length + ')'
+    const ul = document.createElement('ul')
+    ul.className = 'grid'
+    for (const x of items) {
+      const a = document.createElement('a')
+      a.href = '/a/' + x.id
+      const img = document.createElement('img')
+      img.src = '/a/' + x.id + '/' + x.pic
+      img.loading = 'lazy'
+      img.alt = 'Ảnh chụp lúc ' + time(x.at)
+      a.append(img, time(x.at))
+      const li = document.createElement('li')
+      li.append(a)
+      ul.append(li)
+    }
+    box.append(h2, ul)
+    return [box]
+  }
+  async function find(input) {
+    const file = input.files[0]
+    input.value = ''
+    if (!file || !$('fok').checked) return
+    allow(false)
+    $('hits').replaceChildren()
+    $('fsay').textContent = 'Đang tìm…'
+    try {
+      const r = await fetch('/e/' + id + '/faces?dong-y=1', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: await shrink(file) })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error)
+      const sure = j.items.filter((x) => x.sure)
+      const maybe = j.items.filter((x) => !x.sure)
+      const wait = j.left ? ' Còn ' + j.left + ' ảnh đang được quét, hãy tìm lại sau ít phút.' : ''
+      $('fsay').textContent = (j.items.length ? 'Đã tìm xong, xem ảnh bên dưới. Hãy thử ảnh khác nếu thấy thiếu.' : 'Chưa thấy ảnh nào có mặt bạn. Hãy thử một ảnh rõ mặt hơn, nhìn thẳng và đủ sáng.') + wait
+      $('hits').append(...group('Ảnh có mặt bạn', sure), ...group('Có thể là bạn', maybe))
+      if (j.items.length) {
+        const rest = document.createElement('h2')
+        rest.className = 'rest'
+        rest.textContent = 'Cả album'
+        $('hits').append(rest)
+      }
+      if (j.items.length) $('hits').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })
+    } catch (e) {
+      $('fsay').textContent = e instanceof TypeError || e instanceof SyntaxError ? 'Mạng yếu, hãy thử lại.' : e.message
+    }
+    allow($('fok').checked)
+  }
+  for (const i of inputs) i.onchange = () => find(i)
 }
 
 /** Nút tải tất cả ảnh, cần mật khẩu của người tổ chức. */

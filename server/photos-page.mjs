@@ -495,11 +495,46 @@ function client() {
     const pick = h('input', { type: 'file', id: 'files', multiple: true, accept: 'image/jpeg,image/png', hidden: true })
     pick.onchange = () => { upload(ev, [...pick.files]); pick.value = '' }
     const own = h('div', { class: 'drop', hidden: true })
+    const face = h('div', { class: 'item', hidden: true })
     const canDrop = (e) => ev && ev.up && me.edit && [...e.dataTransfer.types].includes('Files')
     main.ondragover = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.add('over') } }
     main.ondragleave = (e) => { if (!main.contains(e.relatedTarget)) own.classList.remove('over') }
     main.ondrop = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.remove('over'); upload(ev, [...e.dataTransfer.files]) } }
-    main.append(h('div', {}, title, meta), acts, own, days, grid, empty, more, bar)
+    main.append(h('div', {}, title, meta), acts, own, face, days, grid, empty, more, bar)
+    let again = 0
+    /** Tìm theo khuôn mặt: mọi người dùng được khi đang bật, chỉ tài khoản chính bật tắt được. */
+    const drawFaces = (f) => {
+      clearTimeout(again)
+      face.hidden = !(f.on || me.owner)
+      if (face.hidden) return
+      const busy = f.on && f.done < f.total
+      const text = !f.on ? 'Đang tắt. Khi bật, khách mở link album, gửi một ảnh selfie là thấy các ảnh có mặt mình.' : (busy ? 'Đã quét ' + f.done + '/' + f.total + unit(ev) + ', tự chạy ở nền.' : 'Đã quét xong ' + f.total + unit(ev) + '. Có ảnh mới thì tự quét thêm.') + ' Dữ liệu khuôn mặt tự xoá ngày ' + dateOf(f.until) + '.'
+      face.replaceChildren(h('div', {}, h('strong', {}, 'Tìm ảnh theo khuôn mặt'), h('p', { class: 'soft small', role: 'status' }, text), f.trouble && me.owner && h('p', { class: 'bad small' }, f.trouble)),
+        ...[f.on && h('a', { class: 'btn', href: ev.link + '#mat', target: '_blank', rel: 'noopener' }, 'Tìm bằng selfie'),
+          me.owner && f.on && h('button', { class: 'bad', onclick: run(async () => { if (await ask('Tắt tìm theo khuôn mặt?', 'Dữ liệu khuôn mặt của sự kiện này sẽ bị xoá ngay. Ảnh vẫn còn nguyên.', 'Tắt và xoá dữ liệu')) { await call('faces', { event: id, on: false }); await load(true) } }) }, 'Tắt'),
+          me.owner && !f.on && h('button', { onclick: faceForm }, 'Bật')].filter(Boolean))
+      if (busy) again = setTimeout(async () => { if (mine === turn) try { drawFaces((await call('shots', { event: id, skip: 1e9 })).faces) } catch (e) { /* lần tải sau vẽ lại */ } }, 5000)
+    }
+    function faceForm() {
+      const yes = h('input', { id: 'fy', type: 'checkbox', required: true })
+      const say = h('p', { class: 'bad', role: 'alert' })
+      const form = h('form', { class: 'form' }, h('h2', {}, 'Bật tìm ảnh theo khuôn mặt'),
+        h('p', {}, 'Máy chủ sẽ quét khuôn mặt của mọi người trong ảnh của sự kiện này. Đây là dữ liệu cá nhân nhạy cảm, pháp luật yêu cầu người trong ảnh phải được báo và đồng ý.'),
+        h('p', { class: 'soft small' }, 'Ảnh được quét ngay trên NAS, không gửi ra ngoài. Dữ liệu khuôn mặt mất theo khi bạn xoá ảnh, tắt tính năng này, hoặc sau 30 ngày.'),
+        h('label', { class: 'check' }, yes, 'Khách trong ảnh đã được báo và đồng ý, trẻ em thì cha mẹ đồng ý.'), say,
+        h('div', { class: 'row' }, h('button', { class: 'pri' }, 'Bật và quét ảnh'), h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
+      form.onsubmit = async (e) => {
+        e.preventDefault()
+        try {
+          await call('faces', { event: id, on: true, agreed: yes.checked })
+          d.close()
+          await load(true)
+        } catch (err) {
+          say.textContent = err.message
+        }
+      }
+      const d = dialog('', form)
+    }
     /** Ô tải ảnh lên và các nút chỉ có ở sự kiện tự tạo. */
     const drawOwn = () => {
       own.hidden = !(ev.up && me.edit)
@@ -544,6 +579,7 @@ function client() {
       title.textContent = titleOf(ev)
       meta.textContent = [ev.count + unit(ev), ev.booth].filter(Boolean).join(' · ')
       drawOwn()
+      drawFaces(r.faces)
       const chip = (value, text) => h('button', { 'aria-pressed': String(day === value), onclick: run(async () => { day = value; picked.clear(); await load(true) }) }, text)
       days.hidden = r.days.length < 2
       days.replaceChildren(chip('', 'Tất cả'), ...r.days.map((d) => chip(d.day, d.day.split('-').reverse().slice(0, 2).join('/') + ' (' + d.count + ')')))

@@ -30,7 +30,7 @@ const cleanName = (v) => String(v ?? '').trim().toLowerCase().slice(0, 60)
  * opts: db, now(), albums, hashPw(), pwOk(), readBody(), ownerOk(mật khẩu), ownerMark() đổi khi mật khẩu quản lý đổi,
  * hidden(email) tài khoản booth không hiện ở đây, boothName(email, machine), guestUrl().
  */
-export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl }) {
+export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl }) {
   const data = (db.data.photos ??= { accounts: {}, owner: [] })
   const { accounts } = data
   const account = (name) => (Object.hasOwn(accounts, name) ? accounts[name] : null)
@@ -145,7 +145,7 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
       const id = open(who, b.event)
       if (!id) return NO_EVENT
       const day = /^\d{4}-\d\d-\d\d$/.test(b.day) ? b.day : ''
-      return [200, { event: info(id, who), ...(await albums.shots(id, { day, skip: Math.max(0, Math.floor(Number(b.skip)) || 0) })) }]
+      return [200, { event: info(id, who), faces: faces.info(id), ...(await albums.shots(id, { day, skip: Math.max(0, Math.floor(Number(b.skip)) || 0) })) }]
     },
     /** Tạo link tải tạm: trình duyệt tải file lớn bằng link thường nên không gửi kèm được phiên đăng nhập. */
     async 'POST zip'(b, who) {
@@ -182,6 +182,13 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
     }
   }
   const ownerApi = {
+    /** Bật hoặc tắt tìm theo khuôn mặt. Bật cần xác nhận khách trong ảnh đã được báo và đồng ý. */
+    async 'POST faces'(b, who) {
+      const id = open(who, b.event)
+      if (!id) return NO_EVENT
+      if (b.on === true && b.agreed !== true) return [400, { error: 'Hãy xác nhận khách đã được báo và đồng ý.' }]
+      return faces.turn(id, b.on === true, who.name)
+    },
     async 'GET trash'() {
       return [200, { items: albums.trashed() }]
     },
@@ -245,7 +252,7 @@ export function createPhotos({ db, now, albums, hashPw, pwOk, readBody, ownerOk,
       if (Object.hasOwn(staffApi, name)) return who.owner || who.staff ? send(...(await staffApi[name](body, who))) : send(403, { error: 'Tài khoản này không được làm việc này.' })
       if (!Object.hasOwn(ownerApi, name)) return send(404, { error: 'Không tìm thấy.' })
       if (!who.owner) return send(403, { error: 'Việc này chỉ tài khoản chính làm được.' })
-      return send(...(await ownerApi[name](body)))
+      return send(...(await ownerApi[name](body, who)))
     }
   }
 }
