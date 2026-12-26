@@ -27,7 +27,7 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
 .all{max-width:420px;margin:16px auto 0}.all form{margin-top:14px;text-align:left}.all input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}.all .main{margin:12px 0 0;text-align:center}.all #say{margin-top:12px}
 .face{max-width:460px;margin:18px auto 0}.face>div{margin-top:14px;padding:16px;border-radius:12px;background:#1c1c1c;text-align:left}.face h2,.hits h2{font-size:18px;margin:0 0 8px}.face p{font-size:15px;margin-bottom:10px}.face label.ok{display:flex;gap:12px;align-items:flex-start;padding:6px 0 14px;color:#fff;cursor:pointer}.face label.ok input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--accent)}.face #fsay{margin:14px 0 0;color:#fff}.face .btn[aria-disabled=true]{opacity:.45}.face .btn{text-align:center}
-.hits{margin-top:24px}.hits section+section{margin-top:28px}.hits .grid{margin-top:14px}.hits .rest{margin:32px 0 -8px;padding-top:20px;border-top:1px solid #333}
+.hits{margin-top:24px}.hits section+section{margin-top:28px}.hits .grid{margin-top:14px}.hits li label{position:absolute;top:0;left:0;width:48px;height:48px;display:grid;place-items:center;cursor:pointer}.hits input{width:26px;height:26px;margin:0;accent-color:var(--accent)}.save{max-width:460px;margin:0 auto 24px}.hits .rest{margin:32px 0 -8px;padding-top:20px;border-top:1px solid #333}
 .pick{position:absolute;width:1px;height:1px;opacity:0}.pick:focus-visible+.btn{outline:3px solid #fff;outline-offset:2px}
 .sent{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}.sent img{width:96px;height:96px;object-fit:cover;border-radius:8px}
 .tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
@@ -64,7 +64,7 @@ export function eventPage(e, nonce) {
   const body = `<h1>${esc(title)}</h1>${
     e.total ? `<p>${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? FACE : ''}${e.download ? all(e.up) : ''}<ul class="grid" id="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
   }`
-  return shell(title, e.accent, body, [e.download && allClient, e.faces && faceClient].filter(Boolean).map((f) => `<script nonce="${nonce}">(${f})(${JSON.stringify(e.id)})</script>`).join(''), true)
+  return shell(title, e.accent, body, [e.download && allClient, e.faces && faceClient].filter(Boolean).map((f) => `<script nonce="${nonce}">(${f})(${JSON.stringify(e.id)}, (${device})())</script>`).join(''), true)
 }
 
 /** Tìm ảnh theo khuôn mặt. Phải đồng ý thì mới chọn được ảnh; báo rõ đây là dữ liệu nhạy cảm. */
@@ -77,7 +77,7 @@ const FACE = `<div class="face"><button class="btn main" id="fask" aria-expanded
 <p id="fsay" role="status"></p></div></div><div class="hits" id="hits"></div>`
 
 /** Chạy trên máy của khách. */
-function faceClient(id) {
+function faceClient(id, { ios, canShare }) {
   const $ = (s) => document.getElementById(s)
   const inputs = [$('fcam'), $('ffile')]
   const show = (open) => {
@@ -121,7 +121,117 @@ function faceClient(id) {
     const d = new Date(t + 7 * 3600000).toISOString()
     return d.slice(11, 16) + ' ngày ' + d.slice(8, 10) + '/' + d.slice(5, 7)
   }
-  function group(title, items) {
+  // ---- Lưu các ảnh tìm được về máy ----
+  /** iPhone nhận ảnh qua bảng chia sẻ, phải tải sẵn vào bộ nhớ: chia phần để máy yếu không bị đầy. */
+  const PART_FILES = 10
+  const PART_BYTES = 60e6
+  /** Đổi lựa chọn hoặc tìm lại thì tăng, để việc chuẩn bị ảnh còn dở của lần trước tự dừng. */
+  let turn = 0
+  async function fetchFile(x) {
+    for (let i = 0; ; i++) {
+      try {
+        const r = await fetch(x.url)
+        if (!r.ok) throw new Error('http')
+        const b = await r.blob()
+        return new File([b], x.name, { type: b.type })
+      } catch (e) {
+        if (i >= 2) throw e
+        await new Promise((done) => setTimeout(done, 1500))
+      }
+    }
+  }
+  function saver(items) {
+    const box = document.createElement('div')
+    box.className = 'save'
+    const go = document.createElement('button')
+    go.className = 'btn main'
+    const tip = document.createElement('p')
+    tip.className = 'tip'
+    tip.setAttribute('role', 'status')
+    box.append(go, tip)
+    const chosen = () => items.filter((x) => x.on).flatMap((x) => x.files.map((f, i) => ({ url: '/a/' + x.id + '/' + f.name, size: f.size, name: 'anh-' + new Date(x.at + 7 * 3600000).toISOString().slice(0, 19).replace(/\D/g, '') + '-' + x.id.slice(0, 4) + '-' + (i + 1) + (f.name.endsWith('.png') ? '.png' : '.jpg') })))
+    function reset() {
+      const mine = ++turn
+      const list = chosen()
+      go.disabled = !list.length
+      go.textContent = list.length ? 'Lưu ' + list.length + ' ảnh về máy' : 'Chưa chọn ảnh nào'
+      if (ios && !canShare) {
+        go.hidden = true
+        tip.textContent = 'Muốn lưu hết một lần, hãy mở link album này bằng Safari (iOS 17 trở lên). Ở đây, bạn bấm vào từng ảnh rồi nhấn giữ để lưu.'
+        return
+      }
+      tip.textContent = 'Đánh dấu hoặc bỏ dấu ở góc ảnh để chọn ảnh cần lưu.'
+      go.onclick = () => (ios ? prepare(split(list), 0, mine) : download(list, mine))
+    }
+    function split(list) {
+      const parts = []
+      let bytes = 0
+      for (const x of list) {
+        const last = parts[parts.length - 1]
+        if (last && last.length < PART_FILES && bytes + x.size <= PART_BYTES) {
+          last.push(x)
+          bytes += x.size
+        } else {
+          parts.push([x])
+          bytes = x.size
+        }
+      }
+      return parts
+    }
+    /** iPhone: tải sẵn một phần, rồi chờ khách bấm, vì bảng chia sẻ chỉ mở được ngay trong lúc bấm. */
+    async function prepare(parts, n, mine) {
+      const files = []
+      const part = parts.length > 1 ? ' (phần ' + (n + 1) + '/' + parts.length + ')' : ''
+      go.disabled = true
+      try {
+        for (const x of parts[n]) {
+          go.textContent = 'Đang chuẩn bị ảnh ' + (files.length + 1) + '/' + parts[n].length + part + '…'
+          files.push(await fetchFile(x))
+          if (mine !== turn) return
+        }
+      } catch (e) {
+        if (mine !== turn) return
+        go.disabled = false
+        go.textContent = 'Thử lại' + part
+        go.onclick = () => prepare(parts, n, mine)
+        tip.textContent = 'Mạng yếu, chưa tải đủ ảnh.'
+        return
+      }
+      go.disabled = false
+      go.textContent = 'Bấm để lưu ' + files.length + ' ảnh' + part
+      tip.textContent = 'Bấm nút, rồi chọn Lưu ' + (files.length > 1 ? files.length + ' hình ảnh' : 'hình ảnh') + '. Ảnh sẽ vào ứng dụng Ảnh.'
+      go.onclick = () => {
+        navigator.share({ files }).then(() => {
+          if (mine !== turn) return
+          if (n + 1 < parts.length) return prepare(parts, n + 1, mine)
+          reset()
+          tip.textContent = 'Xong. Hãy mở ứng dụng Ảnh để xem.'
+        }).catch((e) => {
+          if (mine === turn && !(e && e.name === 'AbortError')) tip.textContent = 'Chưa mở được bảng lưu ảnh, hãy bấm lại.'
+        })
+      }
+    }
+    async function download(list, mine) {
+      go.disabled = true
+      tip.textContent = 'Nếu trình duyệt hỏi, hãy cho phép tải nhiều file.'
+      for (let i = 0; i < list.length; i++) {
+        go.textContent = 'Đang tải ' + (i + 1) + '/' + list.length + '…'
+        const a = document.createElement('a')
+        a.href = list[i].url + '?dl=1'
+        a.download = list[i].name
+        document.body.append(a)
+        a.click()
+        a.remove()
+        await new Promise((r) => setTimeout(r, 700))
+        if (mine !== turn) return
+      }
+      reset()
+      tip.textContent = 'Đã gửi ' + list.length + ' ảnh vào mục Tải về, ảnh lớn có thể cần thêm ít phút. Nếu đang xem trong Zalo mà không tải được, hãy mở link này bằng Chrome.'
+    }
+    reset()
+    return { box, reset }
+  }
+  function group(title, items, changed) {
     if (!items.length) return []
     const box = document.createElement('section')
     const h2 = document.createElement('h2')
@@ -137,7 +247,14 @@ function faceClient(id) {
       img.alt = 'Ảnh chụp lúc ' + time(x.at)
       a.append(img, time(x.at))
       const li = document.createElement('li')
-      li.append(a)
+      const tick = document.createElement('label')
+      const check = Object.assign(document.createElement('input'), { type: 'checkbox', checked: x.on, onchange: () => {
+        x.on = check.checked
+        changed()
+      } })
+      check.setAttribute('aria-label', 'Chọn để lưu: ' + img.alt)
+      tick.append(check)
+      li.append(a, tick)
       ul.append(li)
     }
     box.append(h2, ul)
@@ -148,6 +265,7 @@ function faceClient(id) {
     input.value = ''
     if (!file || !$('fok').checked) return
     allow(false)
+    turn++
     $('hits').replaceChildren()
     $('fsay').textContent = 'Đang tìm…'
     try {
@@ -158,7 +276,10 @@ function faceClient(id) {
       const maybe = j.items.filter((x) => !x.sure)
       const wait = j.left ? ' Còn ' + j.left + ' ảnh đang được quét, hãy tìm lại sau ít phút.' : ''
       $('fsay').textContent = (j.items.length ? 'Đã tìm xong, xem ảnh bên dưới. Hãy thử ảnh khác nếu thấy thiếu.' : 'Chưa thấy ảnh nào có mặt bạn. Hãy thử một ảnh rõ mặt hơn, nhìn thẳng và đủ sáng.') + wait
-      $('hits').append(...group('Ảnh có mặt bạn', sure), ...group('Có thể là bạn', maybe))
+      // Nhóm "Có thể là bạn" hay có người khác: để khách tự chọn.
+      j.items.forEach((x) => (x.on = x.sure))
+      const save = j.items.length ? saver(j.items) : null
+      $('hits').append(...(save ? [save.box] : []), ...group('Ảnh có mặt bạn', sure, () => save.reset()), ...group('Có thể là bạn', maybe, () => save.reset()))
       if (j.items.length) {
         const rest = document.createElement('h2')
         rest.className = 'rest'
@@ -348,29 +469,33 @@ export function albumPage(a, nonce) {
 ${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang tự cập nhật.</p>' : ''}`
       : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
   }${until && a.ready.length ? `<p class="foot">Ảnh được giữ đến ngày ${until}. Hãy lưu về máy trước ngày đó.</p>` : ''}</div>`
-  return shell(title, a.accent, body, `<script nonce="${nonce}">(${client})(${JSON.stringify(a.id)})</script>`)
+  return shell(title, a.accent, body, `<script nonce="${nonce}">(${client})(${JSON.stringify(a.id)}, (${device})())</script>`)
 }
 
-/** Chạy trên điện thoại của khách. */
-function client(id) {
-  const $ = (s) => document.getElementById(s)
-  const names = () => ($('m').dataset.files || '').split(' ').filter(Boolean)
+/** Máy của khách lưu ảnh được bằng cách nào. Chạy trên máy của khách. */
+function device() {
   // Trang web không được ghi thẳng vào thư viện ảnh. iPhone: tải về thì ảnh vào ứng dụng Tệp, nên phải mở bảng
   // chia sẻ, trong đó có mục "Lưu hình ảnh". Android: tải về là ảnh hiện trong thư viện.
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   const phone = ios || /Android/.test(navigator.userAgent)
   // iOS 16 mở được bảng chia sẻ nhưng thiếu mục Lưu hình ảnh (lỗi WebKit 255544): chỉ cho nhấn giữ ảnh.
   const old = ios && Number((/(?:OS |Version\/)(\d+)/.exec(navigator.userAgent) || [])[1]) < 17
+  let canShare = false
+  try {
+    canShare = phone && !old && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] })
+  } catch (e) {
+    /* trình duyệt không có bảng chia sẻ */
+  }
+  return { ios, canShare }
+}
+
+/** Chạy trên điện thoại của khách. */
+function client(id, { ios, canShare }) {
+  const $ = (s) => document.getElementById(s)
+  const names = () => ($('m').dataset.files || '').split(' ').filter(Boolean)
   const HOLD = 'Nhấn giữ ảnh, rồi chọn Lưu vào Ảnh (hoặc Lưu hình ảnh).'
   /** Ảnh đã tải sẵn. Phải có trước khi bấm: iPhone chỉ mở bảng chia sẻ ngay trong lúc bấm. */
   const ready = new Map()
-  const canShare = (() => {
-    try {
-      return phone && !old && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] })
-    } catch (e) {
-      return false
-    }
-  })()
   const tip = (t) => ($('tip').textContent = t)
   async function load(n) {
     for (let i = 0; i < 3 && !ready.has(n); i++) {

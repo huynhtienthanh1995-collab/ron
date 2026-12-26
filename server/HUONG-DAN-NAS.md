@@ -180,5 +180,6 @@ Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh tr�
 Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.
 
 - Ảnh được quét ngay trên NAS trong một tiến trình phụ, ưu tiên thấp nhất, dùng một nhân CPU và khoảng 350 MB RAM. Tiến trình tự tắt sau một phút hết việc.
+- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, mỗi lần tối đa 10 ảnh; Android tải thẳng từng ảnh.
 - Selfie chỉ nằm trong bộ nhớ lúc so, không lưu. Dữ liệu khuôn mặt nằm ở `data/albums/<mã>/faces.bin`, bị xoá khi xoá ảnh (kể cả khi mới chuyển vào Thùng rác), khi bấm **Tắt**, và tự xoá sau 30 ngày.
 - Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.

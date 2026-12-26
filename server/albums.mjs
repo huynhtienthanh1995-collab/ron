@@ -599,7 +599,8 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       fs.renameSync(path.join(dir, id, `${FACES}.tmp`), path.join(dir, id, FACES))
     },
     faceShots: (id) => showing(readEvent(id)).map((x) => [x.id, path.join(dir, x.id), FACES]),
-    faceItems: (id, want) => showing(readEvent(id)).filter((x) => want.has(x.id)).map((x) => ({ id: x.id, pic: x.pic, at: x.at })),
+    /** `files`: các ảnh để khách lưu về máy, không gồm ảnh động (lẫn GIF thì iPhone không lưu cả loạt được). */
+    faceItems: (id, want) => showing(readEvent(id)).filter((x) => want.has(x.id)).map((x) => ({ id: x.id, pic: x.pic, at: x.at, files: (read(x.id)?.files ?? []).filter((f) => !aside(f) && !f.endsWith('.gif') && has(x.id, f)).map((f) => ({ name: f, size: sizeOf(path.join(dir, x.id, f)) })) })),
 
     /** Đặt, đổi hoặc bỏ (chuỗi trống) mật khẩu tải tất cả. `who` null: từ trang quản lý. */
     password(who, id, password) {

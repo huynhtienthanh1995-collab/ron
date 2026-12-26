@@ -114,6 +114,7 @@ describe('tìm ảnh theo khuôn mặt', () => {
     const { status, j } = await selfie()
     expect(status).toBe(200)
     expect(j.items.map((x: any) => [x.id, x.sure])).toEqual([[shots[2], true], [shots[0], false]])
+    expect(j.items[0].files).toEqual([{ name: 'goc.jpg', size: JPEG.length }])
     expect(files()).toBe(before)
     problem = 'many'
     expect((await selfie()).status).toBe(422)
