@@ -10,7 +10,7 @@ export function wantsFrameGif(ev: Pick<BoothEvent, 'frameGif'> | null, photos: s
 }
 
 /**
- * GIF nối lần lượt các ảnh đã chụp cho khung, cùng bộ lọc, làm mịn da và phông xanh như ảnh in.
+ * GIF nối lần lượt các ảnh đã chụp cho khung, cùng chỉnh sáng, bộ lọc, làm mịn da và phông xanh như ảnh in.
  * Tỉ lệ theo ảnh phủ của ảnh động (nếu có), không thì theo ô ảnh đầu tiên, đúng phần khách thấy lúc canh dáng.
  */
 export async function buildFrameGif(tpl: Template, photos: string[], ev: Pick<BoothEvent, 'motionOverlayPath'> | null, look: Look): Promise<string> {
@@ -21,8 +21,9 @@ export async function buildFrameGif(tpl: Template, photos: string[], ev: Pick<Bo
   const aspect = overlay ? overlay.naturalWidth / overlay.naturalHeight : (s.w * d.width) / (s.h * d.height)
   const { width, height } = gifSize(aspect, GIF_PIXELS)
   const frames: HTMLCanvasElement[] = []
-  for (const p of photos.filter(Boolean)) {
-    frames.push(dressPhoto(await loadImage(p), width, height, { ...look, sharpen: true }))
+  for (const [i, p] of photos.entries()) {
+    if (!p) continue
+    frames.push(dressPhoto(await loadImage(p), width, height, { ...look, sharpen: true }, i))
     // Nhường luồng giao diện giữa các ảnh.
     await new Promise((r) => setTimeout(r, 0))
   }

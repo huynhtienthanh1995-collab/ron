@@ -5,6 +5,7 @@ import { accentVars } from '@shared/accent'
 import type { BoothEvent, SessionRecord, Settings, ShareInfo, Template, UploadLink, WebReserve } from '@shared/types'
 import LiveView, { type FrameOverlay, type LiveViewHandle } from '../components/LiveView'
 import TemplateThumb from '../components/TemplateThumb'
+import ToneEditor from '../components/ToneEditor'
 import { ShareButtons } from '../components/ShareButtons'
 import { composeFinal, loadImage } from '../lib/compose'
 import { buildGif } from '../lib/gif'
@@ -15,6 +16,7 @@ import { friendlyError } from '../lib/errors'
 import { designSize, photoRect } from '@shared/layout'
 import type { KeyOptions } from '@shared/chroma'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
+import { hasTone, NO_TONE, type Tone } from '@shared/tone'
 import { useIdle } from '../lib/useIdle'
 
 type Step = 'template' | 'shoot' | 'upload' | 'review' | 'done'
@@ -68,6 +70,13 @@ export default function Booth(): React.JSX.Element {
   const [frameImg, setFrameImg] = useState<HTMLImageElement | null>(null)
   const [cheeseImg, setCheeseImg] = useState<string | null>(null)
   const [filter, setFilter] = useState('none')
+  // Chỉnh sáng và nhiệt độ màu sau khi chụp, theo từng ảnh. `quick` là ảnh ghép xem nhanh lúc đang kéo.
+  const [tones, setTones] = useState<Tone[]>([])
+  const [toning, setToning] = useState(false)
+  const [quick, setQuick] = useState<string | null>(null)
+  // Ảnh xem nhanh ít điểm ảnh hơn: giữ đúng bề ngang đang hiện để ảnh không nhảy cỡ.
+  const shownRef = useRef<HTMLImageElement>(null)
+  const shownW = useRef<number | undefined>(undefined)
   // Phông xanh: ảnh nền đã tải và nền đang chọn.
   const [bgs, setBgs] = useState<HTMLImageElement[]>([])
   const [bgIdx, setBgIdx] = useState(0)
@@ -176,6 +185,9 @@ export default function Booth(): React.JSX.Element {
     const only = redo !== null && redo < photosRef.current.length ? redo : null
     const shots: string[] = only !== null ? [...photosRef.current] : []
     if (only === null) setPhotos([])
+    // Ảnh chụp lại bắt đầu từ màu gốc, các ảnh khác giữ mức đã chỉnh.
+    const kept = only === null ? [] : tones.map((t, i) => (i === only ? NO_TONE : t))
+    setTones(kept)
     const order = only !== null ? [only] : tpl.slots.map((_, i) => i)
     const stop = (): boolean => aborted.current
     try {
@@ -215,7 +227,7 @@ export default function Booth(): React.JSX.Element {
           await sleep(300)
         } else await sleep(1200)
       }
-      setComposite(await composeFinal(tpl, shots, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
+      setComposite(await composeFinal(tpl, shots, ev, { filter, beauty: ev?.beauty, tones: kept, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
       setRedo(null)
       setStep('review')
     } catch (e) {
@@ -331,7 +343,7 @@ export default function Booth(): React.JSX.Element {
     setBgIdx(i)
     setRecomposing(true)
     try {
-      setComposite(await composeFinal(tpl, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(i) }, await printUrl(tpl)))
+      setComposite(await composeFinal(tpl, photos, ev, { filter, beauty: ev?.beauty, tones, chroma: chromaFor(i) }, await printUrl(tpl)))
     } finally {
       setRecomposing(false)
     }
@@ -344,8 +356,22 @@ export default function Booth(): React.JSX.Element {
     if (motion) return
     setRecomposing(true)
     try {
-      setComposite(await composeFinal(tpl, photos, ev, { filter: id, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
+      setComposite(await composeFinal(tpl, photos, ev, { filter: id, beauty: ev?.beauty, tones, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
     } finally {
+      setRecomposing(false)
+    }
+  }
+
+  // Chỉnh xong sáng và màu: ghép lại ảnh in ở độ phân giải đầy đủ.
+  const applyTones = async (next: Tone[]): Promise<void> => {
+    setToning(false)
+    if (!tpl || recomposing || (!next.some(hasTone) && !tones.some(hasTone))) return setQuick(null)
+    setRecomposing(true)
+    try {
+      setComposite(await composeFinal(tpl, photos, ev, { filter, beauty: ev?.beauty, tones: next, chroma: chromaFor(bgIdx) }, await printUrl(tpl)))
+      setTones(next)
+    } finally {
+      setQuick(null)
       setRecomposing(false)
     }
   }
@@ -357,6 +383,7 @@ export default function Booth(): React.JSX.Element {
     const need = tpl.slots.length
     const got: string[] = []
     setPhotos([])
+    setTones([])
     setUploadErr(null)
     setUploadLink(null)
     setQr(null)
@@ -404,7 +431,7 @@ export default function Booth(): React.JSX.Element {
   const makeFrameGif = async (rec: SessionRecord, t: Template): Promise<void> => {
     setFrameGif('wait')
     try {
-      const gif = await buildFrameGif(t, photos, ev, { filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) })
+      const gif = await buildFrameGif(t, photos, ev, { filter, beauty: ev?.beauty, tones, chroma: chromaFor(bgIdx) })
       const saved = await window.ronbooth.session.addGif(rec.eventId, rec.id, gif)
       if (aborted.current || !saved) return
       setFrameGif(gif)
@@ -619,89 +646,120 @@ export default function Booth(): React.JSX.Element {
 
       {step === 'review' && (tpl || motion) && composite && (
         <section className="step review">
-          <img className={`preview ${recomposing ? 'dim' : ''}`} src={composite} alt="" />
-          <div className="actions">
-            <h2>{motion ? 'Ảnh động của bạn đây!' : 'Ảnh của bạn đây!'}</h2>
-            {!motion && ev?.filterMode === 'guest' && photos[0] && (
-              <div className="filter-pick">
-                {FILTERS.map((f) => (
-                  <button key={f.id} className={f.id === filter ? 'on' : ''} disabled={busy} onClick={() => void pickFilter(f.id)}>
-                    <img src={photos[0]} alt="" style={{ filter: f.css }} />
-                    <span>{f.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {chromaOn && gs?.pick === 'guest' && bgs.length > 1 && (
-              <div className="filter-pick bg-pick">
-                {bgs.map((b, i) => (
-                  <button key={i} className={i === bgIdx ? 'on' : ''} disabled={busy} onClick={() => void pickBg(i)}>
-                    <img src={b.src} alt="" />
-                    <span>Nền {i + 1}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {!phone && !motion && photos.length > 1 && (
-              <div className="redo-pick">
-                <p>Chưa ưng ảnh nào? Chạm vào ảnh đó để chụp lại</p>
-                <div className="redo-strip">
-                  {photos.map((src, i) => (
-                    <button
-                      key={i}
-                      className="redo-shot"
-                      disabled={busy}
-                      onClick={() => {
-                        setRedo(i)
-                        setComposite(null)
-                        setStep('shoot')
-                      }}
-                    >
-                      <img src={src} alt={`Ảnh ${i + 1}`} />
-                      <span>{i + 1}</span>
+          <img className={`preview ${recomposing ? 'dim' : ''}`} src={quick ?? composite} alt="" ref={shownRef} style={quick ? { width: shownW.current } : undefined} />
+          {toning && tpl && (
+            <div className="actions">
+              <ToneEditor
+                template={tpl}
+                photos={photos}
+                event={ev}
+                look={{ filter, beauty: ev?.beauty, chroma: chromaFor(bgIdx) }}
+                tones={tones}
+                qr={() => printUrl(tpl)}
+                onPreview={setQuick}
+                onDone={(t) => void applyTones(t)}
+                onCancel={() => {
+                  setToning(false)
+                  setQuick(null)
+                }}
+              />
+            </div>
+          )}
+          {!toning && (
+            <div className="actions">
+              <h2>{motion ? 'Ảnh động của bạn đây!' : 'Ảnh của bạn đây!'}</h2>
+              {!motion && ev?.filterMode === 'guest' && photos[0] && (
+                <div className="filter-pick">
+                  {FILTERS.map((f) => (
+                    <button key={f.id} className={f.id === filter ? 'on' : ''} disabled={busy} onClick={() => void pickFilter(f.id)}>
+                      <img src={photos[0]} alt="" style={{ filter: f.css }} />
+                      <span>{f.label}</span>
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
-            {settings.printer.enabled && !motion && (
-              <div className="copies">
-                <span>Số bản in</span>
-                <button onClick={() => setCopies((c) => Math.max(1, c - 1))}>−</button>
-                <b>{copies}</b>
-                <button onClick={() => setCopies((c) => Math.min(10, c + 1))}>+</button>
-              </div>
-            )}
-            {settings.printer.enabled && !motion && (
-              <button className="primary" disabled={busy || recomposing} onClick={() => void finish(true)}>
-                In ảnh
+              )}
+              {chromaOn && gs?.pick === 'guest' && bgs.length > 1 && (
+                <div className="filter-pick bg-pick">
+                  {bgs.map((b, i) => (
+                    <button key={i} className={i === bgIdx ? 'on' : ''} disabled={busy} onClick={() => void pickBg(i)}>
+                      <img src={b.src} alt="" />
+                      <span>Nền {i + 1}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!motion && ev?.toneAdjust !== false && (
+                <button
+                  disabled={busy || recomposing}
+                  onClick={() => {
+                    shownW.current = shownRef.current?.offsetWidth
+                    setToning(true)
+                  }}
+                >
+                  Chỉnh sáng và màu
+                </button>
+              )}
+              {!phone && !motion && photos.length > 1 && (
+                <div className="redo-pick">
+                  <p>Chưa ưng ảnh nào? Chạm vào ảnh đó để chụp lại</p>
+                  <div className="redo-strip">
+                    {photos.map((src, i) => (
+                      <button
+                        key={i}
+                        className="redo-shot"
+                        disabled={busy}
+                        onClick={() => {
+                          setRedo(i)
+                          setComposite(null)
+                          setStep('shoot')
+                        }}
+                      >
+                        <img src={src} alt={`Ảnh ${i + 1}`} />
+                        <span>{i + 1}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {settings.printer.enabled && !motion && (
+                <div className="copies">
+                  <span>Số bản in</span>
+                  <button onClick={() => setCopies((c) => Math.max(1, c - 1))}>−</button>
+                  <b>{copies}</b>
+                  <button onClick={() => setCopies((c) => Math.min(10, c + 1))}>+</button>
+                </div>
+              )}
+              {settings.printer.enabled && !motion && (
+                <button className="primary" disabled={busy || recomposing} onClick={() => void finish(true)}>
+                  In ảnh
+                </button>
+              )}
+              <button className={motion ? 'primary' : ''} disabled={busy || recomposing} onClick={() => void finish(false)}>
+                {motion ? 'Lấy ảnh về điện thoại' : settings.printer.enabled ? 'Không in, chỉ lấy ảnh' : 'Xong'}
               </button>
-            )}
-            <button className={motion ? 'primary' : ''} disabled={busy || recomposing} onClick={() => void finish(false)}>
-              {motion ? 'Lấy ảnh về điện thoại' : settings.printer.enabled ? 'Không in, chỉ lấy ảnh' : 'Xong'}
-            </button>
-            <button
-              className="ghost"
-              disabled={busy}
-              onClick={() => {
-                setRedo(null)
-                setPhotos([])
-                setComposite(null)
-                setStep(phone ? 'upload' : 'shoot')
-              }}
-            >
-              {motion ? 'Chụp lại' : phone ? 'Gửi ảnh khác' : photos.length > 1 ? 'Chụp lại tất cả' : 'Chụp lại'}
-            </button>
-            <button
-              className="ghost"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm('Bỏ ảnh này và quay về màn chờ? Ảnh sẽ không được lưu.')) home()
-              }}
-            >
-              Huỷ, về màn chờ
-            </button>
-          </div>
+              <button
+                className="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setRedo(null)
+                  setPhotos([])
+                  setComposite(null)
+                  setStep(phone ? 'upload' : 'shoot')
+                }}
+              >
+                {motion ? 'Chụp lại' : phone ? 'Gửi ảnh khác' : photos.length > 1 ? 'Chụp lại tất cả' : 'Chụp lại'}
+              </button>
+              <button
+                className="ghost"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm('Bỏ ảnh này và quay về màn chờ? Ảnh sẽ không được lưu.')) home()
+                }}
+              >
+                Huỷ, về màn chờ
+              </button>
+            </div>
+          )}
         </section>
       )}
 

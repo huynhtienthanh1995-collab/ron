@@ -56,6 +56,7 @@ const EVENT = {
   filterMode: oneOf('off', 'fixed', 'guest'),
   filter: oneOf(...FILTERS.map((f) => f.id)),
   beauty: num(0, 10),
+  toneAdjust: bool,
   zalo: bool,
   airdrop: bool,
   gifMode: bool,
