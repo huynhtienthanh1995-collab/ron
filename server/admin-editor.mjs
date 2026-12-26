@@ -156,6 +156,8 @@ function framesPanel(getBooth) {
   function edit(t, overlaySrc, sizes) {
     t = { ...t, slots: t.slots.map(s => ({ ...s })) }
     let on = 0, dropOverlay = false, qr = t.qr ? { ...t.qr } : null
+    // Booth 0.1.25 chưa báo cỡ nhỏ nhất, và từ chối mã dưới 12 mm.
+    const qrMin = d.qr && Number(d.qr.min) || 12
     const b = getBooth(), printers = b.status.printerNames
     // Booth bản cũ chưa có khổ A4.
     const papers = PAPERS.filter(x => x[0] !== 'A4' || b.status.printers.some(y => y.paper === 'A4'))
@@ -167,7 +169,7 @@ function framesPanel(getBooth) {
     const w = el1('<div class="edit"><div><div class="stage"></div><p class="small">Kéo ô để dời, kéo góc cam để đổi cỡ.' + (t.paper === '2x6' ? ' Hình là một dải.' : '') + '</p></div><div style="display:flex;flex-direction:column;gap:14px;min-width:0"><div data-form></div>'
       + '<div style="overflow-x:auto"><table class="slots"><thead><tr><th>Ô</th><th>Trái %</th><th>Trên %</th><th>Rộng %</th><th>Cao %</th><th></th></tr></thead><tbody></tbody></table></div>'
       + '<div class="acts"><button data-add>+ Thêm ô</button>' + [[1, 1], [1, 2], [1, 3], [1, 4], [2, 2], [2, 3]].map(g => '<button data-grid="' + g + '">' + (g[0] === 1 ? g[1] + ' ảnh' : 'Lưới ' + g[0] + 'x' + g[1]) + '</button>').join('') + (overlaySrc && t.id ? '<button data-detect>Tự dò lại ô ảnh</button><button data-drop>Bỏ ảnh khung</button>' : '') + '</div>'
-      + (d.qr ? '<div class="form"><label class="ck"><input type="checkbox" data-qr' + (qr ? ' checked' : '') + '> In mã QR tải ảnh lên tờ ảnh (mỗi lượt chụp một mã). Kéo mã trên hình để dời, kéo góc cam để đổi cỡ.</label><label data-mmbox><span></span><input type="range" min="12" max="40" step="0.5" data-mm></label></div><p class="small" data-qrnote></p>' : '')
+      + (d.qr ? '<div class="form"><label class="ck"><input type="checkbox" data-qr' + (qr ? ' checked' : '') + '> In mã QR tải ảnh lên tờ ảnh (mỗi lượt chụp một mã). Kéo mã trên hình để dời, kéo góc cam để đổi cỡ.</label><label data-mmbox><span></span><input type="range" min="' + qrMin + '" max="40" step="0.5" data-mm></label></div><p class="small" data-qrnote></p>' : '')
       + '<div class="row"><button class="pri" data-ok>Lưu khung</button><button data-back>Quay lại</button></div></div></div>')
     const stage = w.querySelector('.stage'), tb = w.querySelector('tbody')
     w.querySelector('[data-form]').append(f)
@@ -195,7 +197,7 @@ function framesPanel(getBooth) {
       stage.append(el1('<div class="qr" style="left:' + qr.x * 100 + '%;top:' + qr.y * 100 + '%;width:' + qr.mm / W * 100 + '%"><i></i></div>'))
       w.querySelector('[data-mm]').value = qr.mm
       w.querySelector('[data-mmbox] span').textContent = 'Cỡ mã: ' + qr.mm + ' mm'
-      note.textContent = [qr.mm < 14 && 'Mã nhỏ hơn 14 mm, một số điện thoại cũ có thể khó quét.', hits(qr) && 'Mã đang đè lên ô ảnh, có thể che khách.',
+      note.textContent = [qr.mm < 11 ? 'Mã dưới 11 mm rất nhỏ, chỉ quét được khi tờ in sắc nét. Hãy in thử và quét trước khi dùng.' : qr.mm < 14 && 'Mã nhỏ hơn 14 mm, một số điện thoại cũ có thể khó quét.', hits(qr) && 'Mã đang đè lên ô ảnh, có thể che khách.',
         !d.qr.web && 'Mã chỉ được in khi mã QR của booth mở tới trang web tải ảnh (mục Cài đặt).'].filter(Boolean).join(' ')
     }
     const paint = table => {
@@ -216,7 +218,7 @@ function framesPanel(getBooth) {
       stage.setPointerCapture(e.pointerId)
       stage.onpointermove = m => {
         const dx = (m.clientX - x0) / r.width, dy = (m.clientY - y0) / r.height
-        if (size) qr.mm = Math.round(clamp(from.mm + Math.max(dx * W, dy * H), 12, Math.max(12, Math.min(40, (1 - from.x) * W, (1 - from.y) * H))) * 2) / 2
+        if (size) qr.mm = Math.round(clamp(from.mm + Math.max(dx * W, dy * H), qrMin, Math.max(qrMin, Math.min(40, (1 - from.x) * W, (1 - from.y) * H))) * 2) / 2
         else { qr.x = clamp(from.x + dx, 0, 1 - qr.mm / W); qr.y = clamp(from.y + dy, 0, 1 - qr.mm / H) }
         paintQr()
       }

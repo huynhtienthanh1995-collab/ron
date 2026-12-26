@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { designSize, DPI, printSize, QR_MM, qrHitsPhoto, qrRect } from '@shared/layout'
+import { designSize, DPI, printSize, QR_MM, qrHitsPhoto, qrRect, qrSizeWarning } from '@shared/layout'
 import type { PrintQr, Settings, Template } from '@shared/types'
 import { drawQr, SAMPLE_QR } from '../lib/print-qr'
 
@@ -86,13 +86,14 @@ export function QrFields({ qr, template, onChange }: Props): React.JSX.Element {
   }, [])
   const web = share?.enabled && share.qrSource === 'web'
   const days = share?.webKeepDays ?? 0
+  const small = qrSizeWarning(qr.mm)
   return (
     <>
       <label>
         Cỡ mã: {qr.mm} mm. Kéo mã trên hình bên phải để dời, kéo ô vuông ở góc mã để đổi cỡ
         <input type="range" min={QR_MM.min} max={QR_MM.max} step={0.5} value={qr.mm} onChange={(e) => onChange({ ...qr, mm: Number(e.target.value) })} />
       </label>
-      {qr.mm < 14 && <p className="warn">Mã nhỏ hơn 14 mm, một số điện thoại cũ có thể khó quét.</p>}
+      {small && <p className="warn">{small}</p>}
       {qrHitsPhoto(qr, template) && <p className="warn">Mã đang đè lên ô ảnh, có thể che khách.</p>}
       {share && !web && <p className="warn">Mã chỉ được in khi mã QR mở tới Trang web tải ảnh. Hãy chọn ở tab Chia sẻ.</p>}
       {web && !signedIn && <p className="warn">Booth chưa đăng nhập ở tab Bản quyền nên chưa in được mã.</p>}
