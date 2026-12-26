@@ -31,7 +31,7 @@ const RATIO = { '4x6': 4 / 6, '2x6': 2 / 6, '5x7': 5 / 7, '6x8': 6 / 8, A4: 210 
 
 async function api(method, url, body) {
   const file = body instanceof Blob
-  const r = await fetch(url, { method, headers: { authorization: 'Bearer ' + pw, ...(file ? {} : { 'content-type': 'application/json' }) }, body: file ? body : body && JSON.stringify(body) })
+  const r = await fetch(url, { method, headers: { authorization: auth(), ...(file ? {} : { 'content-type': 'application/json' }) }, body: file ? body : body && JSON.stringify(body) })
   const j = await r.json().catch(() => ({}))
   if (r.status === 401 || r.status === 429) { stopBooths(); login(j.error) }
   if (!r.ok) throw new Error(j.error || 'Lỗi máy chủ (' + r.status + ')')
@@ -312,7 +312,7 @@ function eventsPanel(getBooth) {
     w.querySelector('[data-new]').onclick = async () => { const name = await askText('Tên sự kiện mới', ''); if (name && name.trim()) p.run('Đang tạo…', async () => { const r = await ask(getBooth(), 'event.save', { event: '', value: { name: name.trim().slice(0, 150) } }); await open(r.data.id); return r.message }) }
     for (const e of d.events) {
       const run = e.id === d.current
-      const r = el1('<div class="row" style="border-top:1px solid var(--line);padding:10px 0"><b>' + esc(e.name) + '</b><span class="small" style="flex:1">' + esc(e.date) + ' · ' + e.templateIds.length + ' khung</span>' + (run ? '<span class="tag lic">Đang chạy</span>' : '<button data-run>Chạy sự kiện này</button>') + '<button data-e>Sửa</button><button data-c>Nhân bản</button><button data-z>Đặt lại số in</button>' + (run ? '' : '<button data-x class="bad">Xoá</button>') + '</div>')
+      const r = el1('<div class="row" style="border-top:1px solid var(--line);padding:10px 0"><b>' + esc(e.name) + '</b><span class="small" style="flex:1">' + esc(e.date) + ' · ' + Number(e.templateIds.length) + ' khung</span>' + (run ? '<span class="tag lic">Đang chạy</span>' : '<button data-run>Chạy sự kiện này</button>') + '<button data-e>Sửa</button><button data-c>Nhân bản</button><button data-z>Đặt lại số in</button>' + (run ? '' : '<button data-x class="bad">Xoá</button>') + '</div>')
       const on = (s, fn) => { const x = r.querySelector(s); if (x) x.onclick = fn }
       on('[data-run]', () => act('Đang đổi sự kiện…', 'event.select', { event: e.id }))
       on('[data-e]', () => p.run('Đang mở sự kiện…', () => open(e.id)))
@@ -371,6 +371,8 @@ function albumPanel(getBooth) {
     draw(a)
   })
   function draw(a) {
+    // Số do booth gửi lên: ép về số trước khi ghép vào trang.
+    a = { ...a, page: Number(a.page), pages: Number(a.pages), total: Number(a.total) }
     const url = getBooth().status.albumUrl
     const w = el1('<div><div class="row"><select aria-label="Sự kiện">' + options(events.map(e => [e.id, e.name + ' (' + e.date + ')']), current) + '</select><button data-re>Tải lại</button>' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">Mở album online của sự kiện đang chạy</a>' : '') + '</div>'
       + '<p class="small">' + a.total + ' lượt chụp. Ảnh lấy thẳng từ booth, không lưu trên NAS.</p><div class="thumbs"></div><div class="row" style="margin-top:12px"><button data-p>Trang trước</button><span class="small">' + (a.page + 1) + ' / ' + Math.max(1, a.pages) + '</span><button data-n>Trang sau</button></div></div>')

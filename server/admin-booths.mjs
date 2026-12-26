@@ -59,7 +59,7 @@ function summaryHtml(b) {
   if (b.online && s.printLimit > 0 && s.printCount >= s.printLimit) warn.push('Hết lượt in')
   if (b.preset && ['waiting', 'running'].includes(b.preset.state)) warn.push('Có cài đặt đang chờ')
   return '<span class="tag ' + (b.online ? 'lic' : 'off') + '">' + (b.online ? 'Đang kết nối' : 'Mất kết nối') + '</span><b>' + esc(s.name || b.machine) + '</b><button class="small" data-rename>Đổi tên</button>'
-    + '<span class="small grow">' + esc(b.owner || b.email) + (s.event ? ' · ' + esc(s.event) : '') + '</span>'
+    + '<span class="small grow">' + (b.org && !COMPANY ? '<span class="tag trial">' + esc(b.org) + '</span> ' : '') + esc(b.owner || b.email) + (s.event ? ' · ' + esc(s.event) : '') + '</span>'
     + warn.map(w => '<span class="tag trial">' + w + '</span>').join('')
     + '<span class="small">' + (b.online ? 'v' + esc(s.version) : 'Lần cuối ' + when(b.seen)) + '</span>'
 }
@@ -235,7 +235,7 @@ async function refreshBooths() {
   if (!main) return stopBooths()
   let j
   try {
-    const r = await fetch('/api/admin/booths', { headers: { authorization: 'Bearer ' + pw } })
+    const r = await fetch('/api/admin/booths', { headers: { authorization: auth() } })
     j = await r.json()
     if (r.status === 401 || r.status === 429) { stopBooths(); return login(j.error) }
     if (!r.ok) throw new Error(j.error)
@@ -263,7 +263,7 @@ async function refreshBooths() {
 }
 
 async function webAll(btn) {
-  if (!confirm('Chuyển mã QR của mọi booth đang kết nối sang trang web tải ảnh? Booth nào không muốn dùng thì đổi lại sau trong Cài đặt của booth đó.')) return
+  if (!confirm('Chuyển mã QR của mọi booth ' + (COMPANY ? '' : 'của bạn ') + 'đang kết nối sang trang web tải ảnh? Booth nào không muốn dùng thì đổi lại sau trong Cài đặt của booth đó.')) return
   btn.disabled = true
   try {
     const { booths } = await call('POST', '/api/admin/web-all', {})
@@ -278,7 +278,7 @@ function loadBooths() {
   const app = document.getElementById('app')
   app.innerHTML = ''
   app.append(...head('booths').childNodes)
-  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div style="margin-bottom:14px"><button id="bwebgo">Dùng trang web tải ảnh cho mọi booth</button><div id="bweb" class="small" role="status" style="margin-top:6px"></div></div><div id="bidle"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
+  app.append($('<main><div id="bnet" class="small bad" role="status"></div><div style="margin-bottom:14px"><button id="bwebgo">Dùng trang web tải ảnh cho mọi booth' + (COMPANY ? '' : ' của tôi') + '</button><div id="bweb" class="small" role="status" style="margin-top:6px"></div></div><div id="bidle"></div><div id="booths" class="small">Đang tải…</div></main>').firstChild)
   document.getElementById('booths').className = ''
   document.getElementById('bwebgo').onclick = e => webAll(e.currentTarget)
   stopBooths()
