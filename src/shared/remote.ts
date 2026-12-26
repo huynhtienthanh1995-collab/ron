@@ -133,7 +133,7 @@ export interface RemoteInfo {
   lastAction?: { at: number; text: string; ok: boolean }
 }
 
-const PROP_KEYS: CameraPropKey[] = ['iso', 'av', 'tv', 'ev', 'wb', 'kelvin', 'tint']
+const PROP_KEYS: CameraPropKey[] = ['iso', 'av', 'tv', 'ev', 'wb', 'kelvin', 'warm', 'tint']
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,80}$/.test(v)
 const isNewOrId = (v: unknown): v is string => v === '' || isId(v)
 const isIndex = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 10000

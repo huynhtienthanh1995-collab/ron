@@ -267,33 +267,70 @@ std::string propsJson() {
     }
     j += "]}";
   }
-  // Tint: chỉnh lệch màu trục xanh lá/hồng (G/M) trong WhiteBalanceShift = {B/A, G/M}.
+  // WhiteBalanceShift = {B/A, G/M}: "warm" là trục xanh dương/vàng, "tint" là trục xanh lá/hồng.
   EdsInt32 shift[2] = {0, 0};
   if (EdsGetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift) == EDS_ERR_OK) {
-    if (!first) j += ",";
-    j += "{\"key\":\"tint\",\"value\":" + std::to_string(shift[1]) + ",\"options\":[";
-    for (int v = -9; v <= 9; ++v) j += (v > -9 ? "," : "") + std::to_string(v);
-    j += "]}";
+    for (int axis = 0; axis < 2; ++axis) {
+      if (!first) j += ",";
+      first = false;
+      j += std::string("{\"key\":\"") + (axis == 0 ? "warm" : "tint") + "\",\"value\":" + std::to_string(shift[axis]) + ",\"options\":[";
+      for (int v = -9; v <= 9; ++v) j += (v > -9 ? "," : "") + std::to_string(v);
+      j += "]}";
+    }
   }
   return j + "]";
 }
 
-void setProp(const std::string& key, EdsInt32 value) {
-  if (key == "tint") {
-    EdsInt32 shift[2] = {0, 0};
-    EdsGetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift);
-    shift[1] = value < -9 ? -9 : value > 9 ? 9 : value;
-    EdsError err = EdsSetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift);
-    if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+// Máy có thể trả "thành công" cho lệnh đổi màu mà không đổi: đọc lại tới khi thấy giá trị mới, tối đa 2 giây.
+template <typename Read>
+bool settled(Read read, EdsInt32 want) {
+  for (int i = 0; i < 20; ++i) {
     pump(100ms);
+    EdsInt32 now = 0;
+    if (read(now) && now == want) return true;
+  }
+  return false;
+}
+
+void setProp(const std::string& key, EdsInt32 value) {
+  if (key == "tint" || key == "warm") {
+    const int axis = key == "warm" ? 0 : 1;
+    EdsInt32 shift[2] = {0, 0};
+    // Không đọc được thì dừng, kẻo ghi đè trục còn lại về 0.
+    EdsError err = EdsGetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift);
+    if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+    const EdsInt32 want = value < -9 ? -9 : value > 9 ? 9 : value;
+    shift[axis] = want;
+    err = EdsSetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(shift), shift);
+    if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err));
+    auto read = [axis](EdsInt32& now) {
+      EdsInt32 s[2] = {0, 0};
+      if (EdsGetPropertyData(camera, kEdsPropID_WhiteBalanceShift, 0, sizeof(s), s) != EDS_ERR_OK) return false;
+      now = s[axis];
+      return true;
+    };
+    if (!settled(read, want)) throw std::runtime_error("Máy ảnh không đổi theo lệnh này, màu vẫn như cũ");
     return;
   }
   for (const auto& p : kProps) {
     if (key != p.key) continue;
+    const bool color = key == "wb" || key == "kelvin";
+    EdsInt32 before = 0;
+    const bool known = color && EdsGetPropertyData(camera, p.id, 0, sizeof(before), &before) == EDS_ERR_OK;
     EdsError err = EdsSetPropertyData(camera, p.id, 0, sizeof(value), &value);
+    if (err != EDS_ERR_OK && err != EDS_ERR_DEVICE_BUSY && key == "wb" && value == kEdsWhiteBalance_ColorTemp)
+      throw std::runtime_error(errStr(err) + " (máy ảnh này không nhận nhiệt độ màu K, hãy dùng ô Ấm / lạnh)");
     if (err != EDS_ERR_OK) throw std::runtime_error(errStr(err) + (err == EDS_ERR_DEVICE_BUSY ? "" : " (máy ảnh không cho đổi thông số này ở chế độ chụp hiện tại)"));
-    pump(100ms);
-    return;
+    if (!color) {
+      pump(100ms);
+      return;
+    }
+    auto read = [&p](EdsInt32& now) { return EdsGetPropertyData(camera, p.id, 0, sizeof(now), &now) == EDS_ERR_OK; };
+    if (settled(read, value)) return;
+    if (known) EdsSetPropertyData(camera, p.id, 0, sizeof(before), &before);
+    throw std::runtime_error(key == "wb" && value == kEdsWhiteBalance_ColorTemp
+                                 ? "Máy ảnh này không nhận nhiệt độ màu K, đã giữ cân bằng trắng cũ. Hãy dùng ô Ấm / lạnh"
+                                 : "Máy ảnh không đổi theo lệnh này, đã giữ giá trị cũ");
   }
   throw std::runtime_error("Thông số không hỗ trợ: " + key);
 }
