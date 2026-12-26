@@ -14,6 +14,7 @@
 #endif
 
 #include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -60,7 +61,9 @@ int main() {
   saveDir = fs::temp_directory_path() / "ronbooth-lumix";
   std::error_code ec;
   fs::create_directories(saveDir, ec);
-  fs::remove(saveDir / "nhat-ky.txt", ec);
+  // Giữ nhật ký của các lần chạy trước (app tự mở lại helper sau khi lỗi), chỉ xoá khi file quá lớn.
+  if (const auto size = fs::file_size(saveDir / "nhat-ky.txt", ec); !ec && size > 1'000'000) fs::remove(saveDir / "nhat-ky.txt", ec);
+  note("===== helper Lumix bản 2 khởi động, giờ hệ thống " + std::to_string(std::time(nullptr)));
 
   Responder out;
   Lumix cam(*link, note);

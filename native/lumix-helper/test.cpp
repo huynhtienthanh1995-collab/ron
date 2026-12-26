@@ -17,7 +17,7 @@ int failed = 0;
 LumixTiming fast() {
   using ms = std::chrono::milliseconds;
   LumixTiming t;
-  t.shot = ms(300), t.afterRaw = ms(60), t.scanAfter = ms(40), t.busy = ms(60), t.step = ms(4);
+  t.shot = ms(300), t.afterRaw = ms(60), t.scanAfter = ms(40), t.busy = ms(60), t.step = ms(4), t.tidy = ms(500);
   return t;
 }
 
@@ -38,38 +38,52 @@ struct Rig {
 }  // namespace
 
 int main() {
-  {  // Có thẻ nhớ: chụp liên tiếp được, không đổi cài đặt trên máy, không xoá ảnh trên thẻ
+  {  // Có thẻ nhớ: lưu cả thẻ và máy tính, chụp liên tiếp được, trả lại cài đặt khi ngắt
     Rig r;
     CHECK(r.cam.connect() == "DC-S5M2X");
-    CHECK(r.sim.target == 0);
+    CHECK(r.sim.target == 2);
     for (int i = 0; i < 3; ++i) CHECK(r.cam.capture() == r.sim.photo);
-    CHECK(r.sim.deleted.empty());
-  }
-  {  // Không có thẻ: gửi thẳng về máy tính, xoá bộ nhớ tạm, trả lại cài đặt khi ngắt
-    Rig r;
-    r.sim.card = false;
-    r.cam.connect();
-    CHECK(r.sim.target == 1);
-    CHECK(r.cam.capture() == r.sim.photo);
-    r.sim.next = 5;  // máy dùng lại số cũ cho ảnh sau
-    CHECK(r.cam.capture() == r.sim.photo);
-    CHECK(r.sim.deleted.size() == 2);
+    CHECK(r.sim.queue.empty() && r.sim.files.size() == 6);
     r.cam.disconnect();
     CHECK(r.sim.target == 0 && !r.cam.ready());
   }
-  {  // RAW+JPEG lấy JPEG; chỉ RAW thì báo rõ
+  {  // Không có thẻ, hoặc máy không cho lưu hai nơi: chỉ gửi về máy tính
+    Rig r;
+    r.sim.card = false;
+    r.cam.connect();
+    CHECK(r.sim.target == 1 && r.cam.capture() == r.sim.photo && r.cam.capture() == r.sim.photo);
+    Rig b;
+    b.sim.canBoth = false;
+    b.cam.connect();
+    CHECK(b.sim.target == 1 && b.cam.capture() == b.sim.photo);
+  }
+  {  // Máy không chịu đổi nơi lưu: lấy ảnh trên thẻ, có hay không có sự kiện
+    for (bool ev : {true, false}) {
+      Rig r;
+      r.cam.connect();
+      r.sim.sendEvents = ev;
+      r.sim.target = 0;
+      CHECK(r.cam.capture() == r.sim.photo);
+      CHECK(r.cam.capture() == r.sim.photo);
+    }
+  }
+  {  // RAW+JPEG lấy JPEG, dọn RAW còn lại giữa lúc xem trước; chỉ RAW thì báo rõ
     Rig r;
     r.sim.raw = true;
     r.cam.connect();
     CHECK(r.cam.capture() == r.sim.photo);
+    r.sim.queue.push_back(0xB101);
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    CHECK(!r.cam.liveView().empty() && r.sim.queue.empty());
+    r.sim.queue = {0x3801, 0xB101};  // còn sót từ lần trước thì không lấy nhầm
+    CHECK(r.cam.capture() == r.sim.photo && r.sim.queue.empty());
     r.sim.rawOnly = true;
     CHECK(has(errorOf([&] { r.cam.capture(); }), "RAW"));
   }
-  {  // Windows không chuyển sự kiện của máy ảnh: tự dò ảnh mới trên thẻ
+  {  // Không tải được cả file thì tải từng khúc
     Rig r;
-    r.sim.sendEvents = false;
     r.cam.connect();
-    CHECK(r.cam.capture() == r.sim.photo);
+    r.sim.wholeFile = false;
     CHECK(r.cam.capture() == r.sim.photo);
   }
   {  // Máy bận, hoặc không cho chụp khi đang xem trước
@@ -101,7 +115,8 @@ int main() {
     Rig f;
     f.sim.focusOk = false;
     f.cam.connect();
-    CHECK(has(errorOf([&] { f.cam.capture(); }), "nét"));
+    const auto e = errorOf([&] { f.cam.capture(); });
+    CHECK(has(e, "nét") && has(e, "[chụp 0x2001, lưu 2]"));
     f.sim.gone = true;
     CHECK(has(errorOf([&] { f.cam.capture(); }), "Mất kết nối"));
     CHECK(errorOf([&] { f.cam.disconnect(); }).empty());

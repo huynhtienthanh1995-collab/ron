@@ -64,8 +64,9 @@ Khi chạy `npm run dev`, app cũng tìm helper ở các thư mục này.
 
 **Lumix (Windows)**
 - Chế độ USB: **PC(Tether)**. Chất lượng ảnh JPEG hoặc RAW+JPEG (app chỉ lấy JPEG). Tắt LUMIX Tether, LUMIX Webcam, Lightroom.
-- Có thẻ nhớ thì ảnh vẫn nằm trên thẻ; không có thẻ thì helper chuyển nơi lưu sang máy tính, và trả lại như cũ khi ngắt kết nối.
-- Diễn biến lần chạy gần nhất nằm ở `%TEMP%\ronbooth-lumix\nhat-ky.txt`.
+- Khi kết nối, helper đặt nơi lưu là máy tính + thẻ (không có thẻ thì chỉ máy tính) và trả lại như cũ khi ngắt kết nối. Ảnh gửi cho máy tính chờ trong bộ nhớ máy ảnh dưới số `0x12345678`, xếp hàng: phải tải cả RAW thì file sau mới hiện ra. Hàng đợi chưa gửi được ảnh nào thì helper mới tìm ảnh trên thẻ.
+- Máy trả lời "OK" cho lệnh chụp cả khi không lấy được nét và không chụp. Thông báo lỗi kèm mã trong ngoặc vuông: trả lời của lệnh chụp, nơi lưu (0 thẻ, 1 máy tính, 2 cả hai), các sự kiện nhận được.
+- Diễn biến các lần chạy nằm ở `%TEMP%\ronbooth-lumix\nhat-ky.txt`.
 - Kiểm thử không cần máy ảnh: `cmake -S native -B native/build && cmake --build native/build && ctest --test-dir native/build`.
   `ronbooth-lumix-sim` là chương trình đầy đủ nối với máy ảnh giả lập.
 

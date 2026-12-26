@@ -14,9 +14,10 @@ enum : uint16_t {
   GetObjectHandles = 0x1007,
   GetObjectInfo = 0x1008,
   GetObject = 0x1009,
-  DeleteObject = 0x100B,
+  GetPartialObject = 0x101B,
+  OpenTether = 0x9102,
+  CloseTether = 0x9103,
   ListProperty = 0x9108,
-  ShotNotice = 0x9401,  // LUMIX Tether gọi lệnh này khi máy báo sự kiện 0xC101
   GetProperty = 0x9402,
   SetProperty = 0x9403,
   Release = 0x9404,
@@ -27,14 +28,20 @@ enum : uint16_t {
   SetLiveConfig = 0x9415,
   GetLiveImage = 0x9706,
 };
-enum : uint16_t { Ok = 0x2001, NotSupported = 0x2005, Busy = 0x2019 };
-enum : uint16_t { EvShot = 0xC101, EvAdded = 0xC108, EvAddedInRam = 0xC109 };
+enum : uint16_t { Ok = 0x2001, Refused = 0x2002, NotSupported = 0x2005, Busy = 0x2019 };
+enum : uint16_t { EvAdded = 0xC108, EvAddedInRam = 0xC109 };
 constexpr uint16_t kJpeg = 0x3801, kFolder = 0x3001;
 constexpr uint32_t kShutter = 0x03000011;
 constexpr uint32_t kLiveStart = 0x0D000010, kLiveStop = 0x0D000011;
 constexpr uint32_t kLiveCurrent = 0x0D800011, kLiveList = 0x0D800012;
 constexpr uint32_t kTargetGroup = 0x08000090, kTarget = 0x08000091;
-constexpr uint16_t kTargetPc = 1;
+enum : uint16_t { ToCard = 0, ToPc = 1, ToBoth = 2 };
+constexpr uint32_t kTetherSession = 0x00010001;
+/**
+ * Ảnh gửi cho máy tính nằm trong bộ nhớ của máy ảnh, luôn dưới số này, xếp thành hàng đợi: tải xong file đầu (kể cả RAW)
+ * thì file sau mới hiện ra. Hàng đợi chỉ có ảnh khi nơi lưu là máy tính hoặc máy tính + thẻ.
+ */
+constexpr uint32_t kQueue = 0x12345678;
 
 uint16_t u16(const std::vector<uint8_t>& d, size_t p) { return p + 2 <= d.size() ? static_cast<uint16_t>(d[p] | d[p + 1] << 8) : 0; }
 uint32_t u32(const std::vector<uint8_t>& d, size_t p) { return p + 4 <= d.size() ? u16(d, p) | static_cast<uint32_t>(u16(d, p + 2)) << 16 : 0; }
@@ -123,9 +130,15 @@ PtpReply Lumix::retryBusy(const std::function<PtpReply()>& call) {
   return r;
 }
 
-void Lumix::setTarget(uint16_t target) {
-  const auto r = link_.write(SetSetup, {0}, packet(kTarget, target, 2));
-  note("đặt nơi lưu ảnh " + std::to_string(target) + ": " + hex(r.code));
+bool Lumix::setTarget(uint16_t target) {
+  const auto r = retryBusy([&] { return link_.write(SetSetup, {0}, packet(kTarget, target, 2)); });
+  const auto now = link_.read(GetSetup, {kTargetGroup});
+  uint32_t v = target;
+  const bool read = now.ok() && findValue(now.data, kTarget, 2, v);
+  note("đặt nơi lưu ảnh " + std::to_string(target) + ": " + hex(r.code) + ", máy báo " + (read ? std::to_string(v) : hex(now.code)));
+  if (read) target_ = static_cast<int>(v);
+  else if (r.ok()) target_ = target;
+  return target_ == target;
 }
 
 std::string Lumix::connect() {
@@ -137,6 +150,10 @@ std::string Lumix::connect() {
   liveErrors_ = 0;
   sizePicked_ = false;
 
+  const auto open = link_.run(OpenTether, {kTetherSession});  // LUMIX Tether gửi lệnh này; máy không nhận thì vẫn chạy
+  session_ = open.ok();
+  note("mở phiên " + hex(open.code));
+
   // Lệnh riêng của Panasonic chỉ chạy khi máy ở PC(Tether): dùng luôn để kiểm tra chế độ USB.
   const auto cur = retryBusy([&] { return link_.read(GetSetup, {kTargetGroup}); });
   note("nơi lưu ảnh " + hex(cur.code) + " " + dump(cur.data));
@@ -145,16 +162,20 @@ std::string Lumix::connect() {
     throw std::runtime_error(kNoTether);
   }
 
-  // Có thẻ nhớ thì giữ nguyên cài đặt trên máy (ảnh còn trên thẻ làm bản dự phòng); không có thẻ thì gửi thẳng về máy tính.
+  uint32_t before = 0;
+  if (findValue(cur.data, kTarget, 2, before)) target_ = static_cast<int>(before);
+
+  // Có thẻ nhớ thì lưu cả hai nơi (ảnh còn trên thẻ làm bản dự phòng); không có thẻ thì chỉ gửi về máy tính.
   const auto st = link_.read(GetStorageIDs, {});
   bool card = !st.ok();
   for (uint32_t i = 0; i < u32(st.data, 0) && 8 + uint64_t{i} * 4 <= st.data.size(); ++i) card |= (u32(st.data, 4 + i * 4) & 0xFFFF) != 0;
   note("thẻ nhớ " + hex(st.code) + " " + dump(st.data));
-  uint32_t target = 0;
-  if (!card && !(findValue(cur.data, kTarget, 2, target) && target == kTargetPc)) {
-    if (cur.ok()) oldTarget_ = static_cast<int>(target);
-    setTarget(kTargetPc);
+  const int old = target_;
+  if (target_ != (card ? ToBoth : ToPc)) {
+    if (!(card && setTarget(ToBoth))) setTarget(ToPc);
+    if (old >= 0 && target_ != old) oldTarget_ = old;
   }
+  drain();
 
   known_ = handles(seen_);
   note("ảnh có sẵn " + (known_ ? std::to_string(seen_.size()) : std::string("không đọc được")));
@@ -166,11 +187,14 @@ void Lumix::disconnect() {
     try {
       stopLiveView();
       if (oldTarget_ >= 0) setTarget(static_cast<uint16_t>(oldTarget_));
+      if (session_) link_.run(CloseTether, {kTetherSession});
     } catch (const std::exception& e) {
       note(std::string("ngắt kết nối: ") + e.what());  // cáp đã rút
     }
   }
-  oldTarget_ = -1;
+  oldTarget_ = target_ = -1;
+  session_ = queueWorks_ = false;
+  tidyUntil_ = {};
   live_ = false;
   link_.close();
 }
@@ -229,6 +253,11 @@ std::vector<uint8_t> Lumix::liveView() {
     startLiveView();
     if (!live_) return {};
   }
+  // File RAW của tấm vừa chụp còn trong hàng đợi: tải bỏ đi giữa lúc xem trước, để tấm sau không phải chờ.
+  if (const auto now = Clock::now(); now < tidyUntil_ && now >= tidyAt_) {
+    tidyAt_ = now + t_.step * 5;
+    if (drain()) tidyUntil_ = {};
+  }
   const auto r = link_.read(GetLiveImage, {});
   if (r.code == Busy) return {};
   // Trước ảnh JPEG có một đoạn thông tin (khung lấy nét, mức sáng).
@@ -248,98 +277,135 @@ std::vector<uint8_t> Lumix::liveView() {
 // ---------- Chụp ----------
 
 PtpReply Lumix::fire() {
-  auto r = retryBusy([&] { return link_.run(Release, {kShutter}); });
-  note("bấm chụp " + hex(r.code));
+  const auto press = [&](const char* when) {
+    auto r = retryBusy([&] { return link_.run(Release, {kShutter}); });
+    note(std::string("bấm chụp") + when + " " + hex(r.code));
+    return r;
+  };
+  auto r = press("");
+  if (r.code == Refused) {  // máy từ chối trong chốc lát, thường là ngay sau khi lấy nét
+    std::this_thread::sleep_for(t_.step * 10);
+    r = press(" lại");
+  }
   if (!r.ok() && live_) {
     stopLiveView();
-    r = retryBusy([&] { return link_.run(Release, {kShutter}); });
-    note("bấm chụp sau khi tắt xem trước " + hex(r.code));
+    r = press(" sau khi tắt xem trước");
   }
+  fired_ = r.code;
   return r;
 }
 
+Lumix::Info Lumix::info(uint32_t handle) {
+  const auto r = link_.read(GetObjectInfo, {handle});
+  if (!r.ok() || r.data.size() < 12) return {r.code, 0, 0};
+  return {r.code, u16(r.data, 4), u32(r.data, 8)};
+}
+
+/** Tải bỏ các file còn lại trong hàng đợi, vì chúng chặn ảnh của lần chụp sau. */
+bool Lumix::drain() {
+  bool any = false;
+  for (int i = 0; i < 8; ++i) {
+    const auto f = info(kQueue);
+    if (f.code != Ok) break;
+    const auto r = link_.read(GetObject, {kQueue});
+    note("dọn file cũ loại " + hex(f.format) + " " + hex(r.code) + ", " + std::to_string(r.data.size()) + " byte");
+    if (!r.ok()) break;
+    any = true;
+  }
+  return any;
+}
+
+std::string Lumix::diag() const { return " [chụp " + hex(fired_) + ", lưu " + std::to_string(target_) + (events_.empty() ? "" : "," + events_) + "]"; }
+
 std::vector<uint8_t> Lumix::capture() {
+  tidyUntil_ = {};
+  events_.clear();
+  note("--- chụp");
+  drain();
   while (link_.event(std::chrono::milliseconds(0))) {
   }
-  note("--- chụp");
   const auto r = fire();
   if (r.code == NotSupported) throw std::runtime_error(kNoTether);
-  if (!r.ok()) throw std::runtime_error("Máy Lumix không nhận lệnh chụp " + hex(r.code) + ". Tắt menu hoặc màn xem lại ảnh trên máy rồi thử lại");
-  return waitShot();
+  if (!r.ok()) throw std::runtime_error("Máy Lumix không nhận lệnh chụp. Tắt menu hoặc màn xem lại ảnh trên máy, không để chế độ quay phim, rồi thử lại" + diag());
+  auto jpeg = waitShot();
+  tidyAt_ = Clock::now() + t_.step * 5;
+  tidyUntil_ = Clock::now() + t_.tidy;
+  return jpeg;
 }
 
 std::vector<uint8_t> Lumix::waitShot() {
   const auto start = Clock::now();
   auto end = start + t_.shot;
   auto scanAt = start + t_.scanAfter;
-  bool raw = false, shot = false;
-
-  // Trả về ảnh nếu `handle` là JPEG; thư mục và file RAW thì bỏ qua.
-  const auto take = [&](uint32_t handle, bool inRam) -> std::vector<uint8_t> {
-    // Ảnh trong bộ nhớ tạm có thể dùng lại số cũ, nên chỉ bỏ qua số đã thấy với ảnh trên thẻ.
-    if (!seen_.insert(handle).second && !inRam) return {};
-    std::this_thread::sleep_for(t_.step / 2);  // hỏi quá sớm máy có thể báo lỗi
-    PtpReply info;
-    for (int i = 0; i < 10; ++i) {
-      info = link_.read(GetObjectInfo, {handle});
-      if (info.ok()) break;
-      std::this_thread::sleep_for(t_.step);
-    }
-    const uint16_t format = u16(info.data, 4);
-    note("file " + hex(handle) + " " + hex(info.code) + " loại " + hex(format) + ", " + std::to_string(u32(info.data, 8)) + " byte");
-    if (!info.ok()) {
-      seen_.erase(handle);  // để lần dò danh sách sau thử lại
-      return {};
-    }
-    if (format == kFolder) return {};
-    shot = true;
-    std::vector<uint8_t> jpeg;
-    if (format == kJpeg) {
-      jpeg = download(handle);
-    } else if (!raw) {
-      raw = true;
-      end = std::min(end, Clock::now() + t_.afterRaw);
-    }
-    // Ảnh nằm trong bộ nhớ tạm của máy: xoá để không đầy. Ảnh trên thẻ thì không bao giờ xoá.
-    if (inRam) note("xoá bộ nhớ tạm " + hex(link_.run(DeleteObject, {handle, 0}).code));
-    return jpeg;
+  bool raw = false;
+  std::set<uint32_t> cards;  // ảnh mới trên thẻ mà máy báo
+  const auto sawRaw = [&] {
+    if (!raw) end = std::min(end, Clock::now() + t_.afterRaw);
+    raw = true;
   };
 
+  // Ảnh trên thẻ, dùng khi hàng đợi không có gì. Ảnh trên thẻ không bao giờ bị xoá.
+  const auto fromCard = [&](uint32_t handle) -> std::vector<uint8_t> {
+    if (seen_.count(handle)) return {};
+    const auto f = info(handle);
+    note("file trên thẻ " + hex(handle) + " " + hex(f.code) + " loại " + hex(f.format) + ", " + std::to_string(f.size) + " byte");
+    if (f.code != Ok) return {};  // lần dò sau thử lại
+    seen_.insert(handle);
+    if (f.format == kJpeg) return download(handle, f.size);
+    if (f.format != kFolder) sawRaw();
+    return {};
+  };
+
+  uint16_t lastPeek = 0;
   while (Clock::now() < end) {
-    if (const auto e = link_.event(t_.step)) {
-      note("sự kiện " + hex(e->code) + " " + hex(e->param));
-      if (e->code == EvShot) {
-        shot = true;
-        note("báo đã chụp " + hex(link_.read(ShotNotice, {e->param}).code));
-      } else if (e->code == EvAdded || e->code == EvAddedInRam) {
-        auto jpeg = take(e->param, e->code == EvAddedInRam);
-        if (!jpeg.empty()) return jpeg;
-      }
+    const auto f = info(kQueue);
+    if (f.code != lastPeek) note("hàng đợi " + hex(f.code) + " loại " + hex(f.format) + ", " + std::to_string(f.size) + " byte");
+    lastPeek = f.code;
+    if (f.code == Ok) {
+      queueWorks_ = true;
+      auto file = download(kQueue, f.size);  // phải tải cả RAW thì JPEG phía sau mới hiện ra
+      if (f.format == kJpeg) return file;
+      sawRaw();
+      lastPeek = 0;
       continue;
     }
-    if (known_ && Clock::now() >= scanAt) {
-      std::set<uint32_t> now;
-      const bool read = handles(now);
-      for (auto it = now.rbegin(); it != now.rend(); ++it) {
-        if (seen_.count(*it)) continue;
-        note("dò thấy file mới");
-        auto jpeg = take(*it, false);
-        if (!jpeg.empty()) return jpeg;
-      }
-      if (!read) note("không đọc được danh sách ảnh");
-      scanAt = Clock::now() + t_.step * 10;
+    if (const auto e = link_.event(t_.step)) {
+      note("sự kiện " + hex(e->code) + " " + hex(e->param));
+      if (events_.size() < 60 && events_.find(hex(e->code)) == std::string::npos) events_ += " " + hex(e->code);
+      if ((e->code == EvAdded || e->code == EvAddedInRam) && e->param != kQueue) cards.insert(e->param);
+    }
+    if (queueWorks_) continue;
+    // Nơi lưu là thẻ thì ảnh không vào hàng đợi, nên không cần chờ thêm.
+    if (Clock::now() < (target_ == ToCard && !cards.empty() ? start : scanAt)) continue;
+    scanAt = Clock::now() + t_.step * 10;
+    std::set<uint32_t> now = cards;
+    if (known_ && !handles(now)) note("không đọc được danh sách ảnh");
+    for (auto it = now.rbegin(); it != now.rend(); ++it) {
+      auto jpeg = fromCard(*it);
+      if (!jpeg.empty()) return jpeg;
     }
   }
-  if (raw) throw std::runtime_error("Máy Lumix chỉ gửi ảnh RAW. Đặt chất lượng ảnh trên máy là JPEG hoặc RAW+JPEG");
-  if (shot) throw std::runtime_error("Máy Lumix đã chụp nhưng chưa gửi ảnh về. Kiểm tra thẻ nhớ còn chỗ trống");
-  throw std::runtime_error("Máy Lumix không chụp được. Có thể máy không lấy được nét: tăng ánh sáng hoặc chuyển sang MF rồi thử lại");
+  if (raw) throw std::runtime_error("Máy Lumix chỉ gửi ảnh RAW. Đặt chất lượng ảnh trên máy là JPEG hoặc RAW+JPEG" + diag());
+  throw std::runtime_error("Máy Lumix không chụp được, thường do không lấy được nét. Chuyển sang AF-C hoặc MF, tăng ánh sáng rồi thử lại" + diag());
 }
 
-std::vector<uint8_t> Lumix::download(uint32_t handle) {
+std::vector<uint8_t> Lumix::download(uint32_t handle, uint32_t size) {
   auto r = retryBusy([&] { return link_.read(GetObject, {handle}); });
-  note("tải ảnh " + hex(r.code) + ", " + std::to_string(r.data.size()) + " byte");
-  if (!r.ok() || r.data.size() < 4 || r.data[0] != 0xFF || r.data[1] != 0xD8) throw std::runtime_error("Không tải được ảnh từ máy Lumix " + hex(r.code));
-  return std::move(r.data);
+  note("tải file " + hex(r.code) + ", " + std::to_string(r.data.size()) + "/" + std::to_string(size) + " byte");
+  if (r.ok() && !r.data.empty() && r.data.size() >= size) return std::move(r.data);
+  // Không tải được cả file thì tải từng khúc 1 MB.
+  std::vector<uint8_t> all;
+  while (all.size() < size) {
+    const auto at = static_cast<uint32_t>(all.size());
+    const auto part = link_.read(GetPartialObject, {handle, at, std::min<uint32_t>(1u << 20, size - at)});
+    if (!part.ok() || part.data.empty()) {
+      note("tải từng khúc " + hex(part.code) + " dừng ở " + std::to_string(at));
+      break;
+    }
+    all.insert(all.end(), part.data.begin(), part.data.end());
+  }
+  if (all.empty() || all.size() < size) throw std::runtime_error("Không tải được ảnh từ máy Lumix " + hex(r.code) + diag());
+  return all;
 }
 
 // ---------- Thông số chụp ----------
