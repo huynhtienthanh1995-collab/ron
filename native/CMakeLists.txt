@@ -36,6 +36,9 @@ else()
   set(HELPER_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../resources/camera-helper")
 endif()
 
+enable_testing()
+add_subdirectory(lumix-helper)
+
 if(CANON_EDSDK_DIR)
   add_subdirectory(canon-helper)
 else()

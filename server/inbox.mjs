@@ -159,7 +159,7 @@ export function createInboxes({ now, files, hold = HOLD }) {
       if (key) b.keys.add(key)
       b.taken++
       // Giao cho booth ngay, không chờ ghi ổ đĩa.
-      const saved = files.save(b.title, body)
+      const saved = files.save(b.title, body, b.email)
       b.photos.push({ n: b.next++, data: body, saved })
       b.wake?.()
       await saved

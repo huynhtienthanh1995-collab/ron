@@ -32,7 +32,7 @@ const RATIO = { '4x6': 4 / 6, '2x6': 2 / 6, '5x7': 5 / 7, '6x8': 6 / 8, A4: 210 
 
 async function api(method, url, body) {
   const file = body instanceof Blob
-  const r = await fetch(url, { method, headers: { authorization: 'Bearer ' + pw, ...(file ? {} : { 'content-type': 'application/json' }) }, body: file ? body : body && JSON.stringify(body) })
+  const r = await fetch(url, { method, headers: { authorization: auth(), ...(file ? {} : { 'content-type': 'application/json' }) }, body: file ? body : body && JSON.stringify(body) })
   const j = await r.json().catch(() => ({}))
   if (r.status === 401 || r.status === 429) { stopBooths(); login(j.error) }
   if (!r.ok) throw new Error(j.error || 'Lỗi máy chủ (' + r.status + ')')
@@ -292,9 +292,11 @@ const EVENT_FIELDS = [
   ['shootLiveView', 'Hiện hình máy ảnh lúc đếm ngược', 'check'], ['shootCrop', 'Cắt hình xem trước đúng tỉ lệ ô ảnh', 'check'], ['shootFrame', 'Hiện khung lên hình lúc chụp để canh góc', 'check'], ['shootFlash', 'Chớp trắng khi chụp', 'check'], ['shootThumbs', 'Hiện ảnh nhỏ các tấm đã chụp', 'check'], ['shootCancel', 'Nút Huỷ cho khách', 'check'],
   ['thumbPosition', 'Vị trí ảnh nhỏ', 'select', [['bottom', 'Dưới'], ['top', 'Trên'], ['left', 'Trái'], ['right', 'Phải']]], ['cheeseText', 'Chữ hiện lúc chụp (trống = tắt)', 'text'],
   [0, 'Màu ảnh', 'head'],
-  ['filterMode', 'Bộ lọc', 'select', [['off', 'Tắt'], ['fixed', 'Một bộ lọc cho cả sự kiện'], ['guest', 'Cho khách tự chọn']]], ['filter', 'Bộ lọc dùng / chọn sẵn', 'select', FILTERS], ['beauty', 'Làm mịn da (0 = tắt)', 'number', [0, 10]],
+  ['filterMode', 'Bộ lọc', 'select', [['off', 'Tắt'], ['fixed', 'Một bộ lọc cho cả sự kiện'], ['guest', 'Cho khách tự chọn']]], ['filter', 'Bộ lọc dùng / chọn sẵn', 'select', FILTERS], ['beauty', 'Làm mịn da (0 = tắt)', 'number', [0, 10]], ['toneAdjust', 'Nút "Chỉnh sáng và màu" ở màn xem lại', 'check'],
   [0, 'Gửi ảnh và ảnh động', 'head'],
   ['airdrop', 'Nút AirDrop (chỉ Mac)', 'check'], ['zalo', 'Nút Gửi qua Zalo', 'check'], ['frameGif', 'Tạo thêm GIF khi khung có từ 2 ảnh', 'check'], ['gifMode', 'Nút Ảnh GIF', 'check'], ['boomerangMode', 'Nút Boomerang', 'check'],
+  [0, 'Hoá trang AI (chỉ booth của công ty bạn)', 'head'],
+  ['aiMode', 'Cho khách hoá trang bằng AI', 'check'], ['aiFreeText', 'Cho khách tự mô tả nhân vật', 'check'], ['aiTries', 'Số ảnh AI tối đa mỗi lượt chụp', 'number', [1, 5]],
   [0, 'Phông xanh', 'head'],
   ['gs.enabled', 'Bật phông xanh', 'check'], ['gs.color', 'Màu cần xoá', 'color'], ['gs.tolerance', 'Độ nhạy (0-100)', 'number', [0, 100]], ['gs.smoothness', 'Độ mịn viền (0-100)', 'number', [0, 100]], ['gs.pick', 'Chọn ảnh nền', 'select', [['guest', 'Khách tự chọn'], ['cycle', 'Tự đổi mỗi lượt']]]
 ]
@@ -302,7 +304,7 @@ const WELCOME_FIELDS = [
   [0, 'Hình nền màn hình chờ (chọn hình ở phần Ảnh kèm sự kiện)', 'head'],
   ['welcomeDim', 'Làm tối hình (%, 0 = tắt)', 'number', [0, 80]], ['welcomeHideText', 'Ẩn tên sự kiện và lời chào khi hình đã có chữ', 'check']
 ]
-const EVENT_DEFAULT = { welcomeDim: 40, welcomeHideText: false, reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFrame: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false }
+const EVENT_DEFAULT = { welcomeDim: 40, welcomeHideText: false, reviewSec: 2, albumUrl: '', phoneUpload: false, guestGallery: true, albumQr: true, shootLiveView: true, shootCrop: true, shootFrame: true, shootFlash: true, shootThumbs: true, shootCancel: true, thumbPosition: 'bottom', cheeseText: 'Cười lên nào!', filterMode: 'off', filter: 'none', beauty: 0, toneAdjust: true, airdrop: true, zalo: true, frameGif: true, gifMode: false, boomerangMode: false, aiMode: false, aiFreeText: false, aiTries: 2 }
 
 function eventsPanel(getBooth) {
   const p = panel(getBooth)
@@ -315,7 +317,7 @@ function eventsPanel(getBooth) {
     w.querySelector('[data-new]').onclick = async () => { const name = await askText('Tên sự kiện mới', ''); if (name && name.trim()) p.run('Đang tạo…', async () => { const r = await ask(getBooth(), 'event.save', { event: '', value: { name: name.trim().slice(0, 150) } }); await open(r.data.id); return r.message }) }
     for (const e of d.events) {
       const run = e.id === d.current
-      const r = el1('<div class="row" style="border-top:1px solid var(--line);padding:10px 0"><b>' + esc(e.name) + '</b><span class="small" style="flex:1">' + esc(e.date) + ' · ' + e.templateIds.length + ' khung</span>' + (run ? '<span class="tag lic">Đang chạy</span>' : '<button data-run>Chạy sự kiện này</button>') + '<button data-e>Sửa</button><button data-c>Nhân bản</button><button data-z>Đặt lại số in</button>' + (run ? '' : '<button data-x class="bad">Xoá</button>') + '</div>')
+      const r = el1('<div class="row" style="border-top:1px solid var(--line);padding:10px 0"><b>' + esc(e.name) + '</b><span class="small" style="flex:1">' + esc(e.date) + ' · ' + Number(e.templateIds.length) + ' khung</span>' + (run ? '<span class="tag lic">Đang chạy</span>' : '<button data-run>Chạy sự kiện này</button>') + '<button data-e>Sửa</button><button data-c>Nhân bản</button><button data-z>Đặt lại số in</button>' + (run ? '' : '<button data-x class="bad">Xoá</button>') + '</div>')
       const on = (s, fn) => { const x = r.querySelector(s); if (x) x.onclick = fn }
       on('[data-run]', () => act('Đang đổi sự kiện…', 'event.select', { event: e.id }))
       on('[data-e]', () => p.run('Đang mở sự kiện…', () => open(e.id)))
@@ -388,6 +390,8 @@ function albumPanel(getBooth) {
     draw(a)
   })
   function draw(a) {
+    // Số do booth gửi lên: ép về số trước khi ghép vào trang.
+    a = { ...a, page: Number(a.page), pages: Number(a.pages), total: Number(a.total) }
     picked = null
     const url = getBooth().status.albumUrl
     const w = el1('<div><div class="row"><select aria-label="Sự kiện">' + options(events.map(e => [e.id, e.name + ' (' + e.date + ')']), current) + '</select><button data-re>Tải lại</button>' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--acc)">Mở album online của sự kiện đang chạy</a>' : '') + '</div>'

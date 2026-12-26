@@ -112,6 +112,8 @@ export interface BoothEvent {
   filter?: string
   /** Làm mịn da 0..10, 0 = tắt. */
   beauty?: number
+  /** Cho chỉnh sáng và nhiệt độ màu của ảnh ở màn xem lại (mặc định bật). */
+  toneAdjust?: boolean
   /** Nút "Gửi qua Zalo" ở màn cảm ơn (mặc định bật). */
   zalo?: boolean
   /** Nút AirDrop ở màn cảm ơn (chỉ Mac, mặc định bật). */
@@ -124,11 +126,17 @@ export interface BoothEvent {
   boomerangMode?: boolean
   /** Chụp theo khung có từ 2 ảnh: ghép thêm các ảnh đó thành một ảnh GIF gửi khách (mặc định bật). */
   frameGif?: boolean
+  /** Cho khách hoá trang ảnh bằng AI ở màn xem lại (chỉ booth được máy chủ cho phép, cần internet). */
+  aiMode?: boolean
+  /** Hoá trang AI: cho khách tự mô tả nhân vật (mặc định tắt, chỉ chọn nhân vật có sẵn). */
+  aiFreeText?: boolean
+  /** Hoá trang AI: số ảnh AI tối đa mỗi lượt chụp (mặc định AI_TRIES). */
+  aiTries?: number
   /** Ảnh PNG trong suốt phủ lên từng khung hình của GIF/Boomerang (logo, tên sự kiện). */
   motionOverlayPath?: string
 }
 
-export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
+export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'lumix' | 'gphoto2'
 
 /** Máy in cho một loại khung. */
 export interface PrinterChoice {
@@ -359,6 +367,19 @@ export interface UpdateStatus {
   checkedAt?: number
   error?: string
 }
+
+/** Số ảnh AI tối đa mỗi lượt chụp khi sự kiện chưa đặt. */
+export const AI_TRIES = 2
+
+export interface AiStatus {
+  ready: boolean
+  /** Nhân vật bấm chọn, `image` là ảnh mẫu dạng data URL. */
+  characters: { id: string; label: string; image: string }[]
+  error?: string
+}
+export type AiWish = { character: string } | { text: string }
+/** error null: khách đã huỷ. */
+export type AiResult = { image: string } | { error: string | null }
 
 /** Địa chỉ để khách gửi ảnh lên; `web`: trang trên máy chủ, mở được bằng 4G. */
 export interface UploadLink {

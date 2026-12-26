@@ -2,6 +2,7 @@ import { composeScale, coverCrop, designSize, photoRect, printSize, qrRect } fro
 import type { BoothEvent, Template } from '@shared/types'
 import { filterCss } from '@shared/filters'
 import { sharpenPixels } from '@shared/sharpen'
+import { hasTone, tonePixels, type Tone } from '@shared/tone'
 import { smoothSkin } from './effects'
 import type { KeyOptions } from '@shared/chroma'
 import { keyCanvas, overBackground } from './chroma'
@@ -14,6 +15,8 @@ export interface Look {
   beauty?: number
   /** Phông xanh: tách phông rồi đặt lên ảnh nền. */
   chroma?: KeyOptions & { bg: HTMLImageElement | null }
+  /** Chỉnh sáng và nhiệt độ màu sau khi chụp, theo thứ tự ảnh. Chỉ đổi ảnh khách, không đổi khung hay ảnh nền. */
+  tones?: Tone[]
   /** Làm nét nhẹ ảnh trong ô (ảnh để lưu và in). */
   sharpen?: boolean
 }
@@ -27,8 +30,8 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-/** Cắt ảnh vừa ô rồi áp phông xanh, bộ lọc màu, làm mịn da và làm nét. `scale`: hệ số so với cỡ 300 dpi. */
-export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Look, scale = 1): HTMLCanvasElement {
+/** Cắt ảnh vừa ô rồi áp phông xanh, chỉnh sáng, bộ lọc màu, làm mịn da và làm nét. `index`: ảnh thứ mấy, `scale`: hệ số so với cỡ 300 dpi. */
+export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Look, index: number, scale = 1): HTMLCanvasElement {
   const c = coverCrop(img.naturalWidth, img.naturalHeight, w, h)
   const css = filterCss(look.filter)
   let work = document.createElement('canvas')
@@ -37,8 +40,15 @@ export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Lo
   const wctx = work.getContext('2d', { willReadFrequently: true })!
   wctx.imageSmoothingQuality = 'high'
   wctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, work.width, work.height)
+  // Tách phông theo màu gốc rồi mới chỉnh, không thì phông đổi màu và tách hỏng.
+  if (look.chroma) keyCanvas(work, look.chroma)
+  const tone = look.tones?.[index]
+  if (hasTone(tone)) {
+    const px = wctx.getImageData(0, 0, work.width, work.height)
+    tonePixels(px.data, tone)
+    wctx.putImageData(px, 0, 0)
+  }
   if (look.chroma) {
-    keyCanvas(work, look.chroma)
     work = overBackground(work, look.chroma.bg)
   }
   if (css !== 'none') {
@@ -92,7 +102,7 @@ async function drawDesign(
       ctx.fillText(String(i + 1), r.x + r.w / 2, r.y + r.h / 2)
       return
     }
-    if (!look.beauty && !look.sharpen && filterCss(look.filter) === 'none' && !look.chroma) {
+    if (!look.beauty && !look.sharpen && filterCss(look.filter) === 'none' && !look.chroma && !hasTone(look.tones?.[i])) {
       const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
       ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
       return
@@ -101,7 +111,7 @@ async function drawDesign(
     const key = `${i}`
     let done = cache.get(key)
     if (!done) {
-      done = dressPhoto(img, r.w * scale, r.h * scale, look, scale)
+      done = dressPhoto(img, r.w * scale, r.h * scale, look, i, scale)
       cache.set(key, done)
     }
     ctx.drawImage(done, r.x, r.y, r.w, r.h)

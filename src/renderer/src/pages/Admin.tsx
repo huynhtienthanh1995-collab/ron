@@ -12,7 +12,7 @@ import { WelcomeImageEditor } from '../components/WelcomeImage'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import type { AlbumStatus, BoothEvent, CameraStatus, PaperKind, PrinterChoice, SessionRecord, Settings, ShareInfo, Template, WebAlbumStatus, WebLink } from '@shared/types'
+import { AI_TRIES, type AlbumStatus, type BoothEvent, type CameraStatus, type PaperKind, type PrinterChoice, type SessionRecord, type Settings, type ShareInfo, type Template, type WebAlbumStatus, type WebLink } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
@@ -175,6 +175,15 @@ function EventsTab(): React.JSX.Element {
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [edit, setEdit] = useState<BoothEvent | null>(null)
   const [gsSettings] = useSettings()
+  /** Vì sao máy này chưa dùng được hoá trang AI, để người đặt sự kiện khỏi thắc mắc khi không thấy nút. */
+  const [aiError, setAiError] = useState<string | null>(null)
+  const aiOn = !!edit?.aiMode
+  useEffect(() => {
+    if (!aiOn) return setAiError(null)
+    let live = true
+    void window.ronbooth.ai.status().then((r) => live && setAiError(r.ready ? null : (r.error ?? 'Chưa dùng được chụp AI.')))
+    return () => void (live = false)
+  }, [aiOn])
 
   const load = async (): Promise<void> => {
     const [e, t, s] = await Promise.all([
@@ -341,7 +350,11 @@ function EventsTab(): React.JSX.Element {
           </div>
         </fieldset>
         <fieldset>
-          <legend>Bộ lọc màu và làm mịn da</legend>
+          <legend>Chỉnh màu và làm mịn da</legend>
+          <label className="check">
+            <input type="checkbox" checked={edit.toneAdjust !== false} onChange={(e) => set('toneAdjust', e.target.checked)} />
+            Nút &quot;Chỉnh sáng và màu&quot; ở màn xem lại (cứu ảnh bị tối hoặc sai màu, không đổi màu khung)
+          </label>
           <label>
             Bộ lọc
             <select value={edit.filterMode ?? 'off'} onChange={(e) => set('filterMode', e.target.value as BoothEvent['filterMode'])}>
@@ -366,7 +379,7 @@ function EventsTab(): React.JSX.Element {
             Làm mịn da: {edit.beauty ? `mức ${edit.beauty}` : 'tắt'}
             <input type="range" min={0} max={10} value={edit.beauty ?? 0} onChange={(e) => set('beauty', Number(e.target.value))} />
           </label>
-          <p className="hint">Áp lên ảnh in và ảnh động. Ảnh gốc từng tấm vẫn giữ nguyên, không lọc.</p>
+          <p className="hint">Áp lên ảnh in và ảnh động. Ảnh gốc từng tấm vẫn giữ nguyên, không lọc, không chỉnh.</p>
         </fieldset>
         <fieldset>
           <legend>Gửi ảnh cho khách</legend>
@@ -380,6 +393,30 @@ function EventsTab(): React.JSX.Element {
           </label>
           <p className="hint">
             Trang tải ảnh khi khách quét QR luôn có nút &quot;Gửi qua Zalo / chia sẻ&quot;. Khách chụp ảnh xong quét QR, bấm nút đó để gửi ảnh vào Zalo.
+          </p>
+        </fieldset>
+        <fieldset>
+          <legend>Hoá trang AI</legend>
+          <label className="check">
+            <input type="checkbox" checked={!!edit.aiMode} onChange={(e) => set('aiMode', e.target.checked)} />
+            Cho khách hoá trang thành nhân vật ở màn xem lại
+          </label>
+          {edit.aiMode && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={!!edit.aiFreeText} onChange={(e) => set('aiFreeText', e.target.checked)} />
+                Cho khách tự mô tả nhân vật (gõ tại booth hoặc quét mã bằng điện thoại)
+              </label>
+              <label>
+                Số ảnh AI tối đa mỗi lượt chụp
+                <input type="number" min={1} max={5} value={edit.aiTries ?? AI_TRIES} onChange={(e) => set('aiTries', Math.min(5, Math.max(1, Math.round(Number(e.target.value)) || 1)))} />
+              </label>
+              {aiError && <p className="err">{aiError} Nút hoá trang chưa hiện trên máy này.</p>}
+              {edit.greenScreen?.enabled && <p className="err">Đang bật phông xanh: hoá trang AI không chạy cùng phông xanh, nút sẽ không hiện.</p>}
+            </>
+          )}
+          <p className="hint">
+            Cần internet. Mỗi ảnh AI đều tính tiền. Ảnh được gửi tới dịch vụ AI của Google ở nước ngoài nên khách phải bấm đồng ý trước. Chỉ dành cho ảnh có toàn người từ 18 tuổi: tiệc có nhiều trẻ em thì nên tắt. Ảnh AI luôn có dòng &quot;Ảnh tạo bằng AI&quot;.
           </p>
         </fieldset>
         <GreenScreenEditor value={edit.greenScreen} onChange={(g) => set('greenScreen', g)} settings={gsSettings} />
@@ -629,7 +666,7 @@ function CameraTab(): React.JSX.Element {
           checked={s.camera.autoDetect !== false}
           onChange={(e) => void save({ camera: { ...s.camera, autoDetect: e.target.checked } })}
         />
-        Tự dò máy ảnh cắm qua USB và kết nối luôn ({isWin ? 'Canon, Sony' : 'Canon, Sony, Nikon, Fuji, Lumix'})
+        Tự dò máy ảnh cắm qua USB và kết nối luôn ({isWin ? 'Canon, Sony, Lumix' : 'Canon, Sony, Nikon, Fuji, Lumix'})
       </label>
       {autoMsg && <p className="hint">{autoMsg}</p>}
       <label>
@@ -644,6 +681,7 @@ function CameraTab(): React.JSX.Element {
           <option value="webcam">Webcam / thẻ HDMI capture (Sony, Canon qua HDMI)</option>
           <option value="canon">Canon qua USB (EDSDK)</option>
           <option value="sony">Sony qua USB (Camera Remote SDK)</option>
+          {isWin && <option value="lumix">Lumix qua USB (PC Tether)</option>}
           {!isWin && <option value="gphoto2">Canon / Lumix / Nikon / Fuji qua USB (gphoto2, Mac)</option>}
         </select>
       </label>
@@ -686,6 +724,12 @@ function CameraTab(): React.JSX.Element {
         <p className="hint">
           Lần đầu dùng máy Sony trên máy tính này: bấm <b>Cài driver Sony</b> và chọn Yes khi Windows hỏi. Trên máy ảnh bật PC Remote, cách
           kết nối USB, nơi lưu ảnh là PC Only. Tắt Imaging Edge trước khi kết nối.
+        </p>
+      )}
+      {isWin && s.camera.driver === 'lumix' && (
+        <p className="hint">
+          Không cần cài driver. Trên máy Lumix chọn chế độ USB là <b>PC(Tether)</b>, chất lượng ảnh JPEG hoặc RAW+JPEG, nên để thẻ nhớ trong
+          máy. Tắt LUMIX Tether, LUMIX Webcam, Lightroom trước khi kết nối.
         </p>
       )}
       {s.camera.driver !== 'webcam' && (
@@ -1273,6 +1317,7 @@ function SystemTab(): React.JSX.Element {
         />
         Chế độ kiosk (toàn màn hình, khoá thoát)
       </label>
+      <p className="hint">Bật tắt nhanh: phím F11, hoặc bấm ổ khoá ở góc dưới bên phải màn chào. Khi tắt cần nhập PIN.</p>
       <div className="row">
         <label>
           Mã PIN quản trị mới

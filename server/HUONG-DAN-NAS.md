@@ -113,6 +113,24 @@ Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ả
 - Đổi Gmail gửi mã, mật khẩu và chọn máy chính chỉ làm được khi mở bằng trình duyệt với mật khẩu.
 - Ai vào được Admin trên máy chính đều quản lý được khách, nên đặt PIN riêng cho máy này.
 
+## Công ty mua phần mềm
+Mở `/admin` bằng trình duyệt → **Công ty mua**.
+
+1. **Thêm công ty**: tên, email người quản trị, số máy, dung lượng ảnh. Trang hiện mật khẩu tạm một lần, chép gửi cho họ cùng địa chỉ `/cong-ty`.
+2. **Thêm tài khoản booth**: email mà booth của họ dùng để đăng nhập, chưa đăng ký cũng thêm được. Một email dùng được cho nhiều máy.
+3. Đặt hạn bản quyền. Chưa đặt thì mỗi tài khoản theo hạn riêng của nó (dùng thử hoặc đã mua).
+
+- Người quản trị công ty chỉ thấy booth, sự kiện, ảnh của công ty họ. Họ không gia hạn, thêm hay gỡ máy, thêm tài khoản hay tăng dung lượng được.
+- **Máy của công ty** ở mục Khách là máy của chính bạn, không dùng cho công ty mua.
+- Khoá công ty: người quản trị bị thoát, booth của họ ngừng dùng được khi có mạng. Link ảnh đã phát vẫn mở được.
+- Hết dung lượng: chỉ công ty đó ngừng đưa ảnh lên, booth quay về mã QR trong Wi-Fi.
+- Bạn vẫn xem được ảnh của công ty mua từ `/admin`. Mỗi lần mở album hoặc hình trực tiếp có ghi vào nhật ký mà công ty đó xem được. Mở thẳng thư mục bằng File Station thì không ghi.
+- Ảnh khách gửi từ điện thoại của họ nằm riêng trong `data/khach-gui/Công ty mua/<tên công ty>/`.
+- Thêm tài khoản đã có album thì trang hỏi có cho công ty xem album cũ không. Chọn không thì họ chỉ thấy album tạo từ lúc thêm; sự kiện đang chạy dở có album từ trước nên cũng ẩn. Album cũ vẫn tính vào dung lượng.
+- Ảnh còn trong máy booth thì ai điều khiển booth đó đều xem được. Bán hoặc chuyển máy đã dùng thì xoá sự kiện và ảnh cũ trên máy trước.
+- Tài khoản đã thuộc một công ty thì không chuyển sang công ty khác được, vì ảnh cũ đi theo tài khoản.
+- Nhật ký nằm trong `data/nhat-ky-cong-ty`.
+
 ## Trang web tải ảnh cho khách
 Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng email. Khách quét mã QR là mở được trang tải ảnh bằng 4G.
 
@@ -133,13 +151,50 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 - Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi được giữ trong `docker/ronbooth-license/data/khach-gui/<tên sự kiện>/`, đặt tên theo ngày giờ, kể cả khi khách huỷ giữa chừng. Thư mục này không mở được từ web. Xoá lượt chụp trong Admin không xoá ảnh ở đây, cần xoá thì dùng File Station. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
 - Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
 
+### Trang quản lý ảnh sự kiện
+Mở `/anh` trên địa chỉ máy chủ hoặc trên tên miền trang ảnh của khách.
+
+- **Tài khoản chính:** tên đăng nhập `admin`, mật khẩu là mật khẩu quản lý. Xem, tải, xoá ảnh trên web của mọi sự kiện. Đăng nhập ở đây chỉ có quyền với ảnh, không vào được `/admin`.
+- **Khách:** mở sự kiện, bấm **Tạo tài khoản khách**, rồi gửi tên đăng nhập và mật khẩu cho khách. Khách chỉ xem và tải ảnh của sự kiện đã chọn. Sự kiện chạy nhiều booth có nhiều album, hãy đánh dấu hết các album đó.
+- **Lấy link từng sự kiện:** bấm **Chép link album** ở danh sách hoặc trong sự kiện, tài khoản khách cũng có nút này. Ai có link đều xem được album mà không cần đăng nhập.
+- **Gửi ảnh chụp thường (không phải booth):** bấm **Tạo sự kiện mới**, rồi **Tải ảnh lên** (JPG, PNG, tối đa 150 MB mỗi ảnh). File gốc giữ nguyên, khách bấm **Tải ảnh gốc** là nhận đúng file đó. Rớt mạng thì trang tự gửi tiếp; lỡ đóng trang thì chọn lại các ảnh cũ, ảnh đã có không bị tải trùng. Máy chủ ngừng nhận ảnh tải lên khi ổ đĩa còn dưới 50 GB, để dành chỗ cho booth.
+- **Khách tải tất cả hoặc xoá ảnh (chỉ sự kiện tự tạo):** trong link album có nút **Tải tất cả ảnh** và **Chọn ảnh**. Bấm **Chọn ảnh** để đánh dấu vài ảnh rồi tải hoặc xoá, bấm lại vào ảnh để bỏ chọn. Tải và xoá đều hỏi mật khẩu. Mật khẩu có sẵn là `123456`; tài khoản chính và nhân viên đổi cho từng sự kiện bằng nút **Mật khẩu cho khách**. Nhập sai 20 lần thì album khoá phần này 15 phút. Ảnh khách xoá nằm trong Thùng rác, ghi rõ **Khách xoá**. Album của booth vẫn dùng mật khẩu đặt trên booth, và khách không xoá được ảnh.
+- **Nhân viên:** vào **Tài khoản**, bấm **Tạo tài khoản**, đánh dấu **Đây là nhân viên**. Nhân viên tạo sự kiện, tải lên và xoá ảnh chụp thường của mọi sự kiện loại này; không thấy ảnh booth, không tạo được tài khoản.
+- **Thùng rác:** ảnh xoá ở đây giữ 30 ngày rồi mới mất hẳn, và vẫn chiếm chỗ trên ổ đĩa tới lúc đó; dọn ngay thì vào **Thùng rác**. Ảnh trên máy booth không bị xoá. Xoá từ booth hoặc từ mục Booth từ xa thì ảnh trên web mất hẳn ngay.
+- Ảnh của công ty mua phần mềm không hiện ở trang này, xem ở `/admin`.
+- Xoá tài khoản khách không làm hỏng link ảnh khách đã lưu: ai có link album hoặc link ảnh vẫn mở được như trước.
+
 ### Dùng tên miền riêng cho trang ảnh
 1. Trỏ tên miền phụ (vd. `anh.tenmien.vn`) về NAS, thêm chứng chỉ và một reverse proxy cho tên miền đó về cùng cổng `8787`. Reverse proxy phải giữ nguyên header Host (mặc định của Synology).
 2. Mở `/admin` bằng trình duyệt → **Khách**, nhập tên miền ở ô **Tên miền trang ảnh của khách**, bấm **Kiểm tra và lưu**. Cổng khác 443 thì ghi kèm, vd. `anh.tenmien.vn:8443`.
 
-Tên miền này chỉ mở trang ảnh, không mở trang quản lý. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
+Tên miền này chỉ mở trang ảnh và trang `/anh`, không mở trang quản lý `/admin`. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
 
 - Ổ đĩa NAS còn dưới 100 GB thì trang quản lý hiện lời nhắc. Còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
 
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh trên web (`albums`, `album-events`) và ảnh khách gửi (`khach-gui`). Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.
+
+## Tìm ảnh theo khuôn mặt
+
+Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.
+
+- Ảnh được quét ngay trên NAS trong một tiến trình phụ, ưu tiên thấp nhất, dùng một nhân CPU và khoảng 350 MB RAM. Tiến trình tự tắt sau một phút hết việc.
+- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, mỗi lần tối đa 10 ảnh; Android tải thẳng từng ảnh.
+- Selfie chỉ nằm trong bộ nhớ lúc so, không lưu. Dữ liệu khuôn mặt nằm ở `data/albums/<mã>/faces.bin`, bị xoá khi xoá ảnh (kể cả khi mới chuyển vào Thùng rác), khi bấm **Tắt**, và tự xoá sau 30 ngày.
+- Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.
+
+## Hoá trang AI
+
+Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn xem lại, chọn nhân vật hoặc tự mô tả, rồi in ảnh AI hay giữ ảnh thường. Chỉ máy tính được bạn đánh dấu mới dùng được, kể cả trong cùng một tài khoản. Máy của công ty mua chưa dùng được.
+
+1. Tạo khoá **trả phí** ở https://aistudio.google.com/apikey. Khoá miễn phí thì Google được dùng ảnh gửi lên để cải thiện sản phẩm.
+2. Mở `/admin` bằng trình duyệt → **Khách**, nhập khoá ở ô **Chụp AI hoá trang** và số ảnh tối đa mỗi ngày (tính chung mọi booth). Nên đặt thêm hạn mức chi tiêu ở phía Google.
+3. Cũng ở ô đó, đánh dấu từng máy ở **Máy được chụp AI**. Máy mới luôn tắt.
+4. Trên booth: Admin → Sự kiện → Sửa → **Hoá trang AI**.
+
+- Khoá nằm trong `data/db.json` trên NAS, không gửi xuống booth. Ảnh gửi đi và mô tả của khách chỉ ở trong bộ nhớ máy chủ, không ghi ra ổ đĩa.
+- Dùng Nano Banana 3, ảnh 2K, khoảng 0,05 USD mỗi ảnh (giá tháng 12/2026). Số tiền trên trang quản lý là ước tính.
+- Điều khoản Gemini API không cho dùng trong ứng dụng mà người dưới 18 tuổi dễ dùng tới. Booth bắt khách xác nhận mọi người đều từ 18 tuổi, và AI được dặn từ chối ảnh có trẻ em, nhưng không thể chắc chắn hoàn toàn: tiệc có nhiều trẻ em thì tắt mục này.
+- Ảnh AI luôn có dòng **Ảnh tạo bằng AI** ở góc. Ảnh gốc vẫn được lưu cùng lượt chụp.
+- Mất mạng thì nút không hiện, booth vẫn chụp và in bình thường.
