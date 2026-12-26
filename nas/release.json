@@ -1,9 +1,33 @@
 {
- "id": "2026-12-26-0.1.26",
- "win": {
-  "version": "0.1.26",
-  "commit": "687e52995dbac85cc298130d160f563aa983a3b8",
-  "appAsarSha256": "0884d38896df73ab0319c973534c808c1fa939c2875ba6eadcbacc3f73a89143",
-  "notes": "Xoá ảnh từ xa trong trang quản lý, mã QR trên ảnh nhỏ tới 8 mm"
+ "id": "2026-12-26-trang-anh",
+ "server": {
+  "commit": "58f36221ad039499a2a236f8005306cb80ea850f",
+  "files": {
+   "Dockerfile": "c155028100108ad4740c4a3ef8c311921a044627a9042baa686dffab89e6a497",
+   "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
+   "admin-booths.mjs": "4a9b564f29e313688e3b8d3381375135a09008e1ff01e76b31bda85e61c5444a",
+   "admin-bulk.mjs": "59b670a973c1c09c05d5ad90e05e36dde507104ee10bca297531c8a751939795",
+   "admin-companies.mjs": "2b04beeb7ff69002391bac619f5b8790403b3f29ae4ceb640543964bc2925955",
+   "admin-editor.mjs": "75a95d9d03b15f83c340a558c4705e42647e1a6f6f019ebbb9c8734835f179c4",
+   "admin-live.mjs": "344d8f0d5b0ece085eba06b781a8d342214b88aeaa34604ef019a2197d81b7ee",
+   "admin-page.mjs": "cd7d48df33a478c6ffe0e98429de34849cdadbf6dff28b2debdbccd3126638a8",
+   "admin-stats.mjs": "83e21d3b7029b1db069420fe5b20abf9d25e6f40bd2f44728c3b4d3aa1ab315f",
+   "admin-web.mjs": "48ac491ea915d1845edc271ec85d92a01d8085bf43343e235b5d39e696ac82fd",
+   "album-page.mjs": "58c7885ff5244b48537a75c2be92707383ceab3f7b26701f7f4800d81736c2af",
+   "albums.mjs": "c519b678d412d7c1163bc7ba950c4cb48e7d5b4fb15a29a17c5b531262b7f805",
+   "app.mjs": "ce42417e28c5768a00af9f2c42a7304c0700c5c2a06f3b6ee491e2a243a48964",
+   "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
+   "guest-files.mjs": "86c657b5cffa06028ee2e2ce88ad5871638f9efd1927a6162e59480d063edfe7",
+   "inbox.mjs": "331d6964d8a65d3930af93f03bbb33019693f45748d1e943cc278b5cbf44544a",
+   "index.mjs": "c1ce8c00632d989f3ca20fcfb2d759d1b1e6a0b800faf2fe69aa0347898f3b59",
+   "package-lock.json": "daed91fe340d08933b05bf873bcebe26e1c79a9208733236c020ba752ac715cd",
+   "package.json": "919476b24f2ef4d17fa3b37dbd4adbdcfec370b8f9c30f9e54633396db2df318",
+   "photos-page.mjs": "3b12882a2433fe87a2c6065d3991c2cb7c56160ea3df81d7b36e155b59d9d225",
+   "photos.mjs": "dbfd3e268466385624e8d12da1b77e1049fed49bcc251ac74831dd3ced11a9ba",
+   "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
+   "remote.mjs": "9e59324e49aa04d81c917854573fb7939b04dec1e77b1a65307c69200ba39ed2",
+   "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
+   "zip.mjs": "c57e97d9d8d258be35dffc8131bf00fd161f78d05189a486c06ca822a9deff58"
+  }
  }
 }
