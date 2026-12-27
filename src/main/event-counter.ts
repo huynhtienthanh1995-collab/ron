@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { countSession, sumCounts, type EventStats, type SessionCount } from '@shared/event-stats'
+import { countSessionDays, EVENT_DAYS_MAX, sumCounts, sumDays, TOTAL_DAYS_MAX, type DayStats, type EventStats } from '@shared/event-stats'
 import type { SessionRecord } from '@shared/types'
 import type { Store } from './store'
 
@@ -8,7 +8,7 @@ const EVENTS_MAX = 40
 const BATCH = 20
 
 interface Entry {
-  counts: Map<string, SessionCount>
+  counts: Map<string, DayStats[]>
   ready: Promise<void>
 }
 
@@ -20,7 +20,7 @@ export class EventCounter {
   private cache = new Map<string, Entry>()
 
   constructor(private readonly store: Store) {
-    store.onSession = (rec) => this.cache.get(rec.eventId)?.counts.set(rec.id, countSession(rec))
+    store.onSession = (rec) => this.cache.get(rec.eventId)?.counts.set(rec.id, countSessionDays(rec))
   }
 
   /** Vừa xoá lượt chụp: lần sau đọc lại từ ổ đĩa. */
@@ -31,14 +31,14 @@ export class EventCounter {
   private entry(eventId: string): Entry {
     let e = this.cache.get(eventId)
     if (!e) {
-      const counts = new Map<string, SessionCount>()
+      const counts = new Map<string, DayStats[]>()
       e = { counts, ready: this.load(eventId, counts) }
       this.cache.set(eventId, e)
     }
     return e
   }
 
-  private async load(eventId: string, counts: Map<string, SessionCount>): Promise<void> {
+  private async load(eventId: string, counts: Map<string, DayStats[]>): Promise<void> {
     const dir = this.store.eventDir(eventId)
     const ids = await fs.promises.readdir(dir).catch(() => [] as string[])
     for (let i = 0; i < ids.length; i += BATCH) {
@@ -47,7 +47,7 @@ export class EventCounter {
           try {
             const rec = JSON.parse(await fs.promises.readFile(path.join(dir, id, 'session.json'), 'utf8')) as SessionRecord
             // Lượt vừa lưu trong lúc đang đọc thì số mới hơn đã có sẵn.
-            if (!counts.has(rec.id)) counts.set(rec.id, countSession(rec))
+            if (!counts.has(rec.id)) counts.set(rec.id, countSessionDays(rec))
           } catch {
             // Thư mục lạ hoặc file hỏng: bỏ qua, giống báo cáo trong Admin.
           }
@@ -61,13 +61,17 @@ export class EventCounter {
     const currentId = this.store.getSettings().currentEventId
     const events = this.store.listEvents().sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId))
     const out: EventStats[] = []
+    let room = TOTAL_DAYS_MAX
     for (const ev of events) {
       if (out.length >= EVENTS_MAX) break
       const e = this.entry(ev.id)
       await e.ready
       const current = ev.id === currentId
       if (!e.counts.size && !current) continue
-      out.push({ id: ev.id, name: ev.name, date: ev.date, current, printLimit: ev.printLimit, ...sumCounts(e.counts.values()) })
+      const all = sumDays([...e.counts.values()].flat())
+      const days = all.slice(0, Math.min(EVENT_DAYS_MAX, room))
+      room -= days.length
+      out.push({ id: ev.id, name: ev.name, date: ev.date, current, printLimit: ev.printLimit, ...sumCounts(all), days })
     }
     return out
   }

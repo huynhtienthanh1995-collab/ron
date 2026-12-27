@@ -24,6 +24,8 @@ const WHAT = ['enabled', 'photos', 'live']
 const str = (v, n = 200) => String(v ?? '').slice(0, n)
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
 const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : [])
+const COUNTS = ['sessions', 'phone', 'gifs', 'photos', 'prints', 'lastAt']
+const counts = (o, keys) => Object.fromEntries(keys.map((k) => [k, Math.max(0, num(o?.[k]))]))
 
 /** Chỉ giữ đúng những trường cần, cắt ngắn: booth là máy của khách nên không tin nội dung gửi lên. */
 export function cleanStatus(s = {}) {
@@ -65,7 +67,9 @@ export function cleanStatus(s = {}) {
           name: str(e?.name, 150),
           date: str(e?.date, 20),
           current: e?.current === true,
-          ...Object.fromEntries(['sessions', 'phone', 'gifs', 'photos', 'prints', 'printLimit', 'lastAt'].map((k) => [k, Math.max(0, num(e?.[k]))]))
+          ...counts(e, [...COUNTS, 'printLimit']),
+          // null: booth bản cũ, chưa tách số theo ngày.
+          days: Array.isArray(e?.days) ? list(e.days, 60).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d?.day)).map((d) => ({ day: d.day, ...counts(d, COUNTS) })) : null
         }))
       : null
   }

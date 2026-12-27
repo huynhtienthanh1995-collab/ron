@@ -3,6 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import { EventCounter } from '../src/main/event-counter'
+import { addPrinted, EVENT_DAYS_MAX } from '../src/shared/event-stats'
+import type { SessionRecord } from '../src/shared/types'
 import { newEvent, Store } from '../src/main/store'
 
 const px = 'data:image/jpeg;base64,/9j/'
@@ -37,4 +39,34 @@ it('đếm theo sự kiện, gồm cả lượt cũ trên ổ đĩa và lượt 
   fs.rmSync(store.sessionDir(cur, rec.id), { recursive: true })
   c.forget(cur)
   expect((await c.list())[0]).toMatchObject({ sessions: 3, photos: 4, prints: 0 })
+})
+
+it('tách theo ngày giờ Việt Nam, tờ in lại hôm sau tính cho hôm sau, lượt cũ tính theo ngày chụp', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'count-')))
+  const cur = store.getSettings().currentEventId!
+  const shot = (at: string, more: Partial<SessionRecord>): void => {
+    const rec = store.saveSession({ eventId: cur, templateId: 't', composite: px, photos: [px, px] })
+    store.patchSession(cur, rec.id, () => ({ createdAt: Date.parse(at), ...more }))
+  }
+  shot('2026-12-26T16:59:00Z', addPrinted(addPrinted({ printed: 0 } as SessionRecord, 2, Date.parse('2026-12-26T16:59:30Z')) as SessionRecord, 1, Date.parse('2026-12-26T17:00:10Z')))
+  shot('2026-12-26T17:01:00Z', { printed: 1 })
+  shot('2026-12-24T03:00:00Z', { printed: 4 })
+  const [e] = await new EventCounter(store).list()
+  expect(e).toMatchObject({ sessions: 3, photos: 6, prints: 8 })
+  expect(e.days.map((d) => [d.day, d.sessions, d.photos, d.prints])).toEqual([
+    ['2026-12-27', 1, 2, 2],
+    ['2026-12-26', 1, 2, 2],
+    ['2026-12-24', 1, 2, 4]
+  ])
+})
+
+it('chỉ gửi số ngày có giới hạn, tổng cả sự kiện vẫn đủ', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'count-')))
+  const cur = store.getSettings().currentEventId!
+  for (let i = 0; i < EVENT_DAYS_MAX + 5; i++) {
+    const rec = store.saveSession({ eventId: cur, templateId: 't', composite: px, photos: [] })
+    store.patchSession(cur, rec.id, () => ({ createdAt: Date.UTC(2026, 0, 1 + i) }))
+  }
+  const [e] = await new EventCounter(store).list()
+  expect([e.sessions, e.days.length, e.days[0].day]).toEqual([EVENT_DAYS_MAX + 5, EVENT_DAYS_MAX, '2026-03-06'])
 })

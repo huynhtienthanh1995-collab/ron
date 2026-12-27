@@ -100,6 +100,10 @@ Booth cần bản 0.1.16 trở lên và đã đăng nhập bằng email. Không 
 Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ảnh, tờ in, GIF của từng sự kiện, cộng tất cả booth và riêng từng booth. Chỉ cần booth bật **Hỗ trợ từ xa** và dùng bản mới; mục này không có ảnh của khách.
 
 - Các booth cùng tài khoản, chạy sự kiện **cùng tên và cùng ngày** thì được cộng chung. Nếu tên hoặc ngày khác nhau thì hiện thành hai sự kiện.
+- Bấm **Hôm nay**, **Hôm qua** hoặc chọn một ngày để xem số riêng của ngày đó (giờ Việt Nam). **Cả sự kiện** là tổng mọi ngày.
+  - Booth cần bản 0.1.31 trở lên. Cập nhật xong thì xem được cả các ngày trước. Booth chưa cập nhật hiện dấu – và không được cộng vào tổng của ngày.
+  - Tờ in lại vào hôm sau tính cho hôm sau. Tờ đã in trước khi lên bản 0.1.31 tính theo ngày chụp.
+  - Booth gửi tối đa 60 ngày gần nhất có khách của mỗi sự kiện.
 - Booth mất kết nối vẫn giữ số ở lần kết nối cuối, có ghi rõ giờ.
 - Xoá ảnh trong album của booth thì số của lượt đó cũng mất, giống mục Báo cáo trong Admin.
 
