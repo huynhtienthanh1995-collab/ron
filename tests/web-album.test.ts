@@ -262,7 +262,8 @@ describe('Trang web tải ảnh', () => {
     expect((await post(`/e/${next}/key`, { password: 'moi-tinh' })).status).toBe(200)
     expect(await web.eventPassword(ev.id, '')).toBeNull()
     expect((await post(`/e/${next}/key`, { password: 'moi-tinh' })).status).toBe(404)
-  })
+    // Băm mật khẩu hơn 20 lần và mở Python: máy Windows của GitHub mất 3 đến 5 giây, sát mức mặc định 5 giây.
+  }, 20000)
 
   it('album lớn chia thành nhiều phần, mỗi lượt chụp nằm trọn trong một phần', async () => {
     partMax = 3 * JPEG.length
