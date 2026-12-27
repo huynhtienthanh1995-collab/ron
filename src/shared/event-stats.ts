@@ -1,4 +1,4 @@
-import type { SessionRecord } from './types'
+import type { SessionRecord, Template } from './types'
 
 /** Số liệu một sự kiện trên một booth. Chỉ có con số, không có ảnh của khách. */
 export interface EventStats {
@@ -53,6 +53,50 @@ export function countSessionDays(s: SessionRecord): DayStats[] {
     days.set(day, { day, sessions: 0, phone: 0, gifs: 0, photos: 0, prints: n, lastAt: 0 })
   }
   return [...days.values()]
+}
+
+/** Một lượt chụp đã chia theo ngày, kèm khung đã dùng. */
+export interface CountedSession {
+  templateId: string
+  days: DayStats[]
+}
+
+/** Báo cáo của một sự kiện để xem từ xa. Chỉ có con số và tên khung, không có ảnh của khách. */
+export interface ShotReport extends SessionCount {
+  /** Trống là cả sự kiện. */
+  day: string
+  /** Lượt chụp trong ngày có in ít nhất 1 tờ trong ngày. */
+  printed: number
+  /** Lượt đầu tiên, 0 là chưa có. */
+  firstAt: number
+  byTemplate: { name: string; paper: string; sessions: number; prints: number }[]
+  /** Số lượt chụp theo giờ Việt Nam, 24 số. */
+  byHour: number[]
+}
+
+export function shotReport(list: Iterable<CountedSession>, templates: Template[], day: string): ShotReport {
+  const names = new Map(templates.map((t) => [t.id, t]))
+  const byTemplate = new Map<string, ShotReport['byTemplate'][number]>()
+  const byHour: number[] = Array(24).fill(0)
+  const parts: SessionCount[] = []
+  let printed = 0
+  let firstAt = 0
+  for (const s of list) {
+    const part = sumCounts(day ? s.days.filter((d) => d.day === day) : s.days)
+    if (!part.sessions && !part.prints) continue
+    parts.push(part)
+    if (part.sessions) {
+      if (part.prints > 0) printed++
+      byHour[new Date(part.lastAt + 7 * 3600000).getUTCHours()]++
+      firstAt = firstAt ? Math.min(firstAt, part.lastAt) : part.lastAt
+    }
+    const known = names.get(s.templateId)
+    const t = byTemplate.get(s.templateId) ?? { name: known?.name ?? 'Khung đã xoá', paper: known?.paper ?? '', sessions: 0, prints: 0 }
+    t.sessions += part.sessions
+    t.prints += part.prints
+    byTemplate.set(s.templateId, t)
+  }
+  return { ...sumCounts(parts), day, printed, firstAt, byTemplate: [...byTemplate.values()].sort((a, b) => b.sessions - a.sessions || b.prints - a.prints), byHour }
 }
 
 /** Cộng theo ngày, ngày mới trước. */

@@ -7,6 +7,9 @@ export const statsCss = `
 .ev .nums span{display:block;color:var(--muted);font-size:12px}.ev .nums b{font-size:24px;font-variant-numeric:tabular-nums}
 .ev .wide{overflow-x:auto}.ev td{font-variant-numeric:tabular-nums}.ev td,.ev th{white-space:nowrap}.ev td:first-child{white-space:normal;min-width:150px}
 .evdays{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.evdays input{color-scheme:dark}.evdays .on{background:var(--acc);border-color:var(--acc);font-weight:600}
+.rep{width:min(720px,94vw);max-height:90vh;overflow:auto}.rep h3{font-size:14px;margin:18px 0 8px}.rep .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.rep .row b{flex:1 1 220px;font-size:16px}
+.rep .hours{display:flex;gap:4px;height:150px}.rep .hours div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:11px;color:var(--muted)}
+.rep .hours i{width:100%;background:var(--acc);border-radius:3px 3px 0 0;min-height:1px}.rep .hours span{color:#eee}.rep .num{text-align:right}
 .evnote{color:#ffb347;font-size:13px;margin-bottom:12px}
 `
 
@@ -63,9 +66,48 @@ function eventHtml(g) {
     + (g.unknown ? '<div class="evnote">Booth có dấu – chưa gửi số của ngày này nên chưa được cộng vào tổng. Cập nhật app trên booth đó để xem được, kể cả các ngày trước.</div>' : '')
     + (g.stale ? '<div class="evnote">Có booth đang mất kết nối nên tổng có thể còn thiếu. Số của booth đó là số ở lần kết nối cuối.</div>' : '')
     + '<div class="wide"><table><thead><tr><th>Booth</th>' + NUMS.map(([, l]) => '<th>' + l + '</th>').join('') + '<th>Lượt gần nhất</th></tr></thead><tbody>'
-    + g.rows.map(({ b, e, d = e }) => '<tr><td><b>' + esc(b.status.name || b.machine) + '</b><br><span class="small">' + (b.online ? (e.current ? 'Đang chạy' : 'Đang chạy sự kiện khác') : '<span style="color:#ffb347">Mất kết nối, số lúc ' + when(b.seen) + '</span>') + '</span></td>'
+    + g.rows.map(({ b, e, d = e }, i) => '<tr><td><b>' + esc(b.status.name || b.machine) + '</b><br><span class="small">' + (b.online ? (e.current ? 'Đang chạy' : 'Đang chạy sự kiện khác') : '<span style="color:#ffb347">Mất kết nối, số lúc ' + when(b.seen) + '</span>') + '</span>' + (b.status.level >= 6 && b.online && e.days ? '<br><button data-rep="' + i + '" style="margin-top:6px;padding:4px 9px;font-size:13px">Báo cáo</button>' : '') + '</td>'
       + NUMS.map(([k]) => '<td>' + (d ? vnNum(d[k]) : '–') + (k === 'prints' && d === e && e.printLimit > 0 ? ' / ' + vnNum(e.printLimit) : '') + '</td>').join('') + '<td>' + (!d ? '–' : d.lastAt ? when(d.lastAt) : 'Chưa có') + '</td></tr>').join('')
     + '</tbody></table></div>'
+}
+
+/** Báo cáo của một booth, hỏi thẳng booth: theo khung ảnh và theo giờ. */
+function reportHtml(r) {
+  // Số do booth gửi lên: ép về số trước khi ghép vào trang.
+  const v = x => Math.max(0, Number(x) || 0)
+  const sessions = v(r.sessions), hours = Array.from({ length: 24 }, (_, h) => v((r.byHour || [])[h]))
+  const max = Math.max(1, ...hours), used = hours.flatMap((x, h) => x ? [h] : [])
+  const shown = used.length ? hours.map((x, h) => [h, x]).slice(used[0], used[used.length - 1] + 1) : []
+  const pct = sessions ? Math.round(v(r.printed) / sessions * 100) : 0
+  return '<div class="nums">' + [...NUMS.map(([k, l]) => [l, vnNum(v(r[k]))]), ['Lượt có in', vnNum(v(r.printed)) + ' (' + pct + '%)']].map(([l, x]) => '<div><span>' + l + '</span><b>' + x + '</b></div>').join('') + '</div>'
+    + (sessions ? '<div class="small">Lượt đầu ' + when(v(r.firstAt)) + ', lượt cuối ' + when(v(r.lastAt)) + '. Khung 2x6 in trên giấy 4x6 cắt đôi nên số tờ giấy thực tế có thể ít hơn.</div>' : '<div class="small">Chưa có lượt chụp nào.</div>')
+    + ((r.byTemplate || []).length ? '<h3>Theo khung ảnh</h3><table><thead><tr><th>Khung</th><th>Khổ</th><th class="num">Lượt chụp</th><th class="num">Tờ in</th></tr></thead><tbody>' + r.byTemplate.map(t => '<tr><td>' + esc(t.name) + '</td><td>' + esc(t.paper) + '</td><td class="num">' + vnNum(v(t.sessions)) + '</td><td class="num">' + vnNum(v(t.prints)) + '</td></tr>').join('') + '</tbody></table>' : '')
+    + (shown.length ? '<h3>Lượt chụp theo giờ</h3><div class="hours">' + shown.map(([h, x]) => '<div title="' + h + 'h: ' + x + ' lượt"><span>' + (x || '') + '</span><i style="height:' + Math.round(x / max * 110) + 'px"></i>' + h + 'h</div>').join('') + '</div>' : '')
+}
+
+function openReport(b, e) {
+  const days = [...new Set([...(statsDay ? [statsDay] : []), ...e.days.map(d => d.day)])].sort().reverse()
+  const d = el1('<dialog class="ask rep ev"><div class="row"><b>' + esc(b.status.name || b.machine) + ' · ' + esc(e.name) + '</b><select aria-label="Ngày">' + options([['', 'Cả sự kiện'], ...days.map(x => [x, vnDay(x)])], statsDay) + '</select><button data-re>Tải lại</button><button data-c>Đóng</button></div><div class="small" role="status"></div><div data-body></div></dialog>')
+  const say = d.querySelector('[role=status]'), body = d.querySelector('[data-body]'), sel = d.querySelector('select')
+  let turn = 0
+  const get = async () => {
+    const mine = ++turn
+    say.textContent = 'Đang lấy báo cáo từ booth…'
+    body.innerHTML = ''
+    try {
+      const r = (await ask(b, 'report.get', { event: e.id, day: sel.value })).data
+      if (mine !== turn) return
+      body.innerHTML = reportHtml(r)
+      say.textContent = ''
+    } catch (x) { if (mine === turn) say.textContent = x.message }
+  }
+  sel.onchange = get
+  d.querySelector('[data-re]').onclick = get
+  d.querySelector('[data-c]').onclick = () => d.close()
+  d.onclose = () => { turn++; d.remove() }
+  document.body.append(d)
+  d.showModal()
+  get()
 }
 
 function loadStats() {
@@ -99,7 +141,10 @@ function loadStats() {
       let c = cards.get(g.key)
       if (!c) { c = el1('<details class="ev"><summary></summary><div class="in"></div></details>'); c.open = g.live || i === 0; cards.set(g.key, c) }
       c.querySelector('summary').innerHTML = (g.live ? '<span class="tag lic">Đang chạy</span>' : '') + '<b>' + esc(g.name) + '</b><span class="small grow">' + esc(vnDay(g.date)) + ' · ' + esc(g.owner) + ' · ' + g.rows.length + ' booth</span><span class="small">' + vnNum(g.sum.sessions) + ' lượt · ' + vnNum(g.sum.photos) + ' ảnh · ' + vnNum(g.sum.prints) + ' tờ in</span>'
-      c.querySelector('.in').innerHTML = eventHtml(g)
+      // Chỉ vẽ lại khi có đổi, kẻo mất cú bấm "Báo cáo" rơi đúng lúc làm mới.
+      const html = eventHtml(g), inside = c.querySelector('.in')
+      if (c.drawn !== html) inside.innerHTML = c.drawn = html
+      inside.onclick = x => { const t = x.target.closest('[data-rep]'); if (t) { const r = g.rows[Number(t.dataset.rep)]; openReport(r.b, r.e) } }
       if (box.children[i] !== c) box.insertBefore(c, box.children[i] || null)
     })
     for (const [key, c] of cards) if (!seen.has(key)) { c.remove(); cards.delete(key) }

@@ -254,6 +254,18 @@ describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
     expect(r.data.big === big).toBe(true)
   })
 
+  it('báo cáo: booth cũ bị từ chối, booth mới trả lời, không ghi nhật ký', async () => {
+    await poll({ enabled: true, status: status({ level: 5 }) })
+    expect((await command('report.get', { event: 'ev-1', day: '' })).status).toBe(409)
+    await poll({ enabled: true, status: status({ level: 6 }) })
+    const { j } = await command('report.get', { event: 'ev-1', day: '2026-12-26' })
+    const sent = (await poll({ enabled: true, status: status({ level: 6 }) })).j.commands
+    expect(sent).toMatchObject([{ id: j.id, type: 'report.get', args: { event: 'ev-1', day: '2026-12-26' } }])
+    expect(parseCommand(sent[0])).toEqual({ type: 'report.get', event: 'ev-1', day: '2026-12-26' })
+    expect(parseCommand({ type: 'report.get', args: { event: 'ev-1', day: 'hôm qua' } })).toBeNull()
+    expect((await booths())[0].log).toEqual([])
+  })
+
   it('nội dung lệnh và ảnh không ghi xuống ổ đĩa của máy chủ', async () => {
     const got: RemoteCommand[] = []
     await client(async (c) => (got.push(c), { message: 'ok', data: { image: 'ANH-CUA-KHACH' } })).poke()

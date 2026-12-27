@@ -58,6 +58,13 @@ it('tách theo ngày giờ Việt Nam, tờ in lại hôm sau tính cho hôm sau
     ['2026-12-26', 1, 2, 2],
     ['2026-12-24', 1, 2, 4]
   ])
+  const c = new EventCounter(store)
+  const day = await c.report(cur, '2026-12-27')
+  expect(day).toMatchObject({ sessions: 1, printed: 1, prints: 2, photos: 2, byTemplate: [{ name: 'Khung đã xoá', sessions: 1, prints: 2 }] })
+  expect([day.byHour[0], day.byHour.reduce((a, b) => a + b)]).toEqual([1, 1])
+  const all = await c.report(cur, '')
+  expect(all).toMatchObject({ sessions: 3, printed: 3, prints: 8, firstAt: Date.parse('2026-12-24T03:00:00Z') })
+  expect([all.byHour[0], all.byHour[10], all.byHour[23]]).toEqual([1, 1, 1])
 })
 
 it('chỉ gửi số ngày có giới hạn, tổng cả sự kiện vẫn đủ', async () => {

@@ -48,6 +48,8 @@ export type RemoteCommand =
   | { type: 'live.start' }
   /** Máy chính bật / tắt công tắc hỗ trợ từ xa. Máy chủ kiểm tra người gửi, booth kiểm tra mục đã tự tắt. */
   | { type: 'remote.allow'; what: RemoteWhat; on: boolean }
+  /** Báo cáo theo khung, theo giờ. `day` (YYYY-MM-DD, giờ Việt Nam) trống là cả sự kiện. Không cần quyền xem ảnh. */
+  | { type: 'report.get'; event: string; day: string }
   | { type: 'album.list'; event: string; page: number }
   /** n = 0: ảnh in; từ 1: ảnh gốc thứ n; sau ảnh gốc cuối cùng là GIF ghép từ khung (nếu có). */
   | { type: 'album.image'; event: string; session: string; n: number }
@@ -67,8 +69,8 @@ export type RemoteDrawJob =
   | { kind: 'live' }
   | { kind: 'live-stop' }
 
-/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album; 3 = có hình trực tiếp; 4 = máy chính bật được công tắc; 5 = xoá được ảnh. */
-export const REMOTE_LEVEL = 5
+/** Lần cập nhật giao thức: 2 = có khung, thông số máy ảnh, album; 3 = có hình trực tiếp; 4 = máy chính bật được công tắc; 5 = xoá được ảnh; 6 = xem được báo cáo. */
+export const REMOTE_LEVEL = 6
 export const ALBUM_PAGE = 24
 
 export interface RemotePrinter {
@@ -206,6 +208,8 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
       return (a.template === '' || isId(a.template)) && isId(a.file) && typeof a.name === 'string'
         ? { type, template: a.template, file: a.file, name: a.name.slice(0, 80) }
         : null
+    case 'report.get':
+      return isId(a.event) && typeof a.day === 'string' && /^(\d{4}-\d\d-\d\d)?$/.test(a.day) ? { type, event: a.event, day: a.day } : null
     case 'album.list':
       return isId(a.event) && isIndex(a.page) ? { type, event: a.event, page: a.page } : null
     case 'album.image':

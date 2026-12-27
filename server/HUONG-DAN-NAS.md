@@ -103,6 +103,7 @@ Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ả
 - Bấm **Hôm nay**, **Hôm qua** hoặc chọn một ngày để xem số riêng của ngày đó (giờ Việt Nam). **Cả sự kiện** là tổng mọi ngày.
   - Booth cần bản 0.1.31 trở lên. Cập nhật xong thì xem được cả các ngày trước. Booth chưa cập nhật hiện dấu – và không được cộng vào tổng của ngày.
   - Tờ in lại vào hôm sau tính cho hôm sau. Tờ đã in trước khi lên bản 0.1.31 tính theo ngày chụp.
+  - Bấm **Báo cáo** ở từng booth để xem theo khung ảnh và theo giờ, giống mục Báo cáo trong Admin của booth, chọn được ngày. Booth phải đang có mạng.
   - Booth gửi tối đa 60 ngày gần nhất có khách của mỗi sự kiện.
 - Booth mất kết nối vẫn giữ số ở lần kết nối cuối, có ghi rõ giờ.
 - Xoá ảnh trong album của booth thì số của lượt đó cũng mất, giống mục Báo cáo trong Admin.
