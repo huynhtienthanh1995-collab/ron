@@ -364,23 +364,23 @@ export function cameraKit(o) {
     const st = await link.read(0x1004, [])
     let card = !st.ok
     for (let at = 4; at + 4 <= st.view.byteLength; at += 4) card = card || (st.view.getUint32(at, true) & 0xffff) !== 0
-    const want = card ? 2 : 1
-    let now = old
-    // 2: thẻ và điện thoại, 1: chỉ điện thoại. Máy không nhận 2 thì dùng 1.
-    for (const to of card ? [2, 1] : [1]) {
-      if (now === want || (to === 1 && now === 1)) break
-      const r = await retryBusy(() => link.run(0x940b, [0], { data: bytes(to) }))
-      now = await target()
-      log('đổi nơi lưu ' + to + ' ' + hex(r.code) + ', máy báo ' + now)
-    }
+    // S1II và S5IIX thật báo không có thẻ dù trên thẻ có ảnh.
     const known = await handles()
+    card = card || Boolean(known && known.length)
+    let now = old
+    // 0: chỉ thẻ, 1: chỉ điện thoại, 2: cả hai. Không bao giờ tự chọn 1, vì khi đó RAW và ảnh gốc không được ghi vào thẻ.
+    if (now !== 2) {
+      const r = await retryBusy(() => link.run(0x940b, [0], { data: bytes(2) }))
+      now = await target()
+      log('đổi nơi lưu 2 ' + hex(r.code) + ', máy báo ' + now)
+    }
     const seen = new Set(known || [])
     log('lumix phiên ' + session + ', nơi lưu ' + old + ' > ' + now + ', thẻ ' + card + ', ảnh có sẵn ' + (known ? known.length : 'không rõ'))
     let queue = false
     let scanAt = 0
     let last = 0
     return {
-      hint: now !== 1 ? '' : 'Ảnh chỉ gửi sang điện thoại, không lưu vào thẻ nhớ. Nên lắp thẻ để có bản dự phòng.',
+      hint: now === 1 ? 'Máy ảnh đang đặt chỉ gửi ảnh ra ngoài, KHÔNG lưu vào thẻ nhớ. Hãy đổi nơi lưu trên máy ảnh trước khi chụp.' : card ? '' : 'Chưa thấy ảnh nào trên thẻ. Kiểm tra máy ảnh đã lắp thẻ nhớ.',
       pause: 1000,
       event() {
         // Hàng đợi chưa từng có ảnh thì tìm thêm trên thẻ, sau khi đã chờ hàng đợi một lúc.
@@ -395,6 +395,8 @@ export function cameraKit(o) {
           await fetchShot(LUMIX_SHOT, f)
           return true
         }
+        // Máy chỉ chịu lưu vào thẻ thì hàng đợi luôn trống: tự dò thẻ, không chờ máy báo.
+        if (now === 0 && !scanAt) scanAt = Date.now() + 3000
         if (queue || !known || !scanAt || Date.now() < scanAt) return false
         scanAt = 0
         for (const h of (await handles()) || []) {
@@ -409,7 +411,8 @@ export function cameraKit(o) {
         return false
       },
       async close() {
-        if (old >= 0 && old !== now) await link.run(0x940b, [0], { data: bytes(old) })
+        // Không trả về 1: bản cũ từng tự đặt 1 nên ảnh chụp sau đó sẽ không vào thẻ.
+        if (old >= 0 && old !== 1 && old !== now) await link.run(0x940b, [0], { data: bytes(old) })
         if (session) await link.run(0x9103, [0x00010001])
       }
     }

@@ -89,7 +89,7 @@ describe('đọc ảnh từ máy ảnh qua WebUSB', () => {
     go()
   })
 
-  it('Lumix: nơi lưu theo thẻ nhớ, trả lại cài đặt cũ khi dừng', async () => {
+  it('Lumix: lưu cả thẻ và điện thoại, trả lại cài đặt cũ khi dừng', async () => {
     const cam = fakeCamera('lumix')
     const s = start(cam)
     await kit.choose()
@@ -104,8 +104,19 @@ describe('đọc ảnh từ máy ảnh qua WebUSB', () => {
     const t = start(bare)
     await kit.choose()
     await until(() => t.last()[0] === 'ready')
-    expect(bare.target).toBe(1)
-    expect(t.last()[2]).toContain('không lưu vào thẻ')
+    expect(bare.target).toBe(2)
+    expect(t.last()[2]).toContain('đã lắp thẻ')
+  })
+
+  it('Lumix báo sai là không có thẻ: vẫn lưu cả vào thẻ, không để máy ở mức chỉ gửi ra ngoài', async () => {
+    const cam = fakeCamera('lumix', { blind: true, target: 1 })
+    cam.shoot([photo('CU.JPG', 900)])
+    const s = start(cam)
+    await kit.choose()
+    await until(() => s.last()[0] === 'ready')
+    expect([cam.target, s.last()[2]]).toEqual([2, ''])
+    await kit.stop()
+    expect(cam.target).toBe(2)
   })
 
   it('Lumix: hàng đợi không có ảnh thì lấy ảnh mới trên thẻ, không lấy ảnh cũ', async () => {

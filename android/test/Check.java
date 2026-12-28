@@ -120,7 +120,28 @@ public final class Check {
     f = new FakeCamera(false);
     f.card = false;
     c = open(f, new Got(dir()));
-    is("Lumix không thẻ", f.target + " " + c.hint.contains("không lưu vào thẻ"), "1 true");
+    is("Lumix không thẻ", f.target + " " + c.hint.contains("đã lắp thẻ"), "2 true");
+
+    // Máy thật có ảnh trên thẻ mà báo không có thẻ, và bản app cũ đã để máy ở mức chỉ gửi ra ngoài.
+    f = new FakeCamera(false);
+    f.blind = true;
+    f.shoot(jpg("CU.JPG", 900));
+    f.target = 1;
+    c = open(f, new Got(dir()));
+    is("Lumix báo sai thẻ", f.target + c.hint, "2");
+    c.close();
+    is("Lumix không bị trả về chỉ gửi ra ngoài", f.target, 2);
+
+    // Máy không cho đổi, chỉ lưu vào thẻ: tự dò thẻ dù máy không báo có ảnh mới.
+    f = new FakeCamera(false);
+    f.stuck = true;
+    g = new Got(dir());
+    c = open(f, g);
+    f.shoot(jpg("THE.JPG", 1200));
+    c.poll();
+    Thread.sleep(3100);
+    c.poll();
+    is("Lumix chỉ lưu thẻ", f.target + " " + g.names, "0 [THE.JPG]");
 
     // Hàng đợi không có gì thì tìm trên thẻ, không lấy ảnh cũ.
     f = new FakeCamera(false);

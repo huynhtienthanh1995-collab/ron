@@ -347,15 +347,18 @@ abstract class Camera {
       Ptp.Reply st = ptp.run(0x1004);
       boolean card = !st.ok();
       for (int at = 4; at + 4 <= st.data.length; at += 4) card |= (Ptp.u32(st.data, at) & 0xffff) != 0;
-      // 2: thẻ và điện thoại, 1: chỉ điện thoại. Máy không nhận 2 thì dùng 1.
-      for (int to = card ? 2 : 1; to >= 1 && now != (card ? 2 : 1) && now != to; to--) {
-        Ptp.Reply r = target(to);
-        now = target();
-        log.add("đổi nơi lưu " + to + " " + Ptp.hex(r.code) + ", máy báo " + now);
-      }
+      // S1II và S5IIX thật báo không có thẻ dù trên thẻ có ảnh.
       seen = handles();
+      card |= seen != null && !seen.isEmpty();
+      // 0: chỉ thẻ, 1: chỉ điện thoại, 2: cả hai. Không bao giờ tự chọn 1, vì khi đó RAW và ảnh gốc không được ghi vào thẻ.
+      if (now != 2) {
+        Ptp.Reply r = target(2);
+        now = target();
+        log.add("đổi nơi lưu 2 " + Ptp.hex(r.code) + ", máy báo " + now);
+      }
       log.add("lumix phiên " + session + ", nơi lưu " + old + " > " + now + ", thẻ " + card + ", ảnh có sẵn " + (seen == null ? "không rõ" : seen.size()));
-      if (now == 1) hint = "Ảnh chỉ gửi sang điện thoại, không lưu vào thẻ nhớ. Nên lắp thẻ để có bản dự phòng.";
+      if (now == 1) hint = "Máy ảnh đang đặt chỉ gửi ảnh ra ngoài, KHÔNG lưu vào thẻ nhớ. Hãy đổi nơi lưu trên máy ảnh trước khi chụp.";
+      else if (!card) hint = "Chưa thấy ảnh nào trên thẻ. Kiểm tra máy ảnh đã lắp thẻ nhớ.";
     }
 
     @Override void event(int code, int param) {
@@ -372,6 +375,8 @@ abstract class Camera {
         take(SHOT, f);
         return true;
       }
+      // Máy chỉ chịu lưu vào thẻ thì hàng đợi luôn trống: tự dò thẻ, không chờ máy báo.
+      if (now == 0 && scanAt == 0) scanAt = System.currentTimeMillis() + 3000;
       if (queue || seen == null || scanAt == 0 || System.currentTimeMillis() < scanAt) return false;
       scanAt = 0;
       Set<Integer> all = handles();
@@ -389,7 +394,8 @@ abstract class Camera {
     }
 
     @Override void close() throws IOException, InterruptedException {
-      if (old >= 0 && old != now) target(old);
+      // Không trả về 1: bản app cũ từng tự đặt 1 nên ảnh chụp sau đó sẽ không vào thẻ.
+      if (old >= 0 && old != 1 && old != now) target(old);
       if (session) ptp.run(0x9103, SESSION);
     }
   }
