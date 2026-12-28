@@ -70,7 +70,15 @@ final class PhoneCamera: NSObject {
     front = d.position == .front
     let wide = d.constituentDevices.first?.deviceType == .builtInUltraWideCamera
     unit = wide ? CGFloat(truncating: d.virtualDeviceSwitchOverVideoZoomFactors.first ?? 2) : 1
-    zooms = front ? [] : (wide ? [0.5] : []) + [1, 2] + (d.virtualDeviceSwitchOverVideoZoomFactors.last.map { CGFloat(truncating: $0) / unit }.flatMap { $0 > 2 ? [$0] : nil } ?? [])
+    zooms = []
+    if !front {
+      if wide { zooms.append(0.5) }
+      zooms += [1, 2]
+      if let last = d.virtualDeviceSwitchOverVideoZoomFactors.last {
+        let far = CGFloat(truncating: last) / unit
+        if far > 2 { zooms.append(far) }
+      }
+    }
     zoom(to: 1)
     follow()
     state = .ready

@@ -25,11 +25,21 @@ final class Model {
   /// Đang nghe máy ảnh cắm cáp.
   private(set) var shooting = false
   private(set) var cable = Cable.idle
-  private(set) var message = "", camera = ""
-  private(set) var got = 0, sent = 0, skipped = 0, trashed = 0
-  private(set) var picking = 0, pickFailed = 0, pickError = ""
-  private(set) var trouble: String?, login = false, bad: [String: String] = [:], speed = 0.0
-  private(set) var waiting = 0, waitingAll = 0
+  private(set) var message = ""
+  private(set) var camera = ""
+  private(set) var got = 0
+  private(set) var sent = 0
+  private(set) var skipped = 0
+  private(set) var trashed = 0
+  private(set) var picking = 0
+  private(set) var pickFailed = 0
+  private(set) var pickError = ""
+  private(set) var trouble: String?
+  private(set) var login = false
+  private(set) var bad: [String: String] = [:]
+  private(set) var speed = 0.0
+  private(set) var waiting = 0
+  private(set) var waitingAll = 0
   private(set) var recent: [Pic] = []
   var toast: String?
 

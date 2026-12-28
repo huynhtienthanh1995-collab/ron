@@ -55,13 +55,14 @@ final class Tether: NSObject {
     func open() async throws {
       if !opened {
         failure = nil
-        device.requestOpenSession()
+        begin()
         for _ in 0..<150 where !opened && failure == nil && !gone { try await Task.sleep(for: .milliseconds(100)) }
       }
       if let failure { throw Trouble("iOS không mở được máy ảnh: \(failure.localizedDescription)") }
       if !opened { throw Trouble("Máy ảnh không trả lời.") }
     }
 
+    private func begin() { device.requestOpenSession() }
     func close() { if opened && !gone { device.requestCloseSession() } }
 
     func run(_ code: Int, _ params: [UInt32], _ data: Data?) async throws -> PtpReply {
