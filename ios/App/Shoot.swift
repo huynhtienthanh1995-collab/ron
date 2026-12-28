@@ -57,7 +57,7 @@ struct ShootView: View {
       HStack {
         number(max(model.got, model.sent, model.waiting), "đã nhận")
         number(model.sent, "đã lên web")
-        number(model.waiting, "đang gửi gốc")
+        number(model.waiting, "đang chờ gửi")
       }.padding(.top, 8)
     }
     .padding(18)

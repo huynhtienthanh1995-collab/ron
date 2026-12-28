@@ -77,7 +77,7 @@ final class FlowTests: XCTestCase {
     photo("camera")
     tap("Đóng camera")
     see("Vừa lên web")
-    see("0 đang gửi gốc", 60)
+    see("0 đang chờ gửi", 60)
   }
 
   func testLogin() {
@@ -182,7 +182,7 @@ final class FlowTests: XCTestCase {
     XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
     add.tap()
     see("1 đã lên web", 60)
-    see("0 đang gửi gốc", 60)
+    see("0 đang chờ gửi", 60)
     photo("da-chon")
   }
 }

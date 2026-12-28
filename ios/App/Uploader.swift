@@ -32,6 +32,8 @@ actor Uploader {
   private var plans: [String: Plan] = [:]
   private var rush = 0
   private var login = false, stopped = false
+  /// Lần gửi gần nhất bị lỗi mạng.
+  private var slow = false
   private var flow: [(from: Date, to: Date, bytes: Int)] = []
   private var waiters: [Int: CheckedContinuation<Void, Never>] = [:]
   private var ticket = 0
@@ -97,6 +99,11 @@ actor Uploader {
     while !stopped {
       if !login {
         let all = store.all()
+        // Mạng yếu: dồn cả đường truyền cho một bản xem, thay vì chia ba rồi cùng quá giờ.
+        if !quick && slow && all.contains(where: { plans[$0.key] == nil && bad[$0.key] == nil }) {
+          await rest(5)
+          continue
+        }
         if !quick, let s = all.first(where: { plans[$0.key] != nil && take($0) }) { return s }
         if let s = all.last(where: { plans[$0.key] == nil && take($0) }) { return s }
       }
@@ -113,7 +120,9 @@ actor Uploader {
       do {
         if let p = plans[s.key] { try await original(s, p) } else { try await prepare(s) }
         fails = 0
+        slow = false
       } catch let e as Refused {
+        slow = false
         log.add("lên web \(s.name): \(e.status) \(e.text)")
         if e.status == 401 {
           login = true
@@ -131,7 +140,8 @@ actor Uploader {
         bad[s.key] = e.text
       } catch {
         log.add("lên web \(s.name): \((error as NSError).code) \(error.localizedDescription)")
-        trouble = "Mạng yếu hoặc mất mạng. Cứ chụp tiếp, có mạng lại thì ảnh tự lên."
+        trouble = Uploader.why(error)
+        slow = true
         fails += 1
         pause = min(15, 1.5 * pow(2, Double(min(fails, 4))))
       }
@@ -139,6 +149,18 @@ actor Uploader {
       wake()
       await watch(.changed(trouble: trouble, login: login, bad: bad, speed: speed()))
       if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
+    }
+  }
+
+  /// Nói rõ kẹt ở đâu, để biết nên đổi mạng, bật quyền hay báo lỗi.
+  static func why(_ e: Error) -> String {
+    let wait = " Ảnh vẫn giữ trong máy, có mạng lại thì tự lên."
+    guard let u = e as? URLError else { return "Chưa gửi được ảnh, app đang thử lại (lỗi \((e as NSError).code))." }
+    switch u.code {
+    case .notConnectedToInternet: return "Máy đang không có mạng." + wait
+    case .dataNotAllowed: return "RonBooth chưa được dùng dữ liệu di động. Vào Cài đặt của máy, mục Di động, bật RonBooth, hoặc dùng Wi-Fi."
+    case .timedOut, .networkConnectionLost: return "Mạng yếu, gửi chưa kịp. Hãy thử Wi-Fi hoặc chỗ sóng khoẻ hơn." + wait
+    default: return "Chưa kết nối được máy chủ ảnh (lỗi \(u.errorCode))." + wait
     }
   }
 
