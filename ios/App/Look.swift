@@ -39,7 +39,7 @@ struct Page<C: View>: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 12) { content }
-        .frame(maxWidth: wide ? 1100 : 640, alignment: .leading)
+        .frame(maxWidth: wide ? 820 : 640, alignment: .leading)
         .padding(20)
         .frame(maxWidth: .infinity)
     }
@@ -139,13 +139,16 @@ struct CodeView: View {
                 d()
               }.buttonStyle(Big(color: Look.bad))
             }
-            Button("Đóng") { dismiss() }.buttonStyle(Big(main: true))
           }.frame(maxWidth: 480).padding(.top, 8)
         }
         .multilineTextAlignment(.center)
         .padding(20)
         .frame(maxWidth: .infinity, minHeight: g.size.height)
       }
+    }
+    // Nút Đóng nằm cố định ở dưới, ảnh dọc hay chữ to tới đâu cũng thấy đủ nút.
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      Button("Đóng") { dismiss() }.buttonStyle(Big(main: true)).frame(maxWidth: 480).padding(.horizontal, 20).padding(.vertical, 10).frame(maxWidth: .infinity).background(.white)
     }
     .background(.white)
     .foregroundStyle(Color(hex: 0x1b1918))

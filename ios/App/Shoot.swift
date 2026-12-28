@@ -16,10 +16,8 @@ struct ShootView: View {
     Page(wide: true) {
       if let e = model.event {
         Text(e.title).font(.title2.bold())
-        VStack(alignment: .leading, spacing: 12) {
-          card
-          controls(e)
-        }.frame(maxWidth: 640, alignment: .leading)
+        card
+        controls(e)
         if !model.recent.isEmpty {
           Text("Vừa lên web").font(.subheadline.weight(.semibold)).foregroundStyle(Look.soft).padding(.top, 6)
           Tiles {
@@ -141,7 +139,7 @@ struct NoEvent: View {
   var body: some View {
     Text("Chưa chọn sự kiện").font(.title2.bold())
     Text("Chọn hoặc tạo sự kiện trước, rồi quay lại đây.").foregroundStyle(Look.soft)
-    Button("Mở danh sách sự kiện") { model.tab = .events }.buttonStyle(Big(main: true)).frame(maxWidth: 640)
+    Button("Mở danh sách sự kiện") { model.tab = .events }.buttonStyle(Big(main: true))
   }
 }
 

@@ -35,7 +35,7 @@ struct AlbumView: View {
             // Máy chủ chỉ cho tài khoản chính xem Thùng rác.
             if model.owner { Button("Thùng rác") { bin = true }.buttonStyle(Big()) }
           }
-        }.frame(maxWidth: 640)
+        }
         Tiles {
           ForEach(items) { i in
             let path = "/a/\(i.id)/\(i.pic)"
@@ -76,7 +76,7 @@ struct AlbumView: View {
       Button("Huỷ") { chosen = nil }.buttonStyle(Big()).frame(maxWidth: 160)
       Button(c.isEmpty ? "Chưa chọn ảnh" : "Xoá \(c.count) ảnh") { asking = true }.buttonStyle(Big(main: true)).disabled(c.isEmpty)
     }
-    .frame(maxWidth: 640).padding(.horizontal, 20).padding(.vertical, 10).frame(maxWidth: .infinity).background(Look.back)
+    .frame(maxWidth: 820).padding(.horizontal, 20).padding(.vertical, 10).frame(maxWidth: .infinity).background(Look.back)
   }
 
   private func tap(_ e: Event, _ i: Item, _ path: String) {
@@ -140,7 +140,7 @@ struct TrashView: View {
   var body: some View {
     Page(wide: true) {
       Text(say).font(.subheadline).foregroundStyle(Look.soft)
-      if ids.count > 1 { Button("Lấy lại tất cả") { Task { await restore(ids) } }.buttonStyle(Big(main: true)).frame(maxWidth: 640) }
+      if ids.count > 1 { Button("Lấy lại tất cả") { Task { await restore(ids) } }.buttonStyle(Big(main: true)) }
       Tiles {
         ForEach(ids, id: \.self) { id in
           Button { one = id } label: { WebTile(key: "bo/" + id) { try await model.api.trashPicture(id) } }.buttonStyle(.plain).accessibilityLabel("Ảnh đã xoá")
