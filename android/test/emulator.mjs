@@ -39,14 +39,15 @@ const see = async (text) => {
   for (let i = 0; ; i++) {
     let w = ''
     try { w = words() } catch { /* màn hình đang động */ }
-    if (w.includes(text)) return w
+    // Nút trong hộp thoại hiện chữ in hoa.
+    if (w.toLowerCase().includes(text.toLowerCase())) return w
     if (i > 15) throw new Error(`không thấy "${text}" trên màn hình:\n${w}`)
     await sleep(1500)
   }
 }
 /** Bấm vào ô có chữ hoặc lời mô tả bắt đầu bằng `text`. */
 const tap = async (text) => {
-  const m = (await see(`="${text}`)).match(new RegExp(`(?:text|content-desc)="${text}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`))
+  const m = (await see(`="${text}`)).match(new RegExp(`(?:text|content-desc)="${text}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i'))
   adb('shell', 'input', 'tap', String((+m[1] + +m[3]) >> 1), String((+m[2] + +m[4]) >> 1))
 }
 const open = () => adb('shell', 'am', 'start', '-W', '-n', `${pkg}/.MainActivity`)
