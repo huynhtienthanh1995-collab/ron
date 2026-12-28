@@ -73,6 +73,25 @@ final class CameraTests: XCTestCase {
     XCTAssertEqual(f.errors, [])
   }
 
+  func testLumixStore() async throws {
+    let f = FakeCamera(.lumix, "Panasonic", "DC-S1M2"), g = Got()
+    f.hidden = true
+    f.shoot(jpg("CU.JPG", 900))
+    let c = try await open(f, g)
+    XCTAssertEqual(f.target, 2)
+    f.shoot(jpg("P1.JPG", 70000))
+    try await drain(c)
+    XCTAssertEqual(g.names, ["P1.JPG"])
+    try await c.close()
+    // Không có thẻ thật: chỉ gửi sang điện thoại, và nhắc người chụp.
+    let e = FakeCamera(.lumix, "Panasonic", "DC-S1M2"), h = Got()
+    e.card = false
+    let d = try await open(e, h)
+    XCTAssertEqual(e.target, 1)
+    XCTAssertTrue(d.hint.contains("thẻ nhớ"))
+    try await d.close()
+  }
+
   func testCanon() async throws {
     for name in ["Canon EOS 70D", "Canon EOS M50"] {
       let f = FakeCamera(.canon, "Canon Inc.", name), g = Got()

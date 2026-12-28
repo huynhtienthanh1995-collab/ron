@@ -97,6 +97,8 @@ struct Api {
     c.timeoutIntervalForRequest = 30
     c.httpMaximumConnectionsPerHost = 8
     c.httpShouldSetCookies = false
+    // Trên iPhone thật, gửi ảnh qua HTTP/3 bị ngắt liên tục (-1005), lệnh ngắn thì vẫn chạy. HTTP/3 bắt buộc TLS 1.3, nên chặn ở 1.2 là về HTTP/2.
+    c.tlsMaximumSupportedProtocolVersion = .TLSv12
     return URLSession(configuration: c, delegate: Straight(), delegateQueue: nil)
   }()
 

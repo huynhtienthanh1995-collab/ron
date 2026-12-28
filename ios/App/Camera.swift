@@ -29,6 +29,7 @@ enum Ptp {
   static func reply(_ code: Int, _ a: Data, _ b: Data) throws -> PtpReply {
     let a = Data(a), b = Data(b)
     let (answer, body) = isAnswer(b) ? (b, a) : isAnswer(a) ? (a, b) : (nil, a)
+    if a.isEmpty && b.isEmpty { throw Trouble("Máy ảnh ngừng trả lời, có thể vừa bị rút cáp hoặc tắt máy.") }
     guard let answer else { throw Trouble("Máy ảnh trả về gói sai.") }
     var data = body
     if body.count >= 12, body.u16(4) == 2, body.u16(6) == code, body.u32(0) == body.count || body.u32(0) == 0xffff_ffff { data = Data(body.dropFirst(12)) }
@@ -340,6 +341,9 @@ final class Lumix: Camera {
     let st = try await run(0x1004)
     var card = !st.ok
     for at in stride(from: 4, to: max(4, st.data.count - 3), by: 4) where st.data.u32(at) & 0xffff != 0 { card = true }
+    // S1II và S5IIX thật báo không có thẻ dù đang có ảnh trên thẻ: thấy ảnh có sẵn thì vẫn là có thẻ, để ảnh được lưu cả hai nơi.
+    seen = try await handles().map(Set.init)
+    if seen?.isEmpty == false { card = true }
     // 2: thẻ và điện thoại, 1: chỉ điện thoại. Máy không nhận 2 thì dùng 1.
     let best = card ? 2 : 1
     for to in stride(from: best, through: 1, by: -1) where now != best && now != to {
@@ -347,7 +351,6 @@ final class Lumix: Camera {
       now = try await target()
       log.add("đổi nơi lưu \(to) \(hex(r.code)), máy báo \(now)")
     }
-    seen = try await handles().map(Set.init)
     log.add("lumix phiên \(session), nơi lưu \(old) > \(now), thẻ \(card), ảnh có sẵn \(seen?.count ?? -1)")
     if now == 1 { hint = "Ảnh chỉ gửi sang điện thoại, không lưu vào thẻ nhớ. Nên lắp thẻ để có bản dự phòng." }
   }

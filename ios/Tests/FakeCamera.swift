@@ -12,6 +12,8 @@ final class FakeCamera: PtpLink {
 
   let kind: Kind, maker: String, name: String
   var mode = true, noQueue = false, card = true, dead = false, odd = false
+  /// Lumix thật báo mã ổ như không có thẻ dù thẻ đang có ảnh.
+  var hidden = false
   var target: Int, busy = 0, early = 0, remote = 0
   var queue: [Shot] = [], cards: [Shot] = [], errors: [String] = []
   private var news = Data(), phase = 1
@@ -185,7 +187,7 @@ final class FakeCamera: PtpLink {
       switch code {
       case 0x9005, 0x9006, 0x9102, 0x9103: return ok
       case 0x1004:
-        for x in [2, card ? 0x10001 : 0x10000, 0x20000] { o.put(UInt32(x)) }
+        for x in [2, card && !hidden ? 0x10001 : 0x10000, 0x20000] { o.put(UInt32(x)) }
         return ok
       case 0x1007:
         o.put(UInt32(cards.count))
