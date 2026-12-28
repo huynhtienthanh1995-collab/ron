@@ -1,7 +1,7 @@
 {
- "id": "2026-12-27-0.1.31",
+ "id": "2026-12-28-app-android",
  "server": {
-  "commit": "dda409a6bf917196365482c837d8f3f39ab9a833",
+  "commit": "52cdd17c790f4c9c9a71f1150e34108e0d83095e",
   "files": {
    "Dockerfile": "14e425b372743dd230b046329a2487fa6821a6f7d9b1f22130263dad3b142f06",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -22,9 +22,10 @@
    "ai-phi-hanh-gia.jpg": "bdcbce30157471ea09e9e471713d5669a790f047d558b484c66a5e75aa831edc",
    "ai-sieu-anh-hung.jpg": "28906fe6cc977e7f0928327f4ce230da4dca16b2c364ace10c069de738404636",
    "ai.mjs": "a740353c3d70706b0363d5fd44f49ef539aafa84ed0041a11e31c54a923c4c31",
-   "album-page.mjs": "683656c14e3738cc3490bfc381a400b281497bebb772a03cdeb32c4e279238f4",
-   "albums.mjs": "cd733e7d26bae563d830a7069f1d6ff59e416905a7d1a044f55e72904ca4b362",
+   "album-page.mjs": "a4571e6f058ca3532d51a306b02f3370a7604a776d59af5e0c4872f2e6ee2ed3",
+   "albums.mjs": "3223c68b3d0bda6616f8af3c16936457d098329156198e0e60e825baa8045653",
    "app.mjs": "0d3b5e4b349269b43082445dc7b16bc24b8e0400027d3d7248510aacc6bfc464",
+   "camera-client.mjs": "e9660794d39629c11bf8d3bf6789ef6b2883c36888fd997869340e3a9d9fceb5",
    "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
    "face-detect.onnx": "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
    "face-embed.onnx": "a97cf0092e92f9a882a42c3ea4c0e5135186a9fe2bfc403dd8c6cb772f5340fd",
@@ -37,18 +38,12 @@
    "index.mjs": "3c2bfd0320a85d440dffcacbea77d86609a8b48da99b83373cfe9c135b06c325",
    "package-lock.json": "3ec2e526b21a78e4a1b13920048f765320aa48fd4d254dd21a5a3e327d090c78",
    "package.json": "2f944e22543ffdc98d62f05470219fa567303e659bff14674f5f2ab9f97532d8",
-   "photos-page.mjs": "bbd100fa74b77218726e0074effa3c3297964e727ba801794b0479edb51137d8",
+   "photos-page.mjs": "1ffb08b37f8812fcc4c0d9ebff5352460649810e03eeef6457ee343c5608749d",
    "photos.mjs": "0741ffacbdb552fb5c443ef4d960458183f0daef894c9b9ca73e354beaf70661",
    "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
    "remote.mjs": "e3ec59ad8d5e6441fdb62e7260e3cb4dd621cad6087488ce28c91cd1bd9843b0",
    "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
    "zip.mjs": "c57e97d9d8d258be35dffc8131bf00fd161f78d05189a486c06ca822a9deff58"
   }
- },
- "win": {
-  "version": "0.1.31",
-  "commit": "dda409a6bf917196365482c837d8f3f39ab9a833",
-  "appAsarSha256": "ae9237ebd838ab9ed6117abb7034a793c04822fe4a8e2e49a0eef2c10d49caaa",
-  "notes": "Xem số chụp, in theo ngày và báo cáo của booth từ trang quản lý"
  }
 }
