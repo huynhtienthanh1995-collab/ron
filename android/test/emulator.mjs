@@ -281,7 +281,7 @@ try {
   }
   const mean = (...a) => Number(execFileSync('convert', [...a, '-format', '%[fx:mean]', 'info:'], { encoding: 'utf8' }))
   const mode = async (now, to) => {
-    await tap('Cài đặt"')
+    await tap('C(?:ài đặt|ó bản mới)"')
     await tap(`Chỉnh ảnh sau khi chụp: ${now}`)
     await sleep(500)
     shot('chon-cach-chinh')
