@@ -11,14 +11,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: ${{ matrix.tren }}
     timeout-minutes: 40
+    # Hai loại máy chạy khác nhau, vì máy arm64 của GitHub có lúc hết chỗ.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { id: iphone, may: iPhone 17 }
-          - { id: ipad, may: iPad Air 11-inch (M4) }
+          - { id: iphone, tren: macos-26-intel, may: iPhone 17 }
+          - { id: ipad, tren: macos-26, may: iPad Air 11-inch (M4) }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
