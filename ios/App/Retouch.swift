@@ -264,8 +264,9 @@ enum Retouch {
     guard !all.isEmpty else { return nil }
     let usual = all[all.count * 3 / 4]
     let out = core.indices.map { n -> UInt8 in
-      let lip = min(1, max(0, (red(n) / usual - 0.73) / 0.08))
-      return UInt8((1 - Double(core[n]) / 255 * (1 - lip)) * 255)
+      let lip: Double = min(1, max(0, (red(n) / usual - 0.73) / 0.08))
+      let hold: Double = Double(core[n]) * (1 - lip)
+      return UInt8(255 - hold)
     }
     guard let d = CGDataProvider(data: Data(out) as CFData),
           let g = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: gray, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: d, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
