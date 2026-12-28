@@ -350,6 +350,31 @@ public final class Check {
     is("không chỉnh được thì gửi nguyên", d.auto.all().size() + "/" + d.out.all().get(2).file.length(), "0/300");
   }
 
+  /** Mạng treo: máy chủ nhận kết nối rồi im. Cắt thì lần gọi phải báo lỗi mạng ngay, không đợi hết giờ. */
+  static void stuck() throws Exception {
+    final java.net.ServerSocket s = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"));
+    final Throwable[] got = {null};
+    Thread t = new Thread() {
+      @Override public void run() {
+        try {
+          new Api("http://127.0.0.1:" + s.getLocalPort(), "x").send("e", "i", "goc.jpg", 0, new byte[4 << 20], 4 << 20);
+        } catch (Throwable e) {
+          got[0] = e;
+        }
+      }
+    };
+    t.start();
+    s.accept();
+    Thread.sleep(500);
+    is("đang treo", t.isAlive() && Api.waiting(300), true);
+    is("lần gọi mới thì để yên", Api.cut(60000), 0);
+    is("cắt lần gọi treo", Api.cut(0), 1);
+    t.join(3000);
+    is("báo lỗi mạng ngay", got[0] instanceof IOException, true);
+    is("không còn lần gọi nào", Api.waiting(0), false);
+    s.close();
+  }
+
   static void retouch(JSONObject win) throws Exception {
     for (int i = 0; i < win.getJSONArray("tone").length(); i++) {
       JSONObject w = win.getJSONArray("tone").getJSONObject(i);
@@ -370,6 +395,20 @@ public final class Check {
       }
       is("màu trang điểm như Windows " + w.getString("shade"), worst <= 1, true);
     }
+
+    is("răng không tô son", Retouch.lively(0xffe0d8c8), 0f);
+    is("môi nhạt vẫn tô", Retouch.lively(0xffc07870) > 0.5f, true);
+    // Một miệng hình chữ nhật: nửa trên màu răng, nửa dưới màu môi. Kéo ấm hết cỡ thì răng vẫn không dính son.
+    int[] mouth = new int[200 * 200];
+    Arrays.fill(mouth, 0, 100 * 200, 0xffe0d8c8);
+    Arrays.fill(mouth, 100 * 200, mouth.length, 0xffb86a68);
+    double[] all = {0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9};
+    Face face = new Face(all, new double[] {0.3, 0.3, 0.7, 0.3, 0.7, 0.7, 0.3, 0.7}, new double[] {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, new double[] {0.2, 0.5, 0.8, 0.5});
+    Retouch.Memory plain = new Retouch.Memory(mouth.clone(), 200, 200), red = new Retouch.Memory(mouth.clone(), 200, 200);
+    Retouch.apply(plain, Tune.read("{\"warm\":100}"), Collections.singletonList(face));
+    Retouch.apply(red, Tune.read("{\"warm\":100,\"lips\":100}"), Collections.singletonList(face));
+    is("răng giữ màu", red.data[80 * 200 + 100], plain.data[80 * 200 + 100]);
+    is("môi đổi màu", red.data[120 * 200 + 100] != plain.data[120 * 200 + 100], true);
 
     // Mịn da: nhiễu trên màu da giảm, nền xanh không đổi.
     int w = 600, h = 400;
@@ -402,6 +441,7 @@ public final class Check {
       camera();
       cards();
       desk();
+      stuck();
       retouch(new JSONObject(new String(Files.readAllBytes(new File(a[2]).toPath()), "UTF-8")));
       upload(a[0], a[1]);
       System.out.println("Đạt " + passed + " phép thử");

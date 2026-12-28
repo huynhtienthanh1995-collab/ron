@@ -79,8 +79,11 @@ final class Retouch {
   }
 
   static void apply(Pixels p, Tune t, List<Face> faces) {
+    // Xét răng trên màu chưa chỉnh, để kéo ấm lên thì răng không bị coi là môi.
+    List<Lively> gates = new ArrayList<Lively>();
+    if (t.lips > 0) for (Face f : faces) gates.add(new Lively(p, f.lips));
     if (t.tone() || t.smooth > 0) toneAndSmooth(p, t);
-    if (t.makeup()) for (Face f : faces) paint(p, t, f);
+    if (t.makeup()) for (int i = 0; i < faces.size(); i++) paint(p, t, faces.get(i), gates.isEmpty() ? null : gates.get(i));
   }
 
   // ---------- Sáng và màu ----------
@@ -277,6 +280,45 @@ final class Retouch {
     }
   }
 
+  /** Môi có màu, răng thì gần như không: chỗ nhạt màu không tô son. Cùng ngưỡng với app iPhone. */
+  private static final class Lively {
+    private final int x0, y0, w, h;
+    private final byte[] a;
+
+    Lively(Pixels p, double[] lips) {
+      double l = 1, t = 1, r = 0, b = 0;
+      for (int i = 0; i < lips.length; i += 2) {
+        l = Math.min(l, lips[i]);
+        r = Math.max(r, lips[i]);
+        t = Math.min(t, lips[i + 1]);
+        b = Math.max(b, lips[i + 1]);
+      }
+      // Son loang ra ngoài mép môi một chút nên xét rộng hơn.
+      double more = (r - l) * p.width() * 0.15 + 2;
+      x0 = (int) Math.max(0, l * p.width() - more);
+      y0 = (int) Math.max(0, t * p.height() - more);
+      w = Math.max(0, (int) Math.min(p.width(), r * p.width() + more) - x0);
+      h = Math.max(0, (int) Math.min(p.height(), b * p.height() + more) - y0);
+      a = new byte[w * h];
+      int[] row = new int[w];
+      for (int y = 0; y < h && w > 0; y++) {
+        p.get(row, x0, y0 + y, w, 1);
+        for (int x = 0; x < w; x++) a[y * w + x] = (byte) (lively(row[x]) * 255 + 0.5f);
+      }
+    }
+
+    float at(int x, int y) {
+      x -= x0;
+      y -= y0;
+      return x < 0 || y < 0 || x >= w || y >= h ? 0 : (a[y * w + x] & 255) / 255f;
+    }
+  }
+
+  static float lively(int v) {
+    int r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255, top = Math.max(r, Math.max(g, b)), low = Math.min(r, Math.min(g, b));
+    return top == 0 ? 0 : Math.min(1, Math.max(0, ((top - low) / (float) top - 0.3f) / 0.14f));
+  }
+
   private static double[] scaled(double[] p, int w, int h) {
     double[] o = new double[p.length];
     for (int i = 0; i < p.length; i += 2) {
@@ -286,7 +328,7 @@ final class Retouch {
     return o;
   }
 
-  private static void paint(final Pixels p, final Tune t, Face f) {
+  private static void paint(final Pixels p, final Tune t, Face f, final Lively gate) {
     int w = p.width(), h = p.height();
     Face px = new Face(scaled(f.oval, w, h), scaled(f.lips, w, h), scaled(f.mouth, w, h), scaled(f.cheeks, w, h));
     double[] b = px.box();
@@ -310,7 +352,7 @@ final class Retouch {
             float a = 1 - (1 - glow(x + 0.5 - c[0], y + 0.5 - c[1], r)) * (1 - glow(x + 0.5 - c[2], y + 0.5 - c[3], r));
             if (a > 0) d[i] = tint(d[i], a * oval.at(x, y) * blushMax, Tune.BLUSH[t.shade], 0.97f);
           }
-          if (lips != null) d[i] = tint(d[i], lips.at(x, y) * lipMax, Tune.LIP[t.shade], (float) Tune.DEPTH[t.shade]);
+          if (lips != null) d[i] = tint(d[i], lips.at(x, y) * gate.at(x, y) * lipMax, Tune.LIP[t.shade], (float) Tune.DEPTH[t.shade]);
         }
         p.set(d, x0, from, n, to - from);
       }

@@ -271,6 +271,14 @@ try {
   await tap('Cưới Lan Minh')
   await see('Đang chờ máy ảnh')
 
+  // Đổi Wi-Fi sang di động rồi quay lại: ảnh vẫn lên, app không văng.
+  adb('shell', 'svc', 'wifi', 'disable')
+  await queue(4)
+  await arrive(6)
+  adb('shell', 'svc', 'wifi', 'enable')
+  await queue(5)
+  await arrive(7)
+
   // Chỉnh ảnh sau khi chụp. Ảnh mẫu có ba người do AI tạo.
   const people = path.join(import.meta.dirname, '../../server/ai-nguoi-mau.jpg')
   const web = async (name) => {
@@ -296,7 +304,7 @@ try {
   await sleep(6000)
   open()
   await see('Chờ chỉnh: 1 ảnh')
-  if ((await count()) !== 5) throw new Error('ảnh chờ chỉnh mà đã lên web')
+  if ((await count()) !== 7) throw new Error('ảnh chờ chỉnh mà đã lên web')
   shot('cho-chinh')
   await tap('Chờ chỉnh: 1 ảnh')
   await see('1 ảnh chưa lên web')
@@ -310,7 +318,7 @@ try {
   await sleep(1000)
   shot('chinh-tung-tam')
   await tap('Gửi lên web')
-  await arrive(6)
+  await arrive(8)
   const lit = mean(await web('NGUOI_1.jpg')) - mean(people)
   console.log(`sáng thêm ${lit}`)
   if (!(lit > 0.03)) throw new Error('ảnh gửi lên chưa được chỉnh sáng')
@@ -331,7 +339,7 @@ try {
   await see('Đặt mức chỉnh')
   shot('cai-dat-chinh')
   gallery(people, `${dcim}/NGUOI_2.jpg`)
-  await arrive(7)
+  await arrive(9)
   // Chỉ môi đổi màu: phần khác biệt có thật nhưng rất nhỏ so với cả ảnh.
   const part = mean(people, await web('NGUOI_2.jpg'), '-compose', 'difference', '-composite', '-colorspace', 'gray', '-threshold', '8%')
   console.log(`phần ảnh đổi vì son: ${part}`)

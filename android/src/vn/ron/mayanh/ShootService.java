@@ -164,12 +164,51 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     wifi = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ron:chup");
     wifi.acquire();
     net = new ConnectivityManager.NetworkCallback() {
-      @Override public void onAvailable(Network n) { uploader.wake(null); }
+      private Network last;
+      @Override public void onAvailable(Network n) {
+        // Đổi từ Wi-Fi sang di động hoặc ngược lại: lần gửi dở trên đường cũ có thể treo cả phút, nên bỏ và gửi lại ngay.
+        if (last != null && !last.equals(n)) cut("đổi mạng", 0);
+        last = n;
+        uploader.wake(null);
+      }
     };
     ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerDefaultNetworkCallback(net);
     uploader.start();
     editor = new Thread("ban-chinh") { @Override public void run() { editAll(); } };
     editor.start();
+    hang = new Thread("canh-mang") { @Override public void run() { guard(); } };
+    hang.start();
+  }
+
+  // ---------- Mạng bị treo ----------
+  private Thread hang;
+  private static final int STUCK = 20000;
+
+  private void cut(String why, long ms) {
+    int n = Api.cut(ms);
+    if (n > 0) log.add(why + ", gửi lại " + n + " lần gọi dở");
+  }
+
+  /** Android không giới hạn thời gian gửi: Wi-Fi yếu có thể treo nhiều phút. 20 giây gần như không có byte nào đi, về thì gửi lại. */
+  private void guard() {
+    int uid = android.os.Process.myUid();
+    long seen = 0, since = System.nanoTime() / 1000000;
+    try {
+      while (editing) {
+        Thread.sleep(4000);
+        long bytes = android.net.TrafficStats.getUidTxBytes(uid) + android.net.TrafficStats.getUidRxBytes(uid), now = System.nanoTime() / 1000000;
+        // Gói gửi lại khi nghẽn cũng được đếm, nên vài KB coi như đứng yên.
+        if (bytes < 0 || Math.abs(bytes - seen) > 16384 || !Api.waiting(STUCK)) {
+          seen = bytes;
+          since = now;
+        } else if (now - since >= STUCK) {
+          cut("mạng treo", STUCK);
+          since = now;
+        }
+      }
+    } catch (InterruptedException e) {
+      // dừng
+    }
   }
 
   // ---------- Chỉnh ảnh ----------
@@ -349,6 +388,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     watcher = null;
     copier.shutdownNow();
     editing = false;
+    hang.interrupt();
     poke();
     uploader.stop();
     ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(net);

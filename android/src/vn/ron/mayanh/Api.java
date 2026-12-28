@@ -19,6 +19,31 @@ final class Api {
     }
   }
 
+  /** Các lần gọi đang chạy và lúc bắt đầu, để cắt ngay khi đường mạng cũ không còn dùng được. */
+  private static final java.util.Map<HttpURLConnection, Long> LIVE = new java.util.concurrent.ConcurrentHashMap<HttpURLConnection, Long>();
+
+  /** Cắt các lần gọi đã chạy ít nhất `ms`. Bên gọi nhận lỗi mạng rồi thử lại trên đường mới. Trả về số lần gọi bị cắt. */
+  static int cut(long ms) {
+    int n = 0;
+    for (java.util.Map.Entry<HttpURLConnection, Long> e : LIVE.entrySet()) {
+      if (System.nanoTime() / 1000000 - e.getValue() < ms) continue;
+      LIVE.remove(e.getKey());
+      try {
+        e.getKey().disconnect();
+      } catch (RuntimeException x) {
+        // Vừa xong đúng lúc bị cắt.
+      }
+      n++;
+    }
+    return n;
+  }
+
+  /** Có lần gọi nào đã chạy ít nhất `ms` không. */
+  static boolean waiting(long ms) {
+    for (long at : LIVE.values()) if (System.nanoTime() / 1000000 - at >= ms) return true;
+    return false;
+  }
+
   private final String base;
   private final String token;
 
@@ -68,6 +93,7 @@ final class Api {
   private JSONObject call(String method, String name, String type, byte[] body, int from, int length) throws IOException {
     HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/photos/" + name).openConnection();
     boolean clean = false;
+    LIVE.put(c, System.nanoTime() / 1000000);
     try {
       c.setRequestMethod(method);
       c.setConnectTimeout(15000);
@@ -99,7 +125,11 @@ final class Api {
       }
       if (status != 200) throw new Refused(status, j.optString("error", "Có lỗi, hãy thử lại."));
       return j;
+    } catch (RuntimeException e) {
+      // Bị cắt giữa chừng, thư viện mạng của Android có khi ném lỗi khác IOException.
+      throw new IOException(e);
     } finally {
+      LIVE.remove(c);
       // Đọc hết câu trả lời thì để dành đường truyền cho lần gọi sau: mở lại mỗi lần mất tới gần một giây.
       if (!clean) c.disconnect();
     }
