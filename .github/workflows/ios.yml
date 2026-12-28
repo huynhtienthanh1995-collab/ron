@@ -1,0 +1,43 @@
+# Thử app iPhone, iPad (thư mục ios/) trên máy ảo với máy chủ thật mở tạm. Bản đóng gói ở đây chưa ký, chỉ để kiểm tra.
+name: iOS
+on:
+  pull_request:
+    paths: ['ios/**', 'server/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: iphone, may: iPhone 17 }
+          - { id: ipad, may: iPad Air 11-inch (M4) }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: xcodebuild -version && xcrun simctl list devices available
+      - name: Dịch bản cho máy thật
+        if: matrix.id == 'iphone'
+        run: xcodebuild -project ios/RonBooth.xcodeproj -scheme RonBooth -configuration Release -destination 'generic/platform=iOS' -derivedDataPath ios/build/that CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Thử trên máy ảo
+        run: node ios/test/run.mjs "${{ matrix.may }}" anh-man-hinh
+      - name: In ảnh màn hình ra nhật ký
+        if: always()
+        run: |
+          for f in anh-man-hinh/*.jpg; do
+            [ -f "$f" ] || continue
+            sips -Z 1000 -s formatOptions 60 "$f" --out "$RUNNER_TEMP/a.jpg" > /dev/null
+            echo "ANH ${{ matrix.id }} $(basename "$f" .jpg) $(base64 -i "$RUNNER_TEMP/a.jpg" | tr -d '\n')"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "anh-${{ matrix.id }}", path: anh-man-hinh, if-no-files-found: ignore }

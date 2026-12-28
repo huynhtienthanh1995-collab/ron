@@ -1,0 +1,127 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Đọc, thu nhỏ và đổi loại ảnh ngay trên máy, NAS không phải xử lý ảnh.
+enum Images {
+  static let view = 2048, thumb = 480
+  private static let queue = DispatchQueue(label: "anh", qos: .userInitiated)
+  private static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+
+  /// Mở ảnh lớn tốn bộ nhớ, nên mỗi lúc chỉ làm một ảnh.
+  static func work<T>(_ f: @escaping () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { c in
+      queue.async { c.resume(with: Result { try autoreleasepool(invoking: f) }) }
+    }
+  }
+
+  /// Bản xem (cạnh dài 2048) và ảnh nhỏ (480), nil khi không đọc được ảnh.
+  static func small(_ f: URL) -> (view: Data, thumb: Data)? {
+    guard let s = CGImageSourceCreateWithURL(f as CFURL, nil), let big = open(s, view), let little = scale(big, thumb),
+          let a = jpeg(big, 0.85), let b = jpeg(little, 0.8) else { return nil }
+    return (a, b)
+  }
+
+  static func size(_ s: CGImageSource) -> Int {
+    let p = props(s)
+    return max(p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0)
+  }
+
+  /// Thu nhỏ chính file này nếu cạnh dài hơn `side`, giữ giờ chụp và thông số máy. Ảnh không phải JPEG thì để nguyên.
+  static func fit(_ f: URL, _ side: Int) throws {
+    guard let s = CGImageSourceCreateWithURL(f as CFURL, nil), CGImageSourceGetType(s) as String? == UTType.jpeg.identifier, size(s) > side,
+          let b = open(s, side), let d = jpeg(b, 0.92, keep(s)) else { return }
+    try d.write(to: f, options: .atomic)
+  }
+
+  /// Chuẩn bị ảnh người dùng chọn: trang ảnh chỉ nhận JPG và PNG, và khách tải được ảnh gốc nên phải bỏ vị trí chụp.
+  static func ready(_ d: Data, name: String) -> (data: Data, name: String)? {
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let type = CGImageSourceGetType(s) as String? else { return nil }
+    let png = type == UTType.png.identifier
+    var out = d
+    if !png && type != UTType.jpeg.identifier {
+      let to = NSMutableData()
+      guard let w = CGImageDestinationCreateWithData(to, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+      CGImageDestinationAddImageFromSource(w, s, 0, [kCGImageDestinationLossyCompressionQuality: 0.95, kCGImagePropertyGPSDictionary: kCFNull as Any] as CFDictionary)
+      guard CGImageDestinationFinalize(w) else { return nil }
+      out = to as Data
+    }
+    if let clean = withoutPlace(out) { out = clean } else { return nil }
+    let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension.lowercased()
+    let good = png ? ext == "png" : ext == "jpg" || ext == "jpeg"
+    let short = base.isEmpty ? "anh-\(Store.now())" : base
+    return (out, good && !base.isEmpty ? name : short + (png ? ".png" : ".jpg"))
+  }
+
+  static func hasPlace(_ d: Data) -> Bool {
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil) else { return false }
+    return props(s)[kCGImagePropertyGPSDictionary] != nil
+  }
+
+  /// Bỏ toạ độ nơi chụp mà không nén lại ảnh. Trả về nil khi không bỏ được.
+  private static func withoutPlace(_ d: Data) -> Data? {
+    guard hasPlace(d) else { return d }
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let type = CGImageSourceGetType(s) else { return nil }
+    let to = NSMutableData()
+    guard let w = CGImageDestinationCreateWithData(to, type, 1, nil) else { return nil }
+    if CGImageDestinationCopyImageSource(w, s, [kCGImageMetadataShouldExcludeGPS: true] as CFDictionary, nil), !hasPlace(to as Data) { return to as Data }
+    // Vài loại file không sửa thẳng được: nén lại ở mức cao.
+    guard let b = open(s, size(s)) else { return nil }
+    let again = NSMutableData()
+    guard let x = CGImageDestinationCreateWithData(again, type, 1, nil) else { return nil }
+    CGImageDestinationAddImage(x, b, keep(s).merging([kCGImageDestinationLossyCompressionQuality: 0.95]) { $1 } as CFDictionary)
+    return CGImageDestinationFinalize(x) ? again as Data : nil
+  }
+
+  /// Giờ chụp ghi trong ảnh, coi là giờ Việt Nam như trang web; 0 nếu không có.
+  static func takenAt(_ s: CGImageSource) -> Int {
+    let p = props(s)
+    let e = p[kCGImagePropertyExifDictionary] as? [CFString: Any], t = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+    guard let text = e?[kCGImagePropertyExifDateTimeOriginal] as? String ?? t?[kCGImagePropertyTIFFDateTime] as? String else { return 0 }
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(secondsFromGMT: 7 * 3600)
+    f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+    return f.date(from: text).map { max(0, Int($0.timeIntervalSince1970 * 1000)) } ?? 0
+  }
+
+  static func takenAt(_ d: Data) -> Int { CGImageSourceCreateWithData(d as CFData, nil).map(takenAt) ?? 0 }
+  static func takenAt(_ f: URL) -> Int { CGImageSourceCreateWithURL(f as CFURL, nil).map(takenAt) ?? 0 }
+
+  private static func props(_ s: CGImageSource) -> [CFString: Any] { CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] ?? [:] }
+
+  /// Thông tin máy và giờ chụp được giữ lại khi thu nhỏ. Chiều xoay thì không, vì ảnh đã được xoay đúng.
+  private static func keep(_ s: CGImageSource) -> [CFString: Any] {
+    let p = props(s)
+    let e = p[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:], t = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+    let exif: Set<CFString> = [kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifExposureTime, kCGImagePropertyExifFNumber, kCGImagePropertyExifISOSpeedRatings, kCGImagePropertyExifFocalLength]
+    let tiff: Set<CFString> = [kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFDateTime]
+    return [kCGImagePropertyExifDictionary: e.filter { exif.contains($0.key) }, kCGImagePropertyTIFFDictionary: t.filter { tiff.contains($0.key) }]
+  }
+
+  /// Đọc ảnh đã xoay đúng chiều, cạnh dài không quá `side`.
+  private static func open(_ s: CGImageSource, _ side: Int) -> CGImage? {
+    let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side, kCGImageSourceShouldCacheImmediately: true]
+    return CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary)
+  }
+
+  /// Vẽ lại ở hệ màu sRGB để máy nào xem cũng đúng màu.
+  private static func scale(_ b: CGImage, _ side: Int) -> CGImage? {
+    let k = min(1, Double(side) / Double(max(b.width, b.height)))
+    let w = max(1, Int((Double(b.width) * k).rounded())), h = max(1, Int((Double(b.height) * k).rounded()))
+    guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    c.setFillColor(CGColor(gray: 1, alpha: 1))
+    c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    c.interpolationQuality = .high
+    c.draw(b, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return c.makeImage()
+  }
+
+  private static func jpeg(_ b: CGImage, _ quality: Double, _ more: [CFString: Any] = [:]) -> Data? {
+    let to = NSMutableData()
+    guard let flat = scale(b, max(b.width, b.height)), let w = CGImageDestinationCreateWithData(to, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(w, flat, more.merging([kCGImageDestinationLossyCompressionQuality: quality]) { $1 } as CFDictionary)
+    return CGImageDestinationFinalize(w) ? to as Data : nil
+  }
+}

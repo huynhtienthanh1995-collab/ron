@@ -1,0 +1,169 @@
+import CoreLocation
+import ImageIO
+import UniformTypeIdentifiers
+import Vision
+import XCTest
+@testable import RonBooth
+
+/// Chạy với máy chủ thật mở tạm trên máy tính (ios/test/run.mjs).
+final class UploadTests: XCTestCase {
+  let base = ProcessInfo.processInfo.environment["RON_SERVER"] ?? ""
+
+  func picture(_ w: Int, _ h: Int, type: UTType = .jpeg, place: Bool = false, date: String? = nil, turn: Int = 1) -> Data {
+    let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    c.setFillColor(CGColor(red: .random(in: 0...1), green: 0.5, blue: 0.2, alpha: 1))
+    c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    let d = NSMutableData()
+    let to = CGImageDestinationCreateWithData(d, type.identifier as CFString, 1, nil)!
+    var p: [CFString: Any] = [kCGImagePropertyOrientation: turn]
+    if place { p[kCGImagePropertyGPSDictionary] = [kCGImagePropertyGPSLatitude: 10.77, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 106.7, kCGImagePropertyGPSLongitudeRef: "E"] }
+    if let date { p[kCGImagePropertyExifDictionary] = [kCGImagePropertyExifDateTimeOriginal: date] }
+    CGImageDestinationAddImage(to, c.makeImage()!, p as CFDictionary)
+    XCTAssertTrue(CGImageDestinationFinalize(to))
+    return d as Data
+  }
+
+  func size(_ d: Data) -> [Int] {
+    let i = UIImage(data: d)!
+    return [Int(i.size.width), Int(i.size.height)]
+  }
+
+  func testImages() throws {
+    let when = "2026:12:28 10:15:00", at = 1_798_427_700_000
+    for type in [UTType.jpeg, .png, .heic] {
+      let d = picture(3000, 2000, type: type, place: true, date: when, turn: 6)
+      let x = try XCTUnwrap(Images.ready(d, name: "IMG_1.HEIC"), type.identifier)
+      XCTAssertEqual(x.name, type == .png ? "IMG_1.png" : "IMG_1.jpg")
+      XCTAssertFalse(Images.hasPlace(x.data), "còn vị trí chụp trong \(type.identifier)")
+      XCTAssertEqual(Images.takenAt(x.data), at, type.identifier)
+      XCTAssertEqual(size(x.data), [2000, 3000])
+    }
+    XCTAssertTrue(Images.hasPlace(picture(100, 100, place: true)))
+    XCTAssertEqual(Images.ready(picture(10, 10), name: "a.JPG")?.name, "a.JPG")
+    XCTAssertNil(Images.ready(Data([1, 2, 3]), name: "a.jpg"))
+
+    let f = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).jpg")
+    try picture(3000, 2000, date: when, turn: 6).write(to: f)
+    let small = try XCTUnwrap(Images.small(f))
+    XCTAssertEqual(size(small.view), [1365, 2048])
+    XCTAssertEqual(size(small.thumb), [320, 480])
+    try Images.fit(f, 2400)
+    XCTAssertEqual(size(try Data(contentsOf: f)), [1600, 2400])
+    XCTAssertEqual(Images.takenAt(f), at)
+    let once = try Data(contentsOf: f)
+    try Images.fit(f, 2400)
+    XCTAssertEqual(try Data(contentsOf: f), once)
+  }
+
+  func testQr() throws {
+    let link = "https://photo.ronentertainment.com/a/abcDEF123_-abcDEF1234"
+    let q = VNDetectBarcodesRequest()
+    #if targetEnvironment(simulator)
+    q.usesCPUOnly = true
+    #endif
+    let i = try XCTUnwrap(Qr.draw(link)?.cgImage)
+    // Thêm viền trắng như màn hình thật.
+    let c = CGContext(data: nil, width: i.width + 200, height: i.height + 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    c.setFillColor(CGColor(gray: 1, alpha: 1))
+    c.fill(CGRect(x: 0, y: 0, width: i.width + 200, height: i.height + 200))
+    c.draw(i, in: CGRect(x: 100, y: 100, width: i.width, height: i.height))
+    try VNImageRequestHandler(cgImage: c.makeImage()!).perform([q])
+    XCTAssertEqual(q.results?.first?.payloadStringValue, link)
+  }
+
+  @MainActor final class Heard {
+    var sent: [String] = [], late: [String] = [], trash: [String] = [], login = false, bad: [String: String] = [:]
+    func hear(_ n: Uploader.News) {
+      switch n {
+      case let .sent(s, _, thumb):
+        sent.append(s.name)
+        XCTAssertNotNil(thumb)
+        if !FileManager.default.fileExists(atPath: s.file.path) { late.append(s.name) }
+      case let .trashed(s): trash.append(s.name)
+      case let .changed(_, l, b, _):
+        login = l
+        bad = b
+      }
+    }
+  }
+
+  func until(_ what: String, _ f: () async -> Bool) async throws {
+    for _ in 0..<200 {
+      if await f() { return }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    XCTFail("chờ quá lâu: \(what)")
+  }
+
+  @MainActor func testUpload() async throws {
+    try XCTSkipIf(base.isEmpty, "cần máy chủ thử")
+    let token = try await Api(base: base, token: nil).post("login", ["name": "admin", "password": "admin12345", "keep": true])["token"] as! String
+    let api = Api(base: base, token: token)
+    let event = try await api.post("event", ["action": "create", "title": "Thử app iPhone"])["id"] as! String
+    let store = Store(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    // Một ảnh nặng hơn 4 MB để phải gửi nhiều đoạn: thêm phần thừa phía sau JPEG.
+    try store.keep(picture(4000, 3000) + bytes(9_000_000), event: event, name: "Ảnh số 0.JPG")
+    for i in 1..<5 { try store.keep(picture(600 + i, 400), event: event, name: "Ảnh số \(i).JPG") }
+    try store.keep(Data([1, 2, 3]), event: event, name: "hong.JPG")
+
+    // Phiên hết hạn: giữ ảnh, đăng nhập lại thì lên tiếp.
+    let h = Heard()
+    var up = Uploader(store: store, api: Api(base: base, token: "sai-sai-sai-sai-sai-sai"), side: 0) { h.hear($0) }
+    await up.start()
+    try await until("hết phiên") { h.login }
+    XCTAssertEqual(h.sent, [])
+    XCTAssertEqual(store.all().count, 6)
+    await up.signedIn(api)
+    try await until("lên hết") { store.all().count == 1 && !h.bad.isEmpty }
+    await up.stop()
+    XCTAssertEqual(h.sent.count, 5)
+    XCTAssertEqual(h.late, [], "ảnh phải hiện trên web trước khi gửi xong ảnh gốc")
+    XCTAssertEqual(Array(h.bad.values), ["Không đọc được ảnh này."])
+    XCTAssertEqual(store.all().map(\.name), ["hong.JPG"])
+    try FileManager.default.removeItem(at: store.all()[0].file)
+    let total = { try await api.post("shots", ["event": event])["total"] as! Int }
+    var n = try await total()
+    XCTAssertEqual(n, 5)
+
+    // Ảnh chọn có sẵn: chọn lại lần nữa không thành hai ảnh, ảnh đã xoá khỏi album không tự lên lại.
+    let pick = picture(500, 500)
+    for round in 0..<3 {
+      if round == 2 {
+        let ids = (try await api.post("shots", ["event": event])["items"] as! [Api.Json]).filter { $0["name"] as? String == "CHON.JPG" }.map { $0["id"] as! String }
+        XCTAssertEqual(ids.count, 1)
+        _ = try await api.post("trash", ["event": event, "ids": ids])
+      }
+      XCTAssertTrue(try store.keep(pick, event: event, name: "CHON.JPG", at: 1_798_427_700_000))
+      XCTAssertFalse(try store.keep(pick, event: event, name: "CHON.JPG", at: 1_798_427_700_000))
+      h.sent = []
+      up = Uploader(store: store, api: api, side: 0) { h.hear($0) }
+      await up.start()
+      try await until("chọn lần \(round)") { store.all().isEmpty }
+      await up.stop()
+      try await Task.sleep(for: .milliseconds(200))
+      XCTAssertEqual(h.sent, round == 2 ? [] : ["CHON.JPG"])
+      XCTAssertEqual(h.trash, round == 2 ? ["CHON.JPG"] : [])
+      n = try await total()
+      XCTAssertEqual(n, round == 2 ? 5 : 6)
+    }
+
+    // Mất mạng: giữ nguyên ảnh. Có mạng lại thì tự lên, kèm thu nhỏ theo cỡ đã chọn.
+    try store.keep(picture(3000, 2000), event: event, name: "mat-mang.JPG")
+    h.sent = []
+    up = Uploader(store: store, api: Api(base: "http://localhost:9", token: token), side: 2048) { h.hear($0) }
+    await up.start()
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(store.all().count, 1)
+    XCTAssertEqual(h.sent, [])
+    await up.signedIn(api)
+    try await until("có mạng lại") { store.all().isEmpty }
+    await up.stop()
+    XCTAssertEqual(h.sent, ["mat-mang.JPG"])
+  }
+
+  @MainActor func testAddress() {
+    XCTAssertEqual(Model.address(" https://photo.ronentertainment.com/anh/ "), "https://photo.ronentertainment.com")
+    XCTAssertNil(Model.address("http://photo.ronentertainment.com"))
+    XCTAssertNil(Model.address("https://"))
+  }
+}
