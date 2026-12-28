@@ -1,5 +1,5 @@
 {
-  "id": "2026-12-28-0.1.32",
+  "id": "2026-12-28-0.1.33",
   "server": {
     "commit": "7fb698faf416e031f6dfba5c9b66c4b6137b7742",
     "files": {
@@ -49,9 +49,9 @@
     }
   },
   "win": {
-    "version": "0.1.32",
-    "commit": "57594882821af8b14ad225a9c59da254bd2621bc",
-    "appAsarSha256": "57c815256765a3ae9f36df9eca58cdcaf6422f6edbaed1199b91958b40384c84",
-    "notes": "Hình xem trước tự đứng đúng khi máy ảnh gắn dọc, khung một ảnh hiện trọn cả tờ"
+    "version": "0.1.33",
+    "commit": "cfc5d75f3197baf487c02e0961f969d25047cb9a",
+    "appAsarSha256": "1e634c3b420f169156043c664fdac161f66fbb57ffcc182e1ab1cfa40d33dad6",
+    "notes": "Tự chọn góc xoay riêng cho hình xem trước, chữ trên khung không còn bị ngược"
   }
 }
