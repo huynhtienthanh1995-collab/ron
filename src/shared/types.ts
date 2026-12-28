@@ -184,6 +184,8 @@ export interface Settings {
     rotate?: Turn
     /** Góc xoay thêm cho riêng hình xem trước, app tự nhận từ thẻ xoay của ảnh vừa chụp (máy ảnh rời gắn dọc). */
     previewTurn?: Turn
+    /** Góc xoay hình xem trước do người dùng tự chọn, thay cho góc tự nhận. Không ảnh hưởng ảnh chụp. Trống = tự động. */
+    liveRotate?: Turn
     /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật). */
     autoDetect?: boolean
   }

@@ -347,6 +347,8 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .gs-bg button { position: absolute; top: 4px; right: 4px; padding: 0 6px; font-size: 12px; }
 .gs-add { width: 120px; height: 80px; }
 .gs-test { position: relative; width: 100%; max-width: 640px; aspect-ratio: 3 / 2; background: #000; border-radius: 8px; overflow: hidden; }
+.live-test { position: relative; width: 100%; max-width: 480px; aspect-ratio: 1; }
+.live-test .liveview { position: absolute; inset: 0; border-radius: 8px; }
 .gs-test .liveview { position: absolute; inset: 0; }
 .bg-pick img { object-fit: cover; }
 .printer-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; }

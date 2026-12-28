@@ -145,7 +145,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     if (box.w / box.h > ratio) pw = box.h * ratio
     else ph = box.w / ratio
   }
-  // Hiện trọn tờ khung: hình xem trước thu vào đúng ô ảnh, tờ lật gương thì ô cũng đổi bên.
+  // Hiện trọn tờ khung: hình xem trước thu vào đúng ô ảnh, khung giữ chiều đọc xuôi, chỉ hình khách lật gương.
   let fw = pw
   let fh = ph
   let at = 'translate(-50%, -50%)'
@@ -154,7 +154,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     const k = pw / width
     fw = r.w * k
     fh = r.h * k
-    const dx = (r.x + r.w / 2 - width / 2) * k * (mirror ? -1 : 1)
+    const dx = (r.x + r.w / 2 - width / 2) * k
     at += ` translate(${dx}px, ${(r.y + r.h / 2 - height / 2) * k}px)`
   }
   frameSize.current = { w: fw, h: fh }
@@ -263,11 +263,12 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
         />
       )}
       {showOverlay && (
-        // Hình xem trước lật gương thì khung cũng lật theo, để khách đứng đúng bên so với nhân vật như trên ảnh in.
+        // Đang phóng to một ô: khung lật gương theo hình, để khách đứng đúng bên so với nhân vật trong ô như trên ảnh in.
+        // Hiện trọn tờ thì không lật, để chữ và logo đọc xuôi.
         <canvas
           ref={overlayRef}
           className="lv-overlay"
-          style={{ width: pw, height: ph, transform: `translate(-50%, -50%)${mirror ? ' scaleX(-1)' : ''}` }}
+          style={{ width: pw, height: ph, transform: `translate(-50%, -50%)${mirror && !page ? ' scaleX(-1)' : ''}` }}
         />
       )}
       {error && <div className="lv-error">{error}</div>}

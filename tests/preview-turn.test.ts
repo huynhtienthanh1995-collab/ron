@@ -28,10 +28,12 @@ describe('hình xem trước của máy ảnh gắn dọc', () => {
     expect(previewTurn(photo(6), live(960, 640, 6))).toBe(0)
   })
 
-  it('cộng với góc cài tay, webcam chỉ dùng góc cài tay', () => {
+  it('cộng với góc xoay chung, góc tự chọn thay hẳn góc tự nhận, webcam chỉ dùng góc xoay chung', () => {
     const c = { mirrorLiveView: true, rotate: 180, previewTurn: 270 } as const
     expect(liveTurn({ ...c, driver: 'canon' })).toBe(90)
     expect(liveTurn({ ...c, driver: 'webcam' })).toBe(180)
+    expect(liveTurn({ ...c, driver: 'canon', liveRotate: 0 })).toBe(0)
+    expect(liveTurn({ ...c, driver: 'webcam', liveRotate: 90 })).toBe(180)
     expect(liveTurn({ driver: 'sony', mirrorLiveView: true })).toBe(0)
   })
 })
