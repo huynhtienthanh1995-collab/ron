@@ -98,6 +98,8 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 .actions button { font-size: 22px; padding: 16px 24px; }
 /* Màn xem lại nhiều nút: màn hình thấp thì cuộn, không cắt mất nút. */
 .review .actions { max-height: 100%; overflow-y: auto; }
+.review .actions:has(.tone-editor) { scrollbar-width: none; }
+.actions .tone-editor > button { padding: 12px 24px; font-size: 20px; }
 .review .actions > * { flex-shrink: 0; }
 .copies { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 22px; }
 .copies button { width: 56px; height: 56px; padding: 0; font-size: 28px; }
@@ -283,7 +285,7 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .filter-pick button.on { border-color: var(--accent); background: #ffffff10; }
 .filter-pick img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; }
 .filter-pick span { font-size: 15px; }
-.tone-editor { display: flex; flex-direction: column; gap: 18px; width: 440px; max-width: 100%; }
+.tone-editor { display: flex; flex-direction: column; gap: 14px; width: 440px; max-width: 100%; }
 .tone-pick { display: flex; gap: 10px; flex-wrap: wrap; }
 .tone-pick button { height: 74px; min-width: 96px; padding: 0 12px; font-size: 18px; border: 3px solid transparent; border-radius: 10px; overflow: hidden; }
 .tone-pick button:has(img) { padding: 0; width: 100px; }
@@ -295,6 +297,23 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .tone-slider input::-webkit-slider-runnable-track { height: 14px; border-radius: 7px; background: linear-gradient(90deg, #111, #888, #fff); }
 .tone-slider.warm input::-webkit-slider-runnable-track { background: linear-gradient(90deg, #4a90ff, #ddd, #ffa632); }
 .tone-slider input::-webkit-slider-thumb { appearance: none; width: 40px; height: 40px; margin-top: -13px; border-radius: 50%; background: #fff; border: 4px solid var(--accent); box-shadow: 0 2px 8px #0008; }
+.tone-slider.level { grid-template-columns: 96px 1fr; }
+.tone-slider.level b { grid-column: auto; font-size: 18px; }
+.tone-slider.level input::-webkit-slider-runnable-track { background: linear-gradient(90deg, #444, #f2c3b0); }
+.tone-slider.lips input::-webkit-slider-runnable-track { background: linear-gradient(90deg, #444, #c8465f); }
+.tone-slider.blush input::-webkit-slider-runnable-track { background: linear-gradient(90deg, #444, #f08a9c); }
+.tone-slider input:disabled { opacity: 0.4; }
+.tone-tabs, .shades { display: flex; gap: 10px; }
+.tone-tabs button, .shades button { flex: 1; padding: 12px 8px; font-size: 18px; border: 3px solid transparent; }
+.tone-tabs button.on, .shades button.on { border-color: var(--accent); }
+.shades i { display: inline-block; width: 18px; height: 18px; margin-right: 8px; border-radius: 50%; vertical-align: -3px; }
+.tone-editor .hint { margin: 0; font-size: 16px; }
+.face-chips { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.actions .face-chip { flex: none; position: relative; width: 70px; height: 70px; padding: 0; overflow: hidden; border: 3px solid transparent; border-radius: 12px; }
+.face-chip.on { border-color: var(--accent) !important; }
+.face-chip canvas { width: 100%; height: 100%; display: block; }
+.face-chip:not(.on) canvas { opacity: 0.35; }
+.face-chip span { position: absolute; right: 4px; bottom: 2px; font-size: 14px; font-weight: 700; text-shadow: 0 1px 3px #000, 0 0 4px #000; }
 .preview.dim { opacity: 0.5; transition: opacity 0.2s; }
 
 /* Bộ lọc mẫu trong trang quản trị */
