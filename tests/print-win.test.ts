@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { describeWinPaper, findCutOption, listWinPapers, parseReply, printWindows, winDriverSetup } from '../src/main/print-win'
 
 describe('in trên Windows', () => {
@@ -18,6 +18,11 @@ describe('in trên Windows', () => {
 // Chạy thật trên Windows, in ra file bằng máy in PDF có sẵn.
 describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
   const printer = 'Microsoft Print to PDF'
+  // Lần gọi đầu, Windows phải nạp PowerShell và các thư viện in từ ổ đĩa nên có khi quá 20 giây. Nạp trước để chỉ thử phần của app.
+  beforeAll(() => {
+    execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Drawing, System.Printing, ReachFramework'])
+  }, 120000)
+
   it('liệt kê khổ giấy của driver', async () => {
     const sizes = await listWinPapers(printer)
     expect(sizes.length).toBeGreaterThan(0)
