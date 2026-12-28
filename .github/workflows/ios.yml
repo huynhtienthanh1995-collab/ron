@@ -11,15 +11,19 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ios:
-    runs-on: ${{ matrix.tren }}
+    name: ${{ matrix.id }}
+    runs-on: macos-26-intel
     timeout-minutes: 40
-    # Hai loại máy chạy khác nhau, vì máy arm64 của GitHub có lúc hết chỗ.
     strategy:
       fail-fast: false
       matrix:
+        # Máy arm64 của GitHub hay hết chỗ nên dùng máy Intel. Chia nhỏ để chạy cùng lúc, vì máy ảo ở đây chậm.
         include:
-          - { id: iphone, tren: macos-26-intel, may: iPhone 17 }
-          - { id: ipad, tren: macos-26, may: iPad Air 11-inch (M4) }
+          - { id: may-that }
+          - { id: phan-loi, may: iPhone 17, bai: Tests }
+          - { id: iphone-chup, may: iPhone 17, bai: UITests/FlowTests/testLogin UITests/FlowTests/testShootAndSettings }
+          - { id: iphone-album, may: iPhone 17, bai: UITests/FlowTests/testAlbum UITests/FlowTests/testPick }
+          - { id: ipad, may: iPad Air 11-inch (M4), bai: UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,12 +31,13 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: xcodebuild -version && xcrun simctl list devices available
       - name: Dịch bản cho máy thật
-        if: matrix.id == 'iphone'
+        if: matrix.id == 'may-that'
         run: xcodebuild -project ios/RonBooth.xcodeproj -scheme RonBooth -configuration Release -destination 'generic/platform=iOS' -derivedDataPath ios/build/that CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Thử trên máy ảo
-        run: node ios/test/run.mjs "${{ matrix.may }}" anh-man-hinh
+        if: matrix.may
+        run: node ios/test/run.mjs "${{ matrix.may }}" anh-man-hinh ${{ matrix.bai }}
       - name: In ảnh màn hình ra nhật ký
-        if: always()
+        if: always() && matrix.may
         run: |
           for f in anh-man-hinh/*.jpg; do
             [ -f "$f" ] || continue
@@ -40,5 +45,5 @@ jobs:
             echo "ANH ${{ matrix.id }} $(basename "$f" .jpg) $(base64 -i "$RUNNER_TEMP/a.jpg" | tr -d '\n')"
           done
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.may
         with: { name: "anh-${{ matrix.id }}", path: anh-man-hinh, if-no-files-found: ignore }

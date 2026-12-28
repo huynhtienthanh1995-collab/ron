@@ -1,5 +1,5 @@
 // Mở máy chủ thử rồi chạy Tests và UITests trên máy ảo. Chỉ chạy được trên Mac có Xcode.
-// Dùng: node ios/test/run.mjs "iPhone 17" [thư mục để ảnh chụp màn hình]
+// Dùng: node ios/test/run.mjs "iPhone 17" [thư mục để ảnh chụp màn hình] [chỉ chạy bài này, ví dụ UITests/FlowTests/testPick]
 import { execFileSync, spawnSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createApp, listen } from '../../server/app.mjs'
 
-const [name, out = 'anh-man-hinh'] = process.argv.slice(2)
+const [name, out = 'anh-man-hinh', ...only] = process.argv.slice(2)
 const root = path.resolve(import.meta.dirname, '..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-'))
 const { privateKey } = crypto.generateKeyPairSync('ed25519')
@@ -32,7 +32,7 @@ if (!code) {
   sim('install', found.udid, product)
   sim('privacy', found.udid, 'grant', 'photos-add', 'com.ronentertainment.mayanh.thu')
   const result = path.join(tmp, 'ket-qua.xcresult')
-  code = await run([...build, 'test-without-building', '-parallel-testing-enabled', 'NO', '-resultBundlePath', result], { TEST_RUNNER_RON_SERVER: server })
+  code = await run([...build, 'test-without-building', '-parallel-testing-enabled', 'NO', '-resultBundlePath', result, ...only.map((t) => `-only-testing:${t}`)], { TEST_RUNNER_RON_SERVER: server })
   fs.mkdirSync(out, { recursive: true })
   const raw = path.join(tmp, 'dinh-kem')
   spawnSync('xcrun', ['xcresulttool', 'export', 'attachments', '--path', result, '--output-path', raw])

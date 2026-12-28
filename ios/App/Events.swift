@@ -5,17 +5,17 @@ struct EventsView: View {
   @State private var events: [Event] = []
   @State private var say = "Đang tải…"
   @State private var creating = false
-  @State private var title = ""
   @State private var login = false
 
   var body: some View {
     Page {
       Text("Sự kiện").font(.title.bold())
       Text("Chọn sự kiện để đưa ảnh vào.").foregroundStyle(Look.soft)
-      Button("Tạo sự kiện mới") {
-        title = ""
-        creating = true
-      }.buttonStyle(Big(main: true))
+      if !model.limited {
+        Button("Tạo sự kiện mới") {
+          creating = true
+        }.buttonStyle(Big(main: true))
+      }
       if !say.isEmpty { Text(say).foregroundStyle(Look.soft) }
       if model.login { Button("Đăng nhập lại") { login = true }.buttonStyle(Big()) }
       ForEach(events) { e in
@@ -26,7 +26,7 @@ struct EventsView: View {
               Text("\(e.count) ảnh").font(.subheadline).foregroundStyle(Look.soft)
             }
             Spacer()
-            Image(systemName: e.id == model.event?.id ? "checkmark" : "chevron.right").foregroundStyle(e.id == model.event?.id ? Look.accent : Look.soft)
+            Image(systemName: e.id == model.event?.id ? "checkmark" : "chevron.right").foregroundStyle(e.id == model.event?.id ? Look.accent : Look.soft).accessibilityHidden(true)
           }
         }.buttonStyle(Big())
       }
@@ -37,10 +37,11 @@ struct EventsView: View {
     .task(id: model.login) { await load() }
     .onChange(of: model.tab) { if model.tab == .events { Task { await load() } } }
     .sheet(isPresented: $login) { LoginView(again: true) }
-    .alert("Tạo sự kiện mới", isPresented: $creating) {
-      TextField("Ví dụ: Cưới Lan & Minh 26/12", text: $title)
-      Button("Huỷ", role: .cancel) {}
-      Button("Tạo") { Task { await create() } }
+    .sheet(isPresented: $creating) {
+      NewEventView { id, title in
+        await load()
+        if let e = events.first(where: { $0.id == id }) ?? Event(["id": id, "title": title]) { choose(e) }
+      }
     }
   }
 
@@ -57,9 +58,9 @@ struct EventsView: View {
         say = "Tài khoản khách chỉ xem được ảnh. Hãy đăng xuất rồi vào bằng tài khoản chính hoặc nhân viên."
         return
       }
-      model.know(owner: owner)
+      model.know(owner: owner, limited: j["limited"] as? Bool ?? false)
       events = (j["events"] as? [Api.Json] ?? []).compactMap(Event.init).filter(\.up)
-      say = events.isEmpty ? "Chưa có sự kiện nào. Bấm Tạo sự kiện mới." : ""
+      say = !events.isEmpty ? "" : model.limited ? "Bạn chưa được giao sự kiện nào." : "Chưa có sự kiện nào. Bấm Tạo sự kiện mới."
     } catch is CancellationError {
     } catch let x as URLError where x.code == .cancelled {
     } catch {
@@ -69,14 +70,46 @@ struct EventsView: View {
       if events.isEmpty, let e = model.event { events = [e] }
     }
   }
+}
+
+private struct NewEventView: View {
+  let done: (String, String) async -> Void
+  @Environment(Model.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @State private var title = ""
+  @State private var error = ""
+  @State private var busy = false
+  @FocusState private var typing: Bool
+
+  var body: some View {
+    Page {
+      Text("Tạo sự kiện mới").font(.title2.bold()).padding(.top, 8)
+      TextField("Ví dụ: Cưới Lan & Minh 26/12", text: $title)
+        .accessibilityLabel("Tên sự kiện").focused($typing).submitLabel(.done).onSubmit { Task { await create() } }.padding(14)
+        .background(Color(hex: 0x0c0b0b), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Look.line))
+      if !error.isEmpty { Text(error).foregroundStyle(Look.bad) }
+      HStack(spacing: 10) {
+        Button("Huỷ") { dismiss() }.buttonStyle(Big())
+        Button(busy ? "Đang tạo…" : "Tạo sự kiện") { Task { await create() } }.buttonStyle(Big(main: true)).disabled(busy)
+      }
+    }
+    .presentationDetents([.medium, .large])
+    .onAppear { typing = true }
+  }
 
   private func create() async {
     let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-    if name.isEmpty { return model.say("Hãy đặt tên sự kiện.") }
+    if busy { return }
+    if name.isEmpty {
+      error = "Hãy đặt tên sự kiện."
+      return
+    }
+    busy = true
+    defer { busy = false }
     do {
       guard let id = try await model.api.post("event", ["action": "create", "title": name])["id"] as? String else { throw Trouble("Máy chủ trả lời lạ.") }
-      await load()
-      if let e = events.first(where: { $0.id == id }) ?? Event(["id": id, "title": name]) { choose(e) }
-    } catch { model.say(Api.why(error)) }
+      dismiss()
+      await done(id, name)
+    } catch { self.error = Api.why(error) }
   }
 }

@@ -19,6 +19,8 @@ final class Model {
   private(set) var token: String?
   private(set) var server: String
   private(set) var owner: Bool
+  /// Freelancer chỉ chụp vào sự kiện được giao, máy chủ không cho tạo sự kiện.
+  private(set) var limited: Bool
   private(set) var side: Int
   private(set) var event: Event?
 
@@ -60,11 +62,12 @@ final class Model {
     #endif
     // Bài thử trên máy ảo mở app như vừa mới cài.
     if env["RON_FRESH"] != nil {
-      for k in ["server", "owner", "side", "last", "signed"] { prefs.removeObject(forKey: k) }
+      for k in ["server", "owner", "limited", "side", "last", "signed"] { prefs.removeObject(forKey: k) }
       Secret.save(nil)
     }
     server = env["RON_SERVER"] ?? prefs.string(forKey: "server") ?? Api.server
     owner = prefs.object(forKey: "owner") as? Bool ?? true
+    limited = prefs.bool(forKey: "limited")
     side = prefs.integer(forKey: "side")
     // Gỡ app thì iOS vẫn giữ mã trong Keychain, nên chỉ tin khi app còn nhớ là đã đăng nhập.
     token = prefs.bool(forKey: "signed") ? Secret.read() : nil
@@ -115,6 +118,8 @@ final class Model {
     token = nil
     event = nil
     Secret.save(nil)
+    limited = false
+    prefs.removeObject(forKey: "limited")
     prefs.removeObject(forKey: "signed")
     prefs.removeObject(forKey: "last")
     tab = .events
@@ -128,9 +133,11 @@ final class Model {
   /// Máy chủ báo phiên đã hết: về màn đăng nhập, ảnh chờ vẫn giữ.
   func expired() { login = true }
 
-  func know(owner: Bool) {
+  func know(owner: Bool, limited: Bool) {
     self.owner = owner
+    self.limited = limited
     prefs.set(owner, forKey: "owner")
+    prefs.set(limited, forKey: "limited")
   }
 
   func resize(_ side: Int) {

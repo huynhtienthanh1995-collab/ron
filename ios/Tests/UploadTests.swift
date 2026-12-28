@@ -1,7 +1,5 @@
-import CoreLocation
 import ImageIO
 import UniformTypeIdentifiers
-import Vision
 import XCTest
 @testable import RonBooth
 
@@ -37,6 +35,7 @@ final class UploadTests: XCTestCase {
       XCTAssertFalse(Images.hasPlace(x.data), "còn vị trí chụp trong \(type.identifier)")
       XCTAssertEqual(Images.takenAt(x.data), at, type.identifier)
       XCTAssertEqual(size(x.data), [2000, 3000])
+      if type == .jpeg { XCTAssertEqual(x.data.suffix(500), d.suffix(500), "JPEG không được nén lại") }
     }
     XCTAssertTrue(Images.hasPlace(picture(100, 100, place: true)))
     XCTAssertEqual(Images.ready(picture(10, 10), name: "a.JPG")?.name, "a.JPG")
@@ -57,18 +56,14 @@ final class UploadTests: XCTestCase {
 
   func testQr() throws {
     let link = "https://photo.ronentertainment.com/a/abcDEF123_-abcDEF1234"
-    let q = VNDetectBarcodesRequest()
-    #if targetEnvironment(simulator)
-    q.usesCPUOnly = true
-    #endif
     let i = try XCTUnwrap(Qr.draw(link)?.cgImage)
     // Thêm viền trắng như màn hình thật.
     let c = CGContext(data: nil, width: i.width + 200, height: i.height + 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     c.setFillColor(CGColor(gray: 1, alpha: 1))
     c.fill(CGRect(x: 0, y: 0, width: i.width + 200, height: i.height + 200))
     c.draw(i, in: CGRect(x: 100, y: 100, width: i.width, height: i.height))
-    try VNImageRequestHandler(cgImage: c.makeImage()!).perform([q])
-    XCTAssertEqual(q.results?.first?.payloadStringValue, link)
+    let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil)?.features(in: CIImage(cgImage: c.makeImage()!)) ?? []
+    XCTAssertEqual((found.first as? CIQRCodeFeature)?.messageString, link)
   }
 
   @MainActor final class Heard {

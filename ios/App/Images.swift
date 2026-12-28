@@ -65,7 +65,12 @@ enum Images {
     guard let s = CGImageSourceCreateWithData(d as CFData, nil), let type = CGImageSourceGetType(s) else { return nil }
     let to = NSMutableData()
     guard let w = CGImageDestinationCreateWithData(to, type, 1, nil) else { return nil }
-    if CGImageDestinationCopyImageSource(w, s, [kCGImageMetadataShouldExcludeGPS: true] as CFDictionary, nil), !hasPlace(to as Data) { return to as Data }
+    if let meta = CGImageSourceCopyMetadataAtIndex(s, 0, nil) {
+      // Phải đưa kèm thông tin cũ, nếu không iOS bỏ luôn cả chiều xoay và giờ chụp.
+      let o: [CFString: Any] = [kCGImageDestinationMetadata: meta, kCGImageDestinationMergeMetadata: true, kCGImageMetadataShouldExcludeGPS: true]
+      if CGImageDestinationCopyImageSource(w, s, o as CFDictionary, nil), let n = CGImageSourceCreateWithData(to, nil),
+         !hasPlace(to as Data), takenAt(n) == takenAt(s), turn(n) == turn(s) { return to as Data }
+    }
     // Vài loại file không sửa thẳng được: nén lại ở mức cao.
     guard let b = open(s, size(s)) else { return nil }
     let again = NSMutableData()
@@ -73,6 +78,8 @@ enum Images {
     CGImageDestinationAddImage(x, b, keep(s).merging([kCGImageDestinationLossyCompressionQuality: 0.95]) { $1 } as CFDictionary)
     return CGImageDestinationFinalize(x) ? again as Data : nil
   }
+
+  private static func turn(_ s: CGImageSource) -> Int { props(s)[kCGImagePropertyOrientation] as? Int ?? 1 }
 
   /// Giờ chụp ghi trong ảnh, coi là giờ Việt Nam như trang web; 0 nếu không có.
   static func takenAt(_ s: CGImageSource) -> Int {

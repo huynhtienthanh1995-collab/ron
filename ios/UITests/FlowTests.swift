@@ -34,7 +34,7 @@ final class FlowTests: XCTestCase {
   }
 
   func tab(_ s: String) {
-    let b = app.tabBars.buttons[s].exists ? app.tabBars.buttons[s] : button(s)
+    let b = app.tabBars.buttons[s].exists ? app.tabBars.buttons[s].firstMatch : app.buttons[s].firstMatch
     XCTAssertTrue(b.waitForExistence(timeout: 10))
     b.tap()
   }
@@ -45,7 +45,42 @@ final class FlowTests: XCTestCase {
     field.typeText(s)
   }
 
-  func testFlow() throws {
+  func signIn() {
+    app.launchEnvironment = ["RON_FRESH": "1", "RON_SERVER": ProcessInfo.processInfo.environment["RON_SERVER"] ?? ""]
+    app.launch()
+    type(app.textFields["Tên đăng nhập"], "admin")
+    type(app.secureTextFields["Mật khẩu"], "admin12345")
+    tap("Đăng nhập")
+  }
+
+  /// Đăng nhập rồi tạo sự kiện mới, dừng ở tab Chụp.
+  func start(_ title: String) {
+    signIn()
+    tap("Tạo sự kiện mới")
+    type(app.textFields["Tên sự kiện"], title)
+    photo("tao-su-kien")
+    app.buttons["Tạo sự kiện"].firstMatch.tap()
+    see("Sẵn sàng")
+    see(title)
+  }
+
+  /// Chụp bằng camera trong app (máy ảo tự vẽ ảnh).
+  func shoot(_ n: Int) {
+    tap("Chụp bằng")
+    let shutter = app.buttons["Chụp ảnh"]
+    XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+    for _ in 0..<n {
+      shutter.tap()
+      Thread.sleep(forTimeInterval: 0.6)
+    }
+    see("\(n) đã lên web", 60)
+    photo("camera")
+    tap("Đóng camera")
+    see("Vừa lên web")
+    see("0 đang gửi gốc", 60)
+  }
+
+  func testLogin() {
     app.launchEnvironment = ["RON_FRESH": "1", "RON_SERVER": ProcessInfo.processInfo.environment["RON_SERVER"] ?? ""]
     app.launch()
     type(app.textFields["Tên đăng nhập"], "admin")
@@ -53,45 +88,13 @@ final class FlowTests: XCTestCase {
     tap("Đăng nhập")
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'mật khẩu' AND label != 'Mật khẩu'")).firstMatch.waitForExistence(timeout: 15))
     photo("dang-nhap")
-    let p = app.secureTextFields["Mật khẩu"]
-    p.tap()
-    p.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "admin12345")
-    tap("Đăng nhập")
+  }
 
-    tap("Tạo sự kiện mới")
-    type(app.alerts.textFields.firstMatch, "Cuoi Lan Minh")
-    answer("Tạo")
-    see("Sẵn sàng")
+  func testShootAndSettings() {
+    start("Cuoi Lan Minh")
     photo("chup")
-
-    // Chụp bằng camera (máy ảo tự vẽ ảnh).
-    tap("Chụp bằng")
-    let shutter = app.buttons["Chụp ảnh"]
-    XCTAssertTrue(shutter.waitForExistence(timeout: 10))
-    for _ in 0..<3 {
-      shutter.tap()
-      Thread.sleep(forTimeInterval: 0.6)
-    }
-    see("3 đã lên web", 60)
-    photo("camera")
-    tap("Đóng camera")
-    see("Vừa lên web")
-    see("0 đang gửi gốc", 60)
-
-    // Ảnh có sẵn trong thư viện: loại HEIC, có vị trí chụp.
-    tap("Chọn ảnh có sẵn")
-    Thread.sleep(forTimeInterval: 5)
-    photo("chon-anh")
-    let image = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
-    XCTAssertTrue(image.waitForExistence(timeout: 20), app.debugDescription)
-    image.tap()
-    let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Thêm', 'Done', 'Xong'} OR identifier == 'Add'")).firstMatch
-    XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
-    add.tap()
-    see("4 đã lên web", 60)
-    see("0 đang gửi gốc", 60)
+    shoot(3)
     photo("chup-co-anh")
-
     tap("IP_")
     let code = app.images["Mã QR"]
     XCTAssertTrue(code.waitForExistence(timeout: 10))
@@ -99,11 +102,48 @@ final class FlowTests: XCTestCase {
     photo("ma-qr-anh")
     tap("Đóng")
 
+    tab("Cài đặt")
+    see("Cỡ ảnh: Gốc")
+    photo("cai-dat")
+    tap("Cỡ ảnh")
+    tap("Cạnh dài 3000")
+    see("Cỡ ảnh: 3000")
+
+    // Mở lại app: vẫn còn đăng nhập và nhớ sự kiện.
+    app.terminate()
+    app.launchEnvironment["RON_FRESH"] = nil
+    app.launch()
+    see("Cuoi Lan Minh")
+    photo("su-kien")
+    tab("Chụp")
+    see("Sẵn sàng")
+
+    // Bấm nối máy ảnh khi chưa cắm gì: app phải chạy tiếp bình thường.
+    tap("Nối máy ảnh")
+    let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+    if ask.waitForExistence(timeout: 5) {
+      photo("hoi-quyen")
+      ask.buttons.element(boundBy: ask.buttons.count - 1).tap()
+    }
+    Thread.sleep(forTimeInterval: 2)
+    photo("noi-may-anh")
+    tap("Ngừng nối máy ảnh")
+    see("Sẵn sàng")
+    tab("Cài đặt")
+    tap("Đăng xuất")
+    answer("Đăng xuất")
+    see("Chụp ảnh, ảnh tự lên web")
+  }
+
+  func testAlbum() {
+    start("Tiec cuoi nam")
+    shoot(4)
     tab("Ảnh")
     see("4 ảnh")
     Thread.sleep(forTimeInterval: 2)
     photo("album")
     tap("Mã QR sự kiện")
+    let code = app.images["Mã QR"]
     XCTAssertTrue(code.waitForExistence(timeout: 10))
     XCTAssertTrue((code.value as? String ?? "").contains("/e/"))
     tap("Đóng")
@@ -127,36 +167,22 @@ final class FlowTests: XCTestCase {
     see("Máy chủ sẽ quét khuôn mặt")
     photo("khuon-mat")
     tap("Đóng")
+  }
 
-    tab("Cài đặt")
-    see("Cỡ ảnh: Gốc")
-    photo("cai-dat")
-    tap("Cỡ ảnh")
-    tap("Cạnh dài 3000")
-    see("Cỡ ảnh: 3000")
-
-    // Mở lại app: vẫn còn đăng nhập và nhớ sự kiện.
-    app.terminate()
-    app.launchEnvironment["RON_FRESH"] = nil
-    app.launch()
-    see("Cuoi Lan Minh")
-    tab("Chụp")
-    see("Cuoi Lan Minh")
-
-    // Bấm nối máy ảnh khi chưa cắm gì: app phải chạy tiếp bình thường.
-    tap("Nối máy ảnh")
-    let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-    if ask.waitForExistence(timeout: 5) {
-      photo("hoi-quyen")
-      ask.buttons.element(boundBy: ask.buttons.count - 1).tap()
-    }
-    Thread.sleep(forTimeInterval: 2)
-    photo("noi-may-anh")
-    tap("Ngừng nối máy ảnh")
-    see("Sẵn sàng")
-    tab("Cài đặt")
-    tap("Đăng xuất")
-    answer("Đăng xuất")
-    see("Chụp ảnh, ảnh tự lên web")
+  /// Ảnh có sẵn trong thư viện là loại HEIC.
+  func testPick() {
+    start("Chon anh")
+    tap("Chọn ảnh có sẵn")
+    Thread.sleep(forTimeInterval: 6)
+    photo("chon-anh")
+    let image = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
+    XCTAssertTrue(image.waitForExistence(timeout: 20), app.debugDescription)
+    image.tap()
+    let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Thêm', 'Done', 'Xong'} OR identifier == 'Add'")).firstMatch
+    XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
+    add.tap()
+    see("1 đã lên web", 60)
+    see("0 đang gửi gốc", 60)
+    photo("da-chon")
   }
 }
