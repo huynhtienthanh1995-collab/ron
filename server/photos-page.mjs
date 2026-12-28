@@ -200,11 +200,11 @@ function client(cameraKit) {
   }
   async function start() {
     const r = await call('events')
-    me = { owner: r.owner, edit: r.owner || r.staff, name: r.name }
+    me = { owner: r.owner, edit: r.owner || r.staff, run: r.owner || (r.staff && !r.limited), name: r.name }
     room = r.room
     events = r.events
     if (up) up.again()
-    if (!me.edit && events.length === 1 && !location.hash) history.replaceState(null, '', '#e=' + events[0].id)
+    if (!me.run && events.length === 1 && !location.hash) history.replaceState(null, '', '#e=' + events[0].id)
     route()
   }
 
@@ -696,7 +696,7 @@ function client(cameraKit) {
           h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth))),
           h('button', { 'aria-label': 'Chép link album ' + titleOf(e), onclick: () => copyLink(e) }, 'Chép link album'))
       }))
-      if (!list.length) grid.append(h('p', { class: 'soft' }, events.length ? 'Không có sự kiện nào khớp.' : me.edit ? 'Chưa có sự kiện nào. Bấm "Tạo sự kiện mới" để tải ảnh lên.' : 'Tài khoản này chưa có sự kiện nào. Hãy liên hệ người tổ chức.'))
+      if (!list.length) grid.append(h('p', { class: 'soft' }, events.length ? 'Không có sự kiện nào khớp.' : me.run ? 'Chưa có sự kiện nào. Bấm "Tạo sự kiện mới" để tải ảnh lên.' : 'Tài khoản này chưa có sự kiện nào. Hãy liên hệ người tổ chức.'))
     }
     const booths = () => {
       const now = booth.value
@@ -704,7 +704,7 @@ function client(cameraKit) {
       booth.value = now
     }
     q.oninput = booth.onchange = draw
-    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.edit && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), total, grid)
+    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.run && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), total, grid)
     booths()
     draw()
     if (me.edit) kept.all().then((rows) => {
@@ -793,13 +793,14 @@ function client(cameraKit) {
     }
     /** Ô tải ảnh lên và các nút chỉ có ở sự kiện tự tạo. */
     const drawOwn = () => {
-      own.hidden = lock.hidden = !(ev.up && me.edit)
+      own.hidden = !(ev.up && me.edit)
+      lock.hidden = !(ev.up && me.run)
       lock.textContent = ev.lock === 'off' ? 'Khách chỉ xem và lưu từng ảnh, chưa được tải tất cả hay xoá. Đặt mật khẩu để mở lại.' : 'Trong link album, khách nhập mật khẩu để tải tất cả hoặc xoá ảnh. ' + (ev.lock === 'default' ? 'Mật khẩu đang là 123456, ai có link cũng dễ đoán ra. Hãy đổi nếu link được gửi cho nhiều người.' : 'Mật khẩu đã được đổi, không còn là 123456.')
       if (own.hidden || own.childElementCount) return
       own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('button', { onclick: () => (location.hash = 'may=' + id) }, 'Chụp từ máy ảnh'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
-        h('button', { onclick: () => lockForm(ev, () => load(true)) }, 'Mật khẩu cho khách'),
+        ...(me.run ? [h('button', { onclick: () => lockForm(ev, () => load(true)) }, 'Mật khẩu cho khách'),
         h('button', { onclick: () => eventForm(ev, () => load(true)) }, 'Đổi tên'),
-        h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện'))
+        h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện')] : []))
     }
     // Có ảnh mới tải lên: vẽ lại, trừ khi đang chọn ảnh hoặc đang cuộn xem trang sau.
     uploaded = (event) => { if (mine === turn && event === id && !choosing && items.length <= 120) load(true).catch(() => {}) }
@@ -925,10 +926,29 @@ function client(cameraKit) {
   // ---- Tài khoản khách ----
   const randomPw = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('')
   /** a.name có sẵn là sửa tài khoản đó, không thì tạo mới. */
-  function accountForm(a) {
-    const staff = h('input', { type: 'checkbox', id: 'as' })
-    staff.checked = a.staff === true
-    staff.onchange = () => (shows.hidden = staff.checked)
+  async function accountForm(a) {
+    // Lấy lại danh sách, để sự kiện vừa tạo cũng chọn được.
+    try {
+      events = (await call('events')).events
+    } catch (e) {
+      return toast(e.message)
+    }
+    // Khách không đổi thành nhân viên được và ngược lại; nhân viên và freelancer thì đổi qua lại được.
+    const ROLES = [['khach', 'Khách', 'Chỉ xem và tải ảnh của sự kiện bạn chọn, không xoá được ảnh.'], ['free', 'Freelancer', 'Chỉ thấy các sự kiện bạn chọn. Tải ảnh lên và xoá ảnh của các sự kiện đó được, không tạo hay đổi tên sự kiện.'], ['nv', 'Nhân viên', 'Thấy mọi sự kiện chụp thường. Tạo sự kiện, tải lên và xoá ảnh được; không thấy ảnh booth.']]
+    const role = h('select', { id: 'ar' }, ROLES.filter(([k]) => !a.name || (k === 'khach') === !a.staff).map(([k, t]) => h('option', { value: k }, t)))
+    role.value = !a.staff ? 'khach' : a.limited ? 'free' : 'nv'
+    const about = h('p', { class: 'soft small' })
+    role.onchange = () => {
+      about.textContent = ROLES.find(([k]) => k === role.value)[2]
+      shows.hidden = role.value === 'nv'
+      head.textContent = role.value === 'free' ? 'Sự kiện được giao' : 'Sự kiện được xem'
+      let n = 0
+      rows.forEach((x, i) => {
+        x.hidden = role.value === 'free' && !boxes[i][2].up
+        if (!x.hidden) n++
+      })
+      none.hidden = n > 0
+    }
     const first = events.find((e) => a.events.includes(e.id))
     const guess = first ? plain(titleOf(first)).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '') : ''
     const name = h('input', { id: 'an', value: a.name || guess, autocapitalize: 'none', spellcheck: 'false', autocomplete: 'off', disabled: Boolean(a.name), required: true })
@@ -937,11 +957,13 @@ function client(cameraKit) {
     for (const [id, box] of boxes) box.checked = a.events.includes(id)
     const say = h('p', { class: 'bad', role: 'alert' })
     const save = h('button', { class: 'pri' }, a.name ? 'Lưu' : 'Tạo tài khoản')
-    const shows = h('div', { class: 'form', hidden: a.staff === true }, h('strong', {}, 'Sự kiện được xem'), h('div', { class: 'pick' }, boxes.map(([, box, e]) => h('label', { class: 'check' }, box, h('span', {}, titleOf(e), h('span', { class: 'soft small' }, ' · ' + e.booth + (e.last ? ' · ' + dateOf(e.last) : '')))))))
+    const head = h('strong')
+    const none = h('p', { class: 'soft small' }, 'Chưa có sự kiện nào phù hợp. Hãy tạo sự kiện mới trước.')
+    const rows = boxes.map(([, box, e]) => h('label', { class: 'check' }, box, h('span', {}, titleOf(e), h('span', { class: 'soft small' }, ' · ' + e.booth + (e.last ? ' · ' + dateOf(e.last) : '')))))
+    const shows = h('div', { class: 'form' }, head, h('div', { class: 'pick' }, rows, none))
     const form = h('form', { class: 'form' }, h('h2', {}, a.name ? 'Sửa tài khoản ' + a.name : 'Tạo tài khoản'),
-      !a.staff && h('p', { class: 'soft' }, 'Khách chỉ xem và tải ảnh của sự kiện bạn chọn, không xoá được ảnh.'),
+      (!a.name || a.staff) && h('label', { class: 'f' }, 'Loại tài khoản', role), about,
       h('label', { class: 'f' }, 'Tên đăng nhập', name), h('label', { class: 'f' }, a.name ? 'Mật khẩu mới' : 'Mật khẩu', pw),
-      !a.name && h('label', { class: 'check' }, staff, h('span', {}, 'Đây là nhân viên', h('span', { class: 'soft small' }, ' · tự tạo sự kiện, tải lên và xoá ảnh chụp thường; không thấy ảnh booth'))),
       shows,
       say, h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
     form.onsubmit = async (ev) => {
@@ -950,9 +972,9 @@ function client(cameraKit) {
       say.textContent = ''
       try {
         const login = name.value.trim().toLowerCase()
-        await call('accounts', { action: a.name ? 'update' : 'create', name: login, password: pw.value, staff: staff.checked, events: boxes.filter(([, b]) => b.checked).map(([id]) => id) })
+        await call('accounts', { action: a.name ? 'update' : 'create', name: login, password: pw.value, staff: role.value !== 'khach', limited: role.value === 'free', events: boxes.filter(([, b, e]) => b.checked && (role.value !== 'free' || e.up)).map(([id]) => id) })
         d.close()
-        if (pw.value) handOver(login, pw.value, staff.checked)
+        if (pw.value) handOver(login, pw.value, role.value)
         else toast('Đã lưu.')
         if (location.hash === '#khach') redraw()
       } catch (e) {
@@ -960,28 +982,29 @@ function client(cameraKit) {
         save.disabled = false
       }
     }
+    role.onchange()
     const d = dialog('', form)
   }
   /** Vẽ lại danh sách mà không đóng hộp thoại đang mở. */
   let redraw = () => {}
-  function handOver(name, password, staff) {
+  function handOver(name, password, role) {
     // Có tên miền riêng cho khách thì gửi địa chỉ đó, không gửi địa chỉ máy chủ.
     const site = new URL(events[0] ? events[0].link : '/', location.origin).origin
-    const text = (staff ? 'Trang tải ảnh sự kiện: ' : 'Xem ảnh sự kiện: ') + site + '/anh\nTên đăng nhập: ' + name + '\nMật khẩu: ' + password
-    dialog('', h('div', { class: 'form' }, h('h2', {}, staff ? 'Gửi cho nhân viên' : 'Gửi cho khách'), h('p', { class: 'soft' }, 'Mật khẩu chỉ hiện một lần. Quên thì đặt mật khẩu mới ở mục Tài khoản.'), h('div', { class: 'copy' }, text), h('button', { class: 'pri', onclick: () => copy(text, 'Đã chép.') }, 'Chép để gửi')))
+    const text = (role !== 'khach' ? 'Trang tải ảnh sự kiện: ' : 'Xem ảnh sự kiện: ') + site + '/anh\nTên đăng nhập: ' + name + '\nMật khẩu: ' + password
+    dialog('', h('div', { class: 'form' }, h('h2', {}, 'Gửi cho ' + { khach: 'khách', free: 'freelancer', nv: 'nhân viên' }[role]), h('p', { class: 'soft' }, 'Mật khẩu chỉ hiện một lần. Quên thì đặt mật khẩu mới ở mục Tài khoản.'), h('div', { class: 'copy' }, text), h('button', { class: 'pri', onclick: () => copy(text, 'Đã chép.') }, 'Chép để gửi')))
   }
   async function accountsView() {
     const mine = turn
     const main = frame('khach')
     const list = h('div', { class: 'list' })
-    main.append(h('h1', {}, 'Tài khoản'), h('p', { class: 'soft' }, 'Khách chỉ xem và tải ảnh của sự kiện bạn chọn. Nhân viên tự tạo sự kiện và tải ảnh chụp thường lên.'), h('div', { class: 'row' }, h('button', { class: 'pri', onclick: () => accountForm({ events: [] }) }, 'Tạo tài khoản')), list)
+    main.append(h('h1', {}, 'Tài khoản'), h('p', { class: 'soft' }, 'Khách chỉ xem và tải ảnh của sự kiện bạn chọn. Freelancer chỉ tải ảnh lên sự kiện được giao. Nhân viên thấy và tạo được mọi sự kiện chụp thường.'), h('div', { class: 'row' }, h('button', { class: 'pri', onclick: () => accountForm({ events: [] }) }, 'Tạo tài khoản')), list)
     redraw = async () => {
       try {
         const r = await call('accounts')
         if (mine !== turn) return
         list.replaceChildren(...r.accounts.map((a) => h('div', { class: 'item' },
-          h('div', {}, h('strong', {}, a.name), h('div', { class: 'soft small' }, a.staff ? 'Nhân viên' : 'Khách · ' + (a.events.map((e) => titleOf(e)).join(', ') || 'không còn sự kiện nào')), h('div', { class: 'soft small' }, a.lastLogin ? 'Đăng nhập gần nhất ' + timeOf(a.lastLogin) : 'Chưa đăng nhập lần nào')),
-          h('button', { onclick: () => accountForm({ name: a.name, staff: a.staff, events: a.events.map((e) => e.id) }) }, 'Sửa'),
+          h('div', {}, h('strong', {}, a.name), h('div', { class: 'soft small' }, a.staff && !a.limited ? 'Nhân viên' : (a.staff ? 'Freelancer · ' : 'Khách · ') + (a.events.map((e) => titleOf(e)).join(', ') || 'không còn sự kiện nào')), h('div', { class: 'soft small' }, a.lastLogin ? 'Đăng nhập gần nhất ' + timeOf(a.lastLogin) : 'Chưa đăng nhập lần nào')),
+          h('button', { onclick: () => accountForm({ name: a.name, staff: a.staff, limited: a.limited, events: a.events.map((e) => e.id) }) }, 'Sửa'),
           h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá tài khoản ' + a.name + '?', 'Người này sẽ không đăng nhập được nữa. Ảnh không bị xoá.', 'Xoá tài khoản')) { await call('accounts', { action: 'remove', name: a.name }); await redraw() } }) }, 'Xoá'))))
         if (!r.accounts.length) list.append(h('p', { class: 'soft' }, 'Chưa có tài khoản nào.'))
       } catch (e) {

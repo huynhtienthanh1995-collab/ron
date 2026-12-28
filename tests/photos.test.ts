@@ -484,5 +484,50 @@ describe('trang quản lý ảnh sự kiện', () => {
       expect(after.total).toBe(before.total + 1)
       expect(after.items.slice(1).map((x: any) => x.id)).toEqual(before.items.map((x: any) => x.id))
     })
+
+    it('freelancer chỉ thấy và làm việc được với sự kiện được giao', async () => {
+      const other = (await owner('event', { action: 'create', title: 'Của người khác' })).j.id
+      const hiddenShot = await send(owner, token, other, 'X.jpg', big)
+      const make = (over: object): Promise<Res> => owner('accounts', { action: 'create', name: 'free-an', password: 'matkhau88', staff: true, limited: true, events: [event], ...over })
+      expect((await make({ events: [] })).status).toBe(400)
+      expect((await make({ events: [wed] })).status).toBe(400)
+      expect((await make({ events: [event, wed] })).status).toBe(200)
+      expect((await owner('accounts')).j.accounts).toMatchObject([{ name: 'free-an', staff: true, limited: true, events: [{ id: event }] }])
+      const ft = (await login('free-an', 'matkhau88')).j.token
+      const free = as(ft)
+      // `staff` vẫn là true, vì app điện thoại dựa vào đó để cho đăng nhập.
+      const list = (await free('events')).j
+      expect(list).toMatchObject({ owner: false, staff: true, limited: true, events: [{ id: event }] })
+      expect(list.events).toHaveLength(1)
+      const id = await send(free, ft, event, 'an.jpg', big)
+      expect((await free('shots', { event })).j.ids).toEqual([id])
+      expect((await free('trash', { event, ids: [id] })).j.count).toBe(1)
+
+      for (const e of [other, wed]) for (const [n, b] of [['shots', {}], ['zip', {}], ['trash', { ids: [hiddenShot] }], ['upload-start', { name: 'a.jpg', size: 5000 }]] as [string, object][]) expect([n, (await free(n, { event: e, ...b })).status]).toEqual([n, 404])
+      for (const [n, b] of [['event', { action: 'create', title: 'x' }], ['event', { action: 'rename', event, title: 'x' }], ['event', { action: 'remove', event }], ['password', { event, password: 'moi-tinh' }], ['faces', { event, on: true, agreed: true }], ['accounts'], ['trash']] as [string, object?][]) expect([n, (await free(n, b)).status]).toEqual([n, 403])
+      expect((await owner('shots', { event: other })).j.total).toBe(1)
+
+      // Đổi sự kiện được giao: có hiệu lực ngay, kể cả ảnh đang gửi dở và link zip đã tạo.
+      const half = (await free('upload-start', { event, name: 'do.jpg', size: big.length, modified: 9 })).j.id
+      await send(free, ft, event, 'an2.jpg', big)
+      const z = (await free('zip', { event })).j.key
+      expect((await owner('accounts', { action: 'update', name: 'free-an', limited: true, events: [other] })).status).toBe(200)
+      expect((await free('events')).j.events.map((e: any) => e.id)).toEqual([other])
+      expect((await put(ft, event, half, 'goc.jpg', 0, big)).status).toBe(404)
+      expect((await fetch(`${base}/anh/zip?k=${z}&p=1`)).status).toBe(403)
+
+      // Chỉ đổi mật khẩu thì vẫn bị giới hạn; chuyển thành nhân viên thì thấy hết sự kiện chụp thường.
+      expect((await owner('accounts', { action: 'update', name: 'free-an', password: 'matkhau99' })).status).toBe(200)
+      const again = as((await login('free-an', 'matkhau99')).j.token)
+      expect((await again('events')).j.events).toHaveLength(1)
+      await owner('accounts', { action: 'update', name: 'free-an', limited: false })
+      expect((await again('events')).j).toMatchObject({ limited: false })
+      expect((await again('events')).j.events).toHaveLength(2)
+      expect((await again('shots', { event: wed })).status).toBe(404)
+      // Khách không bị biến thành nhân viên qua đường sửa tài khoản.
+      await owner('accounts', { action: 'create', name: 'khach', password: 'matkhau88', events: [event] })
+      await owner('accounts', { action: 'update', name: 'khach', staff: true, limited: false })
+      expect((await owner('accounts')).j.accounts.find((x: any) => x.name === 'khach')).toMatchObject({ staff: false, events: [{ id: event }] })
+    })
   })
 })
