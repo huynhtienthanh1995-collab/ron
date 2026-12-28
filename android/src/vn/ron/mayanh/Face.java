@@ -13,7 +13,7 @@ final class Face {
 
   /** x, y, rộng, cao của khuôn mặt. */
   double[] box() {
-    double a = 9, b = 9, c = -9, d = -9;
+    double a = 1e9, b = 1e9, c = -1e9, d = -1e9;
     for (int i = 0; i < oval.length; i += 2) {
       a = Math.min(a, oval[i]);
       c = Math.max(c, oval[i]);

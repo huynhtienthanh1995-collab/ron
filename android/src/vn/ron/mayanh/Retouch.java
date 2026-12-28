@@ -79,11 +79,8 @@ final class Retouch {
   }
 
   static void apply(Pixels p, Tune t, List<Face> faces) {
-    // Xét răng trên màu chưa chỉnh, để kéo ấm lên thì răng không bị coi là môi.
-    List<Lively> gates = new ArrayList<Lively>();
-    if (t.lips > 0) for (Face f : faces) gates.add(new Lively(p, f.lips));
     if (t.tone() || t.smooth > 0) toneAndSmooth(p, t);
-    if (t.makeup()) for (int i = 0; i < faces.size(); i++) paint(p, t, faces.get(i), gates.isEmpty() ? null : gates.get(i));
+    if (t.makeup()) for (Face f : faces) paint(p, t, f);
   }
 
   // ---------- Sáng và màu ----------
@@ -280,44 +277,58 @@ final class Retouch {
     }
   }
 
-  /** Môi có màu, răng thì gần như không: chỗ nhạt màu không tô son. Cùng ngưỡng với app iPhone. */
-  private static final class Lively {
-    private final int x0, y0, w, h;
-    private final byte[] a;
+  /**
+   * Bớt son ở răng: lưới khuôn mặt có lúc lệch vài điểm ảnh nên son lem lên răng khi cười (spareTeeth của bản Windows).
+   * So độ đỏ (đỏ trên xanh lá) với chính môi trong ảnh, nên đèn vàng hay ảnh đã chỉnh màu vẫn phân biệt được.
+   * Chỉ xét sát mép miệng, để vệt bóng giữa môi vẫn được tô.
+   */
+  private static final class Teeth {
+    private final double[] mouth;
+    private final double reach, soft;
+    private final float usual;
 
-    Lively(Pixels p, double[] lips) {
-      double l = 1, t = 1, r = 0, b = 0;
-      for (int i = 0; i < lips.length; i += 2) {
-        l = Math.min(l, lips[i]);
-        r = Math.max(r, lips[i]);
-        t = Math.min(t, lips[i + 1]);
-        b = Math.max(b, lips[i + 1]);
+    Teeth(Pixels p, Mask lips, double[] mouth, double size) {
+      this.mouth = mouth;
+      reach = size * 0.015;
+      soft = Math.max(0.5, size * 0.005);
+      int x0 = Math.max(0, lips.x0), x1 = Math.min(p.width(), lips.x0 + lips.w * lips.k), n = Math.max(0, x1 - x0), y1 = Math.min(p.height(), lips.y0 + lips.h * lips.k);
+      // Mặt lớn thì lấy cách quãng, trung vị không đổi.
+      int step = 1 + n / 300;
+      int[] row = new int[n];
+      float[] all = new float[(n / step + 1) * (Math.max(0, y1 - Math.max(0, lips.y0)) / step + 1)];
+      int c = 0;
+      for (int y = Math.max(0, lips.y0); y < y1 && n > 0; y += step) {
+        p.get(row, x0, y, n, 1);
+        for (int x = 0; x < n; x += step) if (lips.at(x0 + x, y) > 0.78f) all[c++] = red(row[x]);
       }
-      // Son loang ra ngoài mép môi một chút nên xét rộng hơn.
-      double more = (r - l) * p.width() * 0.15 + 2;
-      x0 = (int) Math.max(0, l * p.width() - more);
-      y0 = (int) Math.max(0, t * p.height() - more);
-      w = Math.max(0, (int) Math.min(p.width(), r * p.width() + more) - x0);
-      h = Math.max(0, (int) Math.min(p.height(), b * p.height() + more) - y0);
-      a = new byte[w * h];
-      int[] row = new int[w];
-      for (int y = 0; y < h && w > 0; y++) {
-        p.get(row, x0, y0 + y, w, 1);
-        for (int x = 0; x < w; x++) a[y * w + x] = (byte) (lively(row[x]) * 255 + 0.5f);
-      }
+      java.util.Arrays.sort(all, 0, c);
+      usual = c == 0 ? 0 : all[c / 2];
     }
 
-    float at(int x, int y) {
-      x -= x0;
-      y -= y0;
-      return x < 0 || y < 0 || x >= w || y >= h ? 0 : (a[y * w + x] & 255) / 255f;
+    /** Phần son còn giữ ở điểm này, 0..1. */
+    float keep(int v, int x, int y) {
+      float lip = lip(v, usual);
+      return lip >= 1 ? 1 : 1 - near(x + 0.5, y + 0.5) * (1 - lip);
+    }
+
+    /** 1 trong khoảng miệng, giảm dần về 0 ngay ngoài mép. */
+    private float near(double x, double y) {
+      boolean in = false;
+      double best = 1e18;
+      for (int i = 0, j = mouth.length - 2; i < mouth.length; j = i, i += 2) {
+        double ax = mouth[j], ay = mouth[j + 1], bx = mouth[i], by = mouth[i + 1], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+        if (ay > y != by > y && x < ax + (y - ay) / dy * dx) in = !in;
+        double k = l == 0 ? 0 : Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l)), ex = ax + k * dx - x, ey = ay + k * dy - y;
+        best = Math.min(best, ex * ex + ey * ey);
+      }
+      return in ? 1 : (float) Math.min(1, Math.max(0, 0.5 + (reach - Math.sqrt(best)) / (2 * soft)));
     }
   }
 
-  static float lively(int v) {
-    int r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255, top = Math.max(r, Math.max(g, b)), low = Math.min(r, Math.min(g, b));
-    return top == 0 ? 0 : Math.min(1, Math.max(0, ((top - low) / (float) top - 0.3f) / 0.14f));
-  }
+  private static float red(int v) { return ((v >> 16 & 255) + 1f) / ((v >> 8 & 255) + 1f); }
+
+  /** Răng ít đỏ hơn môi khoảng 25 đến 30%, vệt bóng trên môi chỉ khoảng 15%. */
+  static float lip(int v, float usual) { return usual <= 0 ? 1 : Math.min(1, Math.max(0, (red(v) / usual - 0.73f) / 0.08f)); }
 
   private static double[] scaled(double[] p, int w, int h) {
     double[] o = new double[p.length];
@@ -328,7 +339,7 @@ final class Retouch {
     return o;
   }
 
-  private static void paint(final Pixels p, final Tune t, Face f, final Lively gate) {
+  private static void paint(final Pixels p, final Tune t, Face f) {
     int w = p.width(), h = p.height();
     Face px = new Face(scaled(f.oval, w, h), scaled(f.lips, w, h), scaled(f.mouth, w, h), scaled(f.cheeks, w, h));
     double[] b = px.box();
@@ -339,6 +350,8 @@ final class Retouch {
     double size = Math.max(b[2], b[3] * 0.7);
     final float lipMax = t.lips / 100f * 0.8f, blushMax = t.blush / 100f * 0.38f;
     final Mask lips = lipMax > 0 ? new Mask(px.lips, px.mouth, Math.max(0.5, size * 0.008)) : null;
+    // Đo môi trước khi tô má, vì má hồng có thể lan sát miệng.
+    final Teeth teeth = lips != null ? new Teeth(p, lips, px.mouth, size) : null;
     final Mask oval = blushMax > 0 ? new Mask(px.oval, null, Math.max(0.5, size * 0.03)) : null;
     final float r = (float) (size * 0.24);
     final double[] c = px.cheeks;
@@ -352,7 +365,8 @@ final class Retouch {
             float a = 1 - (1 - glow(x + 0.5 - c[0], y + 0.5 - c[1], r)) * (1 - glow(x + 0.5 - c[2], y + 0.5 - c[3], r));
             if (a > 0) d[i] = tint(d[i], a * oval.at(x, y) * blushMax, Tune.BLUSH[t.shade], 0.97f);
           }
-          if (lips != null) d[i] = tint(d[i], lips.at(x, y) * gate.at(x, y) * lipMax, Tune.LIP[t.shade], (float) Tune.DEPTH[t.shade]);
+          float a = lips == null ? 0 : lips.at(x, y);
+          if (a > 0) d[i] = tint(d[i], a * teeth.keep(d[i], x, y) * lipMax, Tune.LIP[t.shade], (float) Tune.DEPTH[t.shade]);
         }
         p.set(d, x0, from, n, to - from);
       }

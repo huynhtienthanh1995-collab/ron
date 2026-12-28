@@ -396,19 +396,47 @@ public final class Check {
       is("màu trang điểm như Windows " + w.getString("shade"), worst <= 1, true);
     }
 
-    is("răng không tô son", Retouch.lively(0xffe0d8c8), 0f);
-    is("môi nhạt vẫn tô", Retouch.lively(0xffc07870) > 0.5f, true);
-    // Một miệng hình chữ nhật: nửa trên màu răng, nửa dưới màu môi. Kéo ấm hết cỡ thì răng vẫn không dính son.
-    int[] mouth = new int[200 * 200];
-    Arrays.fill(mouth, 0, 100 * 200, 0xffe0d8c8);
-    Arrays.fill(mouth, 100 * 200, mouth.length, 0xffb86a68);
-    double[] all = {0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9};
-    Face face = new Face(all, new double[] {0.3, 0.3, 0.7, 0.3, 0.7, 0.7, 0.3, 0.7}, new double[] {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, new double[] {0.2, 0.5, 0.8, 0.5});
-    Retouch.Memory plain = new Retouch.Memory(mouth.clone(), 200, 200), red = new Retouch.Memory(mouth.clone(), 200, 200);
-    Retouch.apply(plain, Tune.read("{\"warm\":100}"), Collections.singletonList(face));
-    Retouch.apply(red, Tune.read("{\"warm\":100,\"lips\":100}"), Collections.singletonList(face));
-    is("răng giữ màu", red.data[80 * 200 + 100], plain.data[80 * 200 + 100]);
-    is("môi đổi màu", red.data[120 * 200 + 100] != plain.data[120 * 200 + 100], true);
+    // Cùng số liệu với tests/makeup.test.ts: hai màu môi, vệt bóng sát răng, răng; đèn thường và đèn vàng.
+    for (double[] cast : new double[][] {{1, 1, 1}, {1.12, 1, 0.75}}) {
+      int[][] c = {{180, 115, 105}, {200, 140, 130}, {205, 190, 170}};
+      int[] v = new int[3];
+      for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) v[i] = v[i] << 8 | (int) Math.min(255, Math.round(c[i][k] * cast[k]));
+      float usual = ((v[0] >> 16 & 255) + 1f) / ((v[0] >> 8 & 255) + 1f);
+      is("môi tô đủ", Retouch.lip(v[0], usual), 1f);
+      is("vệt bóng vẫn tô", Retouch.lip(v[1], usual) > 0.78f, true);
+      is("răng không tô", Retouch.lip(v[2], usual), 0f);
+    }
+    // Miệng cười mà lưới đặt mép răng lệch: răng ở hàng 80 đến 99 nằm ngoài khoảng miệng 85 đến 95 nhưng vẫn không dính son.
+    int[] smile = new int[200 * 200];
+    Arrays.fill(smile, 0xffb86a68);
+    Arrays.fill(smile, 82 * 200, 98 * 200, 0xffe0d8c8);
+    double[] all = {0.05, 0.05, 0.95, 0.05, 0.95, 0.95, 0.05, 0.95};
+    Face face = new Face(all, new double[] {0.2, 0.3, 0.8, 0.3, 0.8, 0.6, 0.2, 0.6}, new double[] {0.25, 0.425, 0.75, 0.425, 0.75, 0.475, 0.25, 0.475}, new double[] {0.2, 0.8, 0.8, 0.8});
+    for (String warm : new String[] {"0", "100"}) {
+      Retouch.Memory plain = new Retouch.Memory(smile.clone(), 200, 200), red = new Retouch.Memory(smile.clone(), 200, 200);
+      Retouch.apply(plain, Tune.read("{\"warm\":" + warm + "}"), Collections.singletonList(face));
+      Retouch.apply(red, Tune.read("{\"warm\":" + warm + ",\"lips\":100}"), Collections.singletonList(face));
+      is("răng giữ màu", red.data[90 * 200 + 100] == plain.data[90 * 200 + 100] && red.data[83 * 200 + 100] == plain.data[83 * 200 + 100], true);
+      is("môi đổi màu", red.data[110 * 200 + 100] != plain.data[110 * 200 + 100], true);
+    }
+
+    is("khung mặt tính theo điểm ảnh", Arrays.toString(new Face(new double[] {600, 400, 700, 400, 700, 520, 600, 520}, null, null, null).box()), "[600.0, 400.0, 100.0, 120.0]");
+    // Cùng một khuôn mặt nằm sát góc hay nằm xa góc ảnh thì phải tô y như nhau: viền son và quầng má tính theo bề ngang mặt.
+    int[][] tinted = new int[2][];
+    for (int k = 0; k < 2; k++) {
+      double[][] part = {{0, 0, 100, 0, 100, 120, 0, 120}, {30, 80, 70, 80, 70, 100, 30, 100}, {35, 88, 65, 88, 65, 92, 35, 92}, {25, 60, 75, 60}};
+      for (double[] q : part) for (int i = 0; i < q.length; i++) q[i] = (q[i] + 12 + k * 560) / 800;
+      int[] skin = new int[800 * 800], cut = new int[100 * 120];
+      Arrays.fill(skin, 0xffcda08c);
+      Retouch.apply(new Retouch.Memory(skin, 800, 800), Tune.read("{\"lips\":100,\"blush\":100}"), Collections.singletonList(new Face(part[0], part[1], part[2], part[3])));
+      for (int y = 0; y < 120; y++) System.arraycopy(skin, (y + 12 + k * 560) * 800 + 12 + k * 560, cut, y * 100, 100);
+      tinted[k] = cut;
+    }
+    int off = 0;
+    for (int i = 0; i < tinted[0].length; i++) for (int c = 0; c < 24; c += 8) off = Math.max(off, Math.abs((tinted[0][i] >> c & 255) - (tinted[1][i] >> c & 255)));
+    is("chỗ đứng không làm đổi cách tô", off <= 1, true);
+    is("môi tô đậm", 0xa0 - (tinted[1][84 * 100 + 50] >> 8 & 255) > 45, true);
+    is("khoảng miệng không dính son", 0xa0 - (tinted[1][90 * 100 + 50] >> 8 & 255) <= 3, true);
 
     // Mịn da: nhiễu trên màu da giảm, nền xanh không đổi.
     int w = 600, h = 400;
