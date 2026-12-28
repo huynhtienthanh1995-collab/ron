@@ -49,14 +49,17 @@ final class Api {
       ByteArrayOutputStream all = new ByteArrayOutputStream();
       byte[] b = new byte[16384];
       for (int n; (n = in.read(b)) > 0; ) all.write(b, 0, n);
+      in.close();
       return all.toByteArray();
-    } finally {
+    } catch (IOException e) {
       c.disconnect();
+      throw e;
     }
   }
 
   private JSONObject call(String method, String name, String type, byte[] body, int from, int length) throws IOException {
     HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/photos/" + name).openConnection();
+    boolean clean = false;
     try {
       c.setRequestMethod(method);
       c.setConnectTimeout(15000);
@@ -77,6 +80,8 @@ final class Api {
       ByteArrayOutputStream all = new ByteArrayOutputStream();
       byte[] b = new byte[16384];
       for (int n; in != null && (n = in.read(b)) > 0; ) all.write(b, 0, n);
+      if (in != null) in.close();
+      clean = true;
       JSONObject j;
       try {
         j = new JSONObject(all.toString("UTF-8"));
@@ -87,7 +92,8 @@ final class Api {
       if (status != 200) throw new Refused(status, j.optString("error", "Có lỗi, hãy thử lại."));
       return j;
     } finally {
-      c.disconnect();
+      // Đọc hết câu trả lời thì để dành đường truyền cho lần gọi sau: mở lại mỗi lần mất tới gần một giây.
+      if (!clean) c.disconnect();
     }
   }
 }

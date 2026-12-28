@@ -219,16 +219,21 @@ public final class Check {
     Files.write(broken.toPath(), new byte[] {1, 2, 3});
     store.keep(broken, "hong.JPG");
     final List<String> sent = Collections.synchronizedList(new ArrayList<String>());
+    final List<String> late = Collections.synchronizedList(new ArrayList<String>());
     final boolean[] login = {false};
     Uploader.Shrinker shrink = new Uploader.Shrinker() {
-      @Override public byte[] shrink(File f, int side, int q) {
+      @Override public byte[][] small(File f) {
         if (f.length() < 10) throw new IllegalArgumentException();
-        return bytes(side);
+        return new byte[][] {bytes(2048), bytes(480)};
       }
+      @Override public boolean fit(File f, int side) { throw new IllegalStateException("chưa chọn thu nhỏ"); }
       @Override public long takenAt(File f) { return 0; }
     };
     Uploader.Watch watch = new Uploader.Watch() {
-      @Override public void sent(Store.Shot s, String id, byte[] thumb) { sent.add(s.name); }
+      @Override public void sent(Store.Shot s, String id, byte[] thumb) {
+        sent.add(s.name);
+        if (!s.file.exists()) late.add(s.name);
+      }
       @Override public void trashed(Store.Shot s) { sent.add("rác " + s.name); }
       @Override public void changed(String t, boolean out) { login[0] = out; }
     };
@@ -241,6 +246,7 @@ public final class Check {
     for (int i = 0; i < 100 && up.pending(); i++) Thread.sleep(100);
     up.stop();
     is("đã lên", sent.size(), 5);
+    is("hiện trên web trước khi gửi xong ảnh gốc", late, "[]");
     is("ảnh hỏng được giữ lại", store.all().get(0).name + " " + up.bad().values(), "hong.JPG [Không đọc được ảnh này.]");
     JSONObject r = api.post("shots", new JSONObject().put("event", event));
     is("trong album", r.getInt("total"), 5);
@@ -261,7 +267,7 @@ public final class Check {
       sent.clear();
       up = new Uploader(store, api, shrink, watch, new Log());
       up.start();
-      for (int i = 0; i < 100 && sent.isEmpty(); i++) Thread.sleep(50);
+      for (int i = 0; i < 200 && up.pending(); i++) Thread.sleep(50);
       up.stop();
       is("chọn lần " + round, sent + " " + api.post("shots", new JSONObject().put("event", event)).getInt("total"), round == 2 ? "[rác CHON.JPG] 5" : "[CHON.JPG] 6");
       Thread.sleep(100);

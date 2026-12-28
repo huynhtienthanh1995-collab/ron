@@ -514,7 +514,7 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
   }
 }
 
-/** a: { id, title, accent, ready, total, fresh, endsAt }. Chưa có ảnh nào thì trang tự chờ. */
+/** a: { id, title, accent, ready, view, preview, total, fresh, endsAt }. Chưa có ảnh nào thì trang tự chờ. */
 export function albumPage(a, nonce) {
   const src = (f) => `/a/${a.id}/${f}`
   const title = a.title || 'Ảnh của bạn'
@@ -530,7 +530,9 @@ export function albumPage(a, nonce) {
 <button class="btn plain" id="send" hidden>Gửi qua Zalo / chia sẻ</button>
 <p class="tip" id="tip" role="status">${a.view ? 'Bấm nút để lưu ảnh gốc, giữ nguyên chất lượng.' : 'Có thể nhấn giữ từng ảnh để lưu.'}</p>${figures}
 ${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang tự cập nhật.</p>' : ''}`
-      : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
+      : a.preview
+        ? `<figure><img src="${src(a.view)}" alt="Ảnh xem trước"></figure><p class="wait" id="tip" role="status">Ảnh gốc đang được đưa lên. Nút lưu ảnh sẽ tự hiện, bạn cứ để nguyên trang này.</p>`
+        : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
   }${until && a.ready.length ? `<p class="foot">Ảnh được giữ đến ngày ${until}. Hãy lưu về máy trước ngày đó.</p>` : ''}</div>`
   return shell(title, a.accent, body, `<script nonce="${nonce}">(${client})(${JSON.stringify(a.id)}, (${device})())</script>`)
 }

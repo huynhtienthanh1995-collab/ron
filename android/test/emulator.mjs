@@ -114,6 +114,20 @@ try {
   await scan('qr-anh', (x) => x === link.replace(/\/e\/.*/, '/a/') + items.find((i) => i.name === 'DSC00001.JPG').id)
   await tap('Quay lại')
 
+  // Bật tìm theo khuôn mặt: phải xác nhận khách đồng ý mới bật được.
+  await tap('Tìm theo khuôn mặt')
+  await tap('Khách trong ảnh')
+  await sleep(500)
+  shot('bat-khuon-mat')
+  await tap('Bật và quét')
+  await sleep(1500)
+  if (!(await api('shots', { event: id }, token)).faces.on) throw new Error('chưa bật được tìm theo khuôn mặt')
+  await tap('Tìm theo khuôn mặt')
+  await see('đang bật')
+  shot('khuon-mat')
+  await tap('Mã QR tìm ảnh')
+  await scan('qr-khuon-mat', (x) => x === `${link}#mat`)
+
   // Chụp bằng điện thoại: ảnh mới trong thư mục Camera tự lên, ảnh có từ trước và ảnh chụp màn hình thì không.
   const sdk = Number(adb('shell', 'getprop', 'ro.build.version.sdk'))
   const gallery = (file, to) => {
@@ -157,6 +171,13 @@ try {
   await see('đã lên web')
   shot('sau-khi-chon')
 
+  // Ảnh từ đây được thu nhỏ còn cạnh dài 3000.
+  await tap('Cỡ ảnh: Gốc')
+  await sleep(500)
+  shot('co-anh')
+  await tap('Cạnh dài 3000')
+  await see('Cỡ ảnh: 3000')
+
   // App bị tắt hẳn khi còn ảnh chờ: mở lại thì tự lên tiếp.
   adb('shell', 'am', 'force-stop', pkg)
   await queue(3)
@@ -164,6 +185,11 @@ try {
   await arrive(5)
   await sleep(2000)
   shot('mo-lai')
+  const { items: last } = await api('shots', { event: id }, token)
+  const small = path.join(tmp, 'nho.jpg')
+  fs.writeFileSync(small, Buffer.from(await (await fetch(`http://127.0.0.1:${port}/a/${last.find((i) => i.name === 'DSC00003.JPG').id}/goc.jpg`)).arrayBuffer()))
+  const dim = execFileSync('identify', ['-format', '%wx%h', small], { encoding: 'utf8' })
+  if (dim !== '3000x2000') throw new Error(`ảnh thu nhỏ sai cỡ: ${dim}`)
   const left = inApp(`ls files/hang/${id}`).trim()
   if (left) throw new Error(`còn sót: ${left}`)
   const crash = adb('logcat', '-d', '-b', 'crash')

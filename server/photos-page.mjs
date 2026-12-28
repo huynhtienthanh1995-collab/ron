@@ -872,7 +872,7 @@ function client(cameraKit) {
         const step = (n) => { x = items[i + n]; show() }
         body.replaceChildren(
           h('div', { class: 'row' }, h('strong', { class: 'grow' }, x.name ? x.name + ' · ' + timeOf(x.at) : timeOf(x.at)), h('button', { disabled: i < 1, onclick: () => step(-1) }, 'Trước'), h('button', { disabled: i >= items.length - 1, onclick: () => step(1) }, 'Sau'), h('button', { onclick: () => d.close() }, 'Đóng')),
-          h('div', { class: 'files' }, x.files.map((f) => {
+          h('div', { class: 'files' }, x.view && !x.files.length && h('figure', {}, h('img', { src: '/a/' + x.id + '/' + x.view, alt: x.name }), h('p', { class: 'soft' }, 'Ảnh gốc đang được gửi lên, tải lại trang sau ít phút.')), x.files.map((f) => {
             const src = '/a/' + x.id + '/' + f
             return h('figure', {}, h('img', { src: x.view ? '/a/' + x.id + '/' + x.view : src, alt: x.name || label(f) }), h('a', { class: 'btn', href: src + '?dl=1' }, 'Tải ' + label(f) + (x.size ? ' (' + size(x.size) + ')' : '')))
           })),

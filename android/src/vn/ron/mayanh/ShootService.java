@@ -110,6 +110,12 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
 
   static synchronized void stopShooting() { if (live != null) live.endShoot(); }
   static synchronized void retry() { if (live != null) live.uploader.retry(); }
+  /** Đổi cỡ ảnh gửi lên, tính từ ảnh chưa gửi. */
+  static synchronized void side(Context c, int side) {
+    prefs(c).edit().putInt("side", side).apply();
+    if (live != null) live.uploader.side = side;
+  }
+  static synchronized long speed() { return live == null ? 0 : live.uploader.speed(); }
   static synchronized void signedIn(Context c) {
     login = false;
     trouble = null;
@@ -125,6 +131,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     store = store(this);
     importer = new Importer(this, store);
     uploader = new Uploader(store, api(this), new Images(), this, log);
+    uploader.side = prefs(this).getInt("side", 0);
     synchronized (ShootService.class) { live = this; }
     awake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ron:chup");
     awake.acquire();
@@ -216,7 +223,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
         try {
           Importer.Fresh fresh = importer.new Fresh();
           // Vừa bấm dừng thì xem thêm vài nhịp, để không sót tấm cuối đang ghi.
-          for (int left = 4; left > 0 && watcher == this; left = phone ? 4 : left - 1) {
+          for (int left = 6; left > 0 && watcher == this; left = phone ? 6 : left - 1) {
             List<Uri> all = fresh.look();
             synchronized (ShootService.class) {
               if (picking == 0 && !all.isEmpty()) {
@@ -226,7 +233,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
               picking += all.size();
             }
             for (Uri u : all) copy(to, u);
-            Thread.sleep(1000);
+            Thread.sleep(400);
           }
         } catch (InterruptedException e) {
           // dừng
@@ -455,7 +462,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     int wait = store.all().size();
     String head = state == State.READY ? "Đã nối " + model : phone ? "Đang lấy ảnh chụp bằng điện thoại" : shooting ? "Chưa nối máy ảnh" : "Đang đưa ảnh lên web";
     Notification n = new Notification.Builder(this, "chup").setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle(head)
-      .setContentText(sent + " ảnh đã lên web" + (wait > 0 ? ", " + wait + " đang chờ" : "")).setOngoing(true).setOnlyAlertOnce(true)
+      .setContentText(sent + " ảnh đã lên web" + (wait > 0 ? ", " + wait + " đang gửi" : "")).setOngoing(true).setOnlyAlertOnce(true)
       .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)).build();
     if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
     else startForeground(1, n);

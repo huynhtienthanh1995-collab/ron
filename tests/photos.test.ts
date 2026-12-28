@@ -261,9 +261,15 @@ describe('trang quản lý ảnh sự kiện', () => {
       expect((await put(token, event, j.id, 'goc.jpg', 0, big.subarray(0, 4000))).j).toEqual({ have: 4000 })
       expect((await put(token, event, j.id, 'goc.jpg', 4000, big.subarray(4000))).status).toBe(409)
       for (const f of ['xem.jpg', 'thumb.jpg']) await put(token, event, j.id, f, 0, small)
-      expect((await owner('events')).j.events.find((e: any) => e.id === event).count).toBe(0)
+      // Đủ hai ảnh nhỏ là khách xem được, dù file gốc chưa lên xong.
+      expect((await owner('events')).j.events.find((e: any) => e.id === event).count).toBe(1)
+      expect((await owner('shots', { event })).j.items).toMatchObject([{ id: j.id, pic: 'thumb.jpg', view: 'xem.jpg', files: [] }])
+      const early = (await call('GET', `/a/${j.id}`)).j
+      expect(early).toContain(`/a/${j.id}/xem.jpg`)
+      expect(early).toContain('data-wait="1"')
+      expect(early).not.toContain('id="all"')
       const again = (await owner('upload-start', ask)).j
-      expect(again).toMatchObject({ id: j.id, small: true, have: 4000 })
+      expect(again).toMatchObject({ id: j.id, small: true, have: 4000, early: true })
       expect((await put(token, event, j.id, 'goc.jpg', again.have, big.subarray(again.have))).j.done).toBe(true)
       expect((await owner('upload-start', ask)).j.state).toBe('done')
       const [e] = (await owner('events')).j.events.filter((x: any) => x.id === event)
@@ -276,6 +282,31 @@ describe('trang quản lý ảnh sự kiện', () => {
       const one = (await call('GET', `/a/${j.id}`)).j
       expect(one).toContain(`/a/${j.id}/xem.jpg`)
       expect(one).toContain('Tải ảnh gốc')
+    })
+
+    it('xoá ảnh khi file gốc chưa lên xong: ảnh vào Thùng rác, bên gửi không đưa lại, lấy lại thì gửi tiếp được', async () => {
+      const ask = { event, name: 'DO.jpg', size: big.length, modified: 7, at: t }
+      const { id } = (await owner('upload-start', ask)).j
+      for (const f of ['xem.jpg', 'thumb.jpg']) await put(token, event, id, f, 0, small)
+      await put(token, event, id, 'goc.jpg', 0, big.subarray(0, 4000))
+      expect((await owner('trash', { event, ids: [id] })).j.count).toBe(1)
+      expect((await put(token, event, id, 'goc.jpg', 4000, big.subarray(4000))).status).toBe(410)
+      expect((await owner('upload-start', ask)).j.state).toBe('trash')
+      expect((await owner('shots', { event })).j.total).toBe(0)
+      await owner('restore', { ids: [id] })
+      expect((await owner('upload-start', ask)).j).toMatchObject({ state: 'new', have: 4000, small: true })
+      expect((await put(token, event, id, 'goc.jpg', 4000, big.subarray(4000))).j.done).toBe(true)
+      expect((await owner('shots', { event })).j.items).toMatchObject([{ id, files: ['goc.jpg'] }])
+    })
+
+    it('ảnh gửi dở quá lâu thì rời khỏi album', async () => {
+      const { id } = (await owner('upload-start', { event, name: 'DO.jpg', size: big.length, modified: 7, at: t })).j
+      for (const f of ['xem.jpg', 'thumb.jpg']) await put(token, event, id, f, 0, small)
+      expect((await owner('shots', { event })).j.total).toBe(1)
+      t += 3 * DAY
+      await app.sweep()
+      token = (await login('admin', 'admin12345')).j.token
+      expect((await as(token)('shots', { event })).j.total).toBe(0)
     })
 
     it('xếp theo giờ chụp, zip có tên gốc và không đè khi trùng tên, xoá và lấy lại được', async () => {

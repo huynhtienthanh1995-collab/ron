@@ -235,7 +235,10 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (!ID_RE.test(id)) continue
       try {
         const seen = JSON.parse(await fs.promises.readFile(metaFile(id), 'utf8').catch(() => 'null'))
-        if (seen?.pending && now() - seen.createdAt > UPLOAD_LIFE) fs.rmSync(path.join(dir, id), { recursive: true, force: true })
+        if (seen?.pending && now() - seen.createdAt > UPLOAD_LIFE) {
+          dropItem(seen.event, id)
+          fs.rmSync(path.join(dir, id), { recursive: true, force: true })
+        }
         if (!seen?.gone && !seen?.endsAt) continue
         const m = live(id)
         if (m?.gone && now() - m.goneAt > TOMBSTONE) fs.rmSync(path.join(dir, id), { recursive: true, force: true })
@@ -435,11 +438,12 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       // Máy chủ tắt đúng lúc vừa nhận đủ: gửi lại từ đầu.
       const part = path.join(dir, id, `${file}.part`)
       if (sizeOf(part) >= size) fs.rmSync(part, { force: true })
-      return [200, { id, state: 'new', file, have: sizeOf(part), small: has(id, VIEW) && has(id, THUMB) }]
+      // early: ảnh hiện trong album ngay khi có hai ảnh nhỏ, nên bên gửi có thể gửi ảnh nhỏ của mọi ảnh trước.
+      return [200, { id, state: 'new', file, have: sizeOf(part), small: has(id, VIEW) && has(id, THUMB), early: true }]
     },
     /**
      * Nhận một đoạn của file, nối tiếp từ `at`. Sai chỗ thì trả về chỗ đúng để trình duyệt gửi tiếp.
-     * File gốc phải gửi sau cùng: đủ dung lượng là ảnh hiện trong album.
+     * Đủ hai ảnh nhỏ là ảnh hiện trong album để khách xem ngay; file gốc gửi sau cùng, xong thì khách tải được.
      */
     uploadChunk(eventId, id, name, at, body) {
       const m = ID_RE.test(id) ? read(id) : null
@@ -450,6 +454,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         if (aside(name)) {
           if (body.length > SMALL_MAX || !isImage(name, body)) return [400, { error: 'Ảnh xem trước bị lỗi.' }]
           fs.writeFileSync(file, body)
+          if (readEvent(eventId)?.up && has(id, VIEW) && has(id, THUMB)) addItem(id, m)
           return [200, { ok: true }]
         }
         const part = `${file}.part`
@@ -795,7 +800,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (m?.gone) return html(410, () => messagePage('Ảnh không còn trên web', m.gone === 'expired' ? 'Ảnh đã quá thời gian lưu nên đã được xoá.' : 'Ảnh này đã được xoá.'))
       // Booth mất mạng thì khách có thể quét mã trước khi ảnh lên tới: trang tự kiểm tra lại.
       if (!m) return html(404, (n) => albumPage({ id, title: '', accent: '#e8505b', ready: [], total: 0 }, n))
-      return html(200, (n) => albumPage({ id, title: m.title, accent: m.accent, ready: m.files.filter((f) => !aside(f) && has(id, f)), view: m.name ? VIEW : '', total: m.files.filter((f) => !aside(f)).length, fresh: now() - m.createdAt < WAIT_MAX, endsAt: m.endsAt }, n))
+      return html(200, (n) => albumPage({ id, title: m.title, accent: m.accent, ready: m.files.filter((f) => !aside(f) && has(id, f)), view: m.name ? VIEW : '', preview: Boolean(m.name) && has(id, VIEW), total: m.files.filter((f) => !aside(f)).length, fresh: now() - m.createdAt < WAIT_MAX, endsAt: m.endsAt }, n))
     }
   }
 }

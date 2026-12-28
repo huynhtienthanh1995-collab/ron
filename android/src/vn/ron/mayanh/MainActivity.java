@@ -331,6 +331,7 @@ public class MainActivity extends Activity {
           say.setText("Tài khoản khách chỉ xem được ảnh. Hãy đăng nhập bằng tài khoản chính hoặc nhân viên.");
           return;
         }
+        prefs().edit().putBoolean("owner", j.optBoolean("owner")).apply();
         JSONArray all = j.getJSONArray("events");
         int n = 0;
         for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).optBoolean("up")) {
@@ -355,8 +356,12 @@ public class MainActivity extends Activity {
     name.setHint("Ví dụ: Cưới Lan & Minh 26/12");
     name.setSingleLine(true);
     LinearLayout pad = new LinearLayout(this);
+    pad.setOrientation(LinearLayout.VERTICAL);
     pad.setPadding(dp(20), dp(8), dp(20), 0);
     pad.addView(name, new LinearLayout.LayoutParams(-1, -2));
+    final android.widget.CheckBox face = new android.widget.CheckBox(this);
+    face.setText("Bật tìm ảnh theo khuôn mặt");
+    if (prefs().getBoolean("owner", true)) add(pad, face, 8);
     new AlertDialog.Builder(this).setTitle("Tạo sự kiện mới").setView(pad).setNegativeButton("Huỷ", null).setPositiveButton("Tạo", new DialogInterface.OnClickListener() {
       @Override public void onClick(DialogInterface d, int w) {
         final String title = name.getText().toString().trim();
@@ -375,7 +380,11 @@ public class MainActivity extends Activity {
         }, new Answer() {
           @Override public void run(JSONObject j, String bad, int status) {
             if (bad != null) toast(bad);
-            else shootView(j);
+            else {
+              shootView(j);
+              // Hộp hỏi khách đã đồng ý chưa hiện sau khi tạo xong.
+              if (face.isChecked()) facesOff(j.optString("id"));
+            }
           }
         });
       }
@@ -412,7 +421,7 @@ public class MainActivity extends Activity {
     final TextView say = add(card, text("", 15, SOFT, false), 6);
     LinearLayout nums = new LinearLayout(this);
     final TextView[] num = new TextView[3];
-    String[] names = {"đã nhận", "đã lên web", "đang chờ"};
+    String[] names = {"đã nhận", "đã lên web", "đang gửi gốc"};
     for (int i = 0; i < 3; i++) {
       LinearLayout col = new LinearLayout(this);
       col.setOrientation(LinearLayout.VERTICAL);
@@ -424,6 +433,7 @@ public class MainActivity extends Activity {
     }
     add(card, nums, 16);
     add(page, card, 16);
+    final TextView pace = add(page, text("", 14, SOFT, false), 8);
     final TextView note = add(page, text("", 15, BAD, false), 12);
     final Button allow = add(page, button("Cho phép dùng máy ảnh", true, new Runnable() { @Override public void run() { permit(); } }), 12);
     final Button go = add(page, button("Bắt đầu chụp", true, new Runnable() {
@@ -431,6 +441,8 @@ public class MainActivity extends Activity {
     }), 12);
     final Button retry = add(page, button("Thử lại ảnh lỗi", false, new Runnable() { @Override public void run() { ShootService.retry(); } }), 10);
     final Button relog = add(page, button("Đăng nhập lại", true, new Runnable() { @Override public void run() { loginView(""); } }), 10);
+    final Button face = button("Tìm theo khuôn mặt", false, new Runnable() { @Override public void run() { faces(e); } });
+    final Button size = button("", false, new Runnable() { @Override public void run() { sizes(); } });
     final Button phone = button("Chụp bằng điện thoại", false, new Runnable() { @Override public void run() { phoneShoot(); } });
     final Button phoneOff = button("Ngừng lấy ảnh điện thoại", false, new Runnable() { @Override public void run() { ShootService.stopPhone(); } });
     pair(phone, button("Chọn ảnh có sẵn", false, new Runnable() { @Override public void run() { choose(); } }));
@@ -439,6 +451,7 @@ public class MainActivity extends Activity {
     if (linked) pair(button("Mã QR sự kiện", false, new Runnable() {
       @Override public void run() { qr(title, "Quét mã để xem tất cả ảnh", link(e), null); }
     }), button("Ảnh và mã QR từng ảnh", false, new Runnable() { @Override public void run() { albumView(e); } }));
+    pair(size, face);
     final GridLayout grid = new GridLayout(this);
     grid.setColumnCount(3);
     add(page, grid, 12);
@@ -503,9 +516,13 @@ public class MainActivity extends Activity {
           int wait = 0;
           for (Store.Shot x : ShootService.store(MainActivity.this).all()) if (x.event.equals(id)) wait++;
           int sent = same ? ShootService.sent : 0;
-          num[0].setText(String.valueOf(Math.max(same ? ShootService.got : 0, sent + wait)));
+          num[0].setText(String.valueOf(Math.max(same ? ShootService.got : 0, Math.max(sent, wait))));
           num[1].setText(String.valueOf(sent));
           num[2].setText(String.valueOf(wait));
+          long speed = wait > 0 ? ShootService.speed() : 0;
+          pace.setVisibility(wait > 0 ? View.VISIBLE : View.GONE);
+          pace.setText(speed > 0 ? "Mạng đang gửi khoảng " + String.format(java.util.Locale.ROOT, "%.1f", speed / 1e6).replace('.', ',') + " MB mỗi giây." : "Đang gửi ảnh…");
+          size.setText("Cỡ ảnh: " + sizeName(prefs().getInt("side", 0)));
           Map<String, String> bad = ShootService.bad();
           List<String> say = new ArrayList<String>();
           if (s == ShootService.State.READY && !ShootService.message.isEmpty()) say.add(ShootService.message);
@@ -540,6 +557,90 @@ public class MainActivity extends Activity {
     };
     draw.run();
     if (!ShootService.isShooting()) ShootService.start(this, id, title);
+  }
+
+  // ---------- Cỡ ảnh gửi lên ----------
+  private static final int[] SIDES = {0, 4000, 3000, 2048};
+
+  private static String sizeName(int side) { return side == 0 ? "Gốc" : String.valueOf(side); }
+
+  private void sizes() {
+    String[] names = {"Ảnh gốc, giữ nguyên chất lượng", "Cạnh dài 4000, in đẹp tới khổ A3", "Cạnh dài 3000, in đẹp tới khổ A4", "Cạnh dài 2048, chỉ để xem và đăng mạng"};
+    int at = 0;
+    for (int i = 0; i < SIDES.length; i++) if (SIDES[i] == prefs().getInt("side", 0)) at = i;
+    new AlertDialog.Builder(this).setTitle("Cỡ ảnh gửi lên web").setSingleChoiceItems(names, at, new DialogInterface.OnClickListener() {
+      @Override public void onClick(DialogInterface d, int i) {
+        ShootService.side(MainActivity.this, SIDES[i]);
+        if (draw != null) draw.run();
+        d.dismiss();
+        toast(i == 0 ? "Gửi ảnh gốc." : "Từ giờ ảnh gửi lên có cạnh dài " + SIDES[i] + ". Ảnh trên máy vẫn giữ nguyên.");
+      }
+    }).setNegativeButton("Đóng", null).show();
+  }
+
+  // ---------- Tìm ảnh theo khuôn mặt ----------
+  private void faces(final JSONObject e) {
+    final String id = e.optString("id");
+    call(new Ask() {
+      // Bỏ qua mọi ảnh, chỉ lấy trạng thái.
+      @Override public JSONObject run() throws Exception { return ShootService.api(MainActivity.this).post("shots", new JSONObject().put("event", id).put("skip", 1000000000)).getJSONObject("faces"); }
+    }, new Answer() {
+      @Override public void run(JSONObject f, String bad, int status) {
+        if (bad != null) {
+          toast(bad);
+          return;
+        }
+        boolean owner = prefs().getBoolean("owner", true);
+        if (f.optBoolean("on")) facesOn(e, f, owner);
+        else if (owner) facesOff(id);
+        else new AlertDialog.Builder(MainActivity.this).setTitle("Tìm ảnh theo khuôn mặt đang tắt").setMessage("Chỉ tài khoản chính bật được phần này.").setPositiveButton("Đóng", null).show();
+      }
+    });
+  }
+
+  private void facesOn(final JSONObject e, JSONObject f, boolean owner) {
+    int done = f.optInt("done"), total = f.optInt("total");
+    String until = new java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.ROOT).format(new java.util.Date(f.optLong("until")));
+    String trouble = f.optString("trouble");
+    AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Tìm ảnh theo khuôn mặt đang bật")
+      .setMessage((done < total ? "Đã quét " + done + "/" + total + " ảnh, tự chạy tiếp." : "Đã quét xong " + total + " ảnh. Có ảnh mới thì tự quét thêm.") + " Khách quét mã, gửi một ảnh selfie là thấy các ảnh có mặt mình.\n\nDữ liệu khuôn mặt tự xoá ngày " + until + "." + (owner && !trouble.isEmpty() ? "\n\n" + trouble : ""))
+      .setPositiveButton("Mã QR tìm ảnh", new DialogInterface.OnClickListener() {
+        @Override public void onClick(DialogInterface d, int w) { qr(e.optString("title"), "Quét mã, gửi selfie để tìm ảnh của bạn", link(e) + "#mat", null); }
+      }).setNeutralButton("Đóng", null);
+    if (owner) b.setNegativeButton("Tắt", new DialogInterface.OnClickListener() {
+      @Override public void onClick(DialogInterface d, int w) {
+        new AlertDialog.Builder(MainActivity.this).setTitle("Tắt tìm theo khuôn mặt?").setMessage("Dữ liệu khuôn mặt của sự kiện này sẽ bị xoá ngay. Ảnh vẫn còn nguyên.").setNegativeButton("Huỷ", null).setPositiveButton("Tắt và xoá dữ liệu", new DialogInterface.OnClickListener() {
+          @Override public void onClick(DialogInterface x, int y) { turnFaces(e.optString("id"), false); }
+        }).show();
+      }
+    });
+    b.show();
+  }
+
+  /** Dữ liệu khuôn mặt là dữ liệu nhạy cảm: phải xác nhận khách đã đồng ý thì mới bật được, như trên trang ảnh. */
+  private void facesOff(final String id) {
+    final android.widget.CheckBox yes = new android.widget.CheckBox(this);
+    yes.setText("Khách trong ảnh đã được báo và đồng ý, trẻ em thì cha mẹ đồng ý.");
+    LinearLayout pad = new LinearLayout(this);
+    pad.setPadding(dp(20), dp(12), dp(20), 0);
+    pad.addView(yes, new LinearLayout.LayoutParams(-1, -2));
+    final AlertDialog d = new AlertDialog.Builder(this).setTitle("Bật tìm ảnh theo khuôn mặt")
+      .setMessage("Máy chủ sẽ quét khuôn mặt của mọi người trong ảnh của sự kiện này. Đây là dữ liệu cá nhân nhạy cảm, pháp luật yêu cầu người trong ảnh phải được báo và đồng ý.\n\nẢnh được quét ngay trên NAS, không gửi ra ngoài. Dữ liệu khuôn mặt mất khi bạn xoá ảnh, tắt phần này, hoặc sau 30 ngày.")
+      .setView(pad).setNegativeButton("Huỷ", null).setPositiveButton("Bật và quét ảnh", new DialogInterface.OnClickListener() {
+        @Override public void onClick(DialogInterface x, int w) { turnFaces(id, true); }
+      }).show();
+    d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    yes.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+      @Override public void onCheckedChanged(android.widget.CompoundButton c, boolean on) { d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(on); }
+    });
+  }
+
+  private void turnFaces(final String id, final boolean on) {
+    call(new Ask() {
+      @Override public JSONObject run() throws Exception { return ShootService.api(MainActivity.this).post("faces", new JSONObject().put("event", id).put("on", on).put("agreed", on)); }
+    }, new Answer() {
+      @Override public void run(JSONObject j, String bad, int status) { toast(bad != null ? bad : on ? "Đã bật tìm theo khuôn mặt." : "Đã tắt và xoá dữ liệu khuôn mặt."); }
+    });
   }
 
   private ImageView tile(GridLayout grid, int side, String name) {
