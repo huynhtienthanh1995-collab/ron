@@ -413,5 +413,35 @@ describe('trang quản lý ảnh sự kiện', () => {
       for (let i = 0; i < 21; i++) last = (await key({ password: 'x' })).status
       expect(last).toBe(429)
     })
+
+    it('trang album đang mở hỏi được ảnh mới, không đổi thì trả lời trống', async () => {
+      const news = async (id: string, q = ''): Promise<{ status: number; j: any }> => {
+        const r = await fetch(`${base}/e/${id}/moi?${q}`)
+        const text = await r.text()
+        return { status: r.status, j: text ? JSON.parse(text) : null }
+      }
+      expect((await news('A'.repeat(22))).status).toBe(404)
+      expect((await news('sai')).status).toBe(404)
+      expect((await call('GET', `/e/${'A'.repeat(22)}`)).j).toContain('/moi?')
+      const none = await news(event)
+      expect(none.j).toMatchObject({ total: 0, items: [] })
+      const a = await send(owner, token, event, 'A.jpg', big, t)
+      const page = (await call('GET', `/e/${event}`)).j
+      const mark = /data-mark="([^"]+)"/.exec(page)![1]
+      expect((await news(event, `p=1&n=1&t=1&v=${mark}`)).status).toBe(204)
+      const b = await send(owner, token, event, 'B.jpg', big, t + 5000)
+      const next = (await news(event, `p=1&n=1&t=1&v=${mark}`)).j
+      expect(next).toMatchObject({ total: 2, pages: 1, items: [{ id: a }, { id: b, pic: 'thumb.jpg' }] })
+      expect(Object.keys(next.items[0])).toEqual(['id', 'pic', 'at'])
+      await owner('trash', { event, ids: [a] })
+      expect((await news(event, `p=1&n=2&t=2&v=${next.v}`)).j.items).toMatchObject([{ id: b }])
+
+      // Album booth: ảnh mới lên đầu, trang đầu dài thêm.
+      const before = (await news(wed)).j
+      await shoot(ron, wed, 'Cưới Lan Minh')
+      const after = (await news(wed, `p=1&n=${before.total}&t=${before.total}&v=${before.v}`)).j
+      expect(after.total).toBe(before.total + 1)
+      expect(after.items.slice(1).map((x: any) => x.id)).toEqual(before.items.map((x: any) => x.id))
+    })
   })
 })

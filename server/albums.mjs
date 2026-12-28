@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { albumPage, eventPage, messagePage } from './album-page.mjs'
+import { albumPage, eventPage, messagePage, waitScript } from './album-page.mjs'
 import { folderName, vnTime } from './guest-files.mjs'
 import { zipSize, zipStream } from './zip.mjs'
 
@@ -34,6 +34,8 @@ const ORIGINAL_PART = 2e9
 export const DEFAULT_PASSWORD = '123456'
 /** Số lượt chụp trên mỗi trang của album cả sự kiện. */
 const PER_PAGE = 60
+/** Trang đang mở tự thêm ảnh mới nên có thể dài hơn một trang, tối đa chừng này lượt. */
+const LIST_MAX = 600
 /** Chừa lại chừng này chỗ trống cho NAS. */
 const FREE_MIN = 5e9
 /** Còn ít hơn chừng này thì trang quản lý nhắc dọn ổ đĩa. */
@@ -196,6 +198,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     }
     return null
   }
+  const markOf = (items) => crypto.createHash('sha256').update(items.map((x) => x.id).join()).digest('base64url').slice(0, 12)
   /** Ảnh tải lên xếp theo giờ chụp, cũ trước, như khi xem album ảnh; lượt chụp của booth thì mới nhất trước. */
   const sorted = (e) => showing(e).sort(e.up ? (a, b) => a.at - b.at || String(a.name).localeCompare(String(b.name), 'vi', { numeric: true }) || (a.id < b.id ? -1 : 1) : (a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
   const showing = (e) => e.items.filter((x) => !x.end || x.end > now())
@@ -765,14 +768,33 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
 
     /** GET /e/<mã>?p=2 : album cả sự kiện. */
     serveEvent(url, res) {
-      const [, , id = '', extra] = url.pathname.split('/')
+      const [, , id = '', extra, more] = url.pathname.split('/')
+      if (extra === 'moi' && more === undefined) return this.eventNews(id, url, res)
       const e = extra === undefined ? guarded(id) : null
       if (e?.gone) return sendHtml(res, 410, () => messagePage('Link album đã đổi', 'Hãy hỏi lại người tổ chức để lấy link mới.'))
-      if (!e) return sendHtml(res, 404, () => messagePage('Album chưa có ảnh', 'Ảnh sẽ có ở đây sau khi booth đưa lên. Hãy mở lại sau ít phút, hoặc quét lại mã QR nếu link bị sai.'))
+      if (!e) return sendHtml(res, 404, (nonce) => messagePage('Album chưa có ảnh', 'Ảnh sẽ có ở đây sau khi booth đưa lên. Hãy mở lại sau ít phút, hoặc quét lại mã QR nếu link bị sai.', ID_RE.test(id) && extra === undefined ? waitScript(id, nonce) : ''))
       const items = sorted(e)
       const pages = Math.max(1, Math.ceil(items.length / PER_PAGE))
       const page = Math.min(pages, Math.max(1, Math.floor(Number(url.searchParams.get('p'))) || 1))
-      return sendHtml(res, 200, (nonce) => eventPage({ id, up: e.up === true, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, faces: e.faces?.until > now() && items.length > 0, items: items.slice((page - 1) * PER_PAGE, page * PER_PAGE), total: items.length, page, pages }, nonce))
+      return sendHtml(res, 200, (nonce) => eventPage({ id, up: e.up === true, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, faces: e.faces?.until > now() && items.length > 0, items: items.slice((page - 1) * PER_PAGE, page * PER_PAGE), total: items.length, page, pages, mark: markOf(items) }, nonce))
+    },
+
+    /**
+     * GET /e/<mã>/moi: trang album đang mở hỏi có ảnh mới không. `v` là dấu của lần trước, không đổi thì trả lời trống.
+     * Album booth có ảnh mới ở đầu: `n` là số lượt trang đầu đang hiện, `t` là tổng lúc đó, để trang dài thêm chứ không mất lượt cũ.
+     */
+    eventNews(id, url, res) {
+      const e = guarded(id)
+      const items = e && !e.gone ? sorted(e) : []
+      const v = markOf(items)
+      const q = (k) => Math.max(0, Math.floor(Number(url.searchParams.get(k))) || 0)
+      const same = e && !e.gone && url.searchParams.get('v') === v
+      res.writeHead(e?.gone ? 410 : !e ? 404 : same ? 204 : 200, { ...head, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      if (!e || e.gone || same) return res.end()
+      const page = Math.max(1, q('p'))
+      const from = (page - 1) * PER_PAGE
+      const size = e.up || page > 1 ? PER_PAGE : Math.min(LIST_MAX, Math.max(PER_PAGE, q('n') + Math.max(0, items.length - q('t'))))
+      res.end(JSON.stringify({ v, total: items.length, pages: Math.max(1, Math.ceil(items.length / PER_PAGE)), items: items.slice(from, from + size).map(({ id: i, pic, at }) => ({ id: i, pic, at })) }))
     },
 
     /** GET /a/<mã> và /a/<mã>/<tên ảnh>. */
