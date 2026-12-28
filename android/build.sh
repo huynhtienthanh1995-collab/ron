@@ -21,6 +21,8 @@ get() {
 get tensorflow-lite 34b065817e294e7dd3569504e8b9454938ceae453b6a459da54d5f6e45d3c94e
 get tensorflow-lite-api 885b95bc9e47a4aa5cf8e71523aed9b05e397cfef1ea09773f13fea8b649fcee
 unzip -qo ../src/renderer/src/assets/face_landmarker.task face_detector.tflite face_landmarks_detector.tflite -d "$tmp/assets"
+# Ảnh người mẫu do AI tạo, để xem thử mức chỉnh khi chưa chụp tấm nào.
+cp ../server/ai-nguoi-mau.jpg "$tmp/assets/mau.jpg"
 jars=$tmp/tf/tensorflow-lite/classes.jar:$tmp/tf/tensorflow-lite-api/classes.jar
 aapt package -f -M AndroidManifest.xml -S res -A "$tmp/assets" -I "$ANDROID_JAR" -J "$tmp/gen" -F "$tmp/app.apk"
 # dalvik-exchange chỉ đọc Java 8 không có lambda.

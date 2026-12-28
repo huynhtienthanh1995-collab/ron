@@ -195,7 +195,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
         try {
           String own = desk.tune(s);
           Tune t = own == null ? tune(this) : Tune.read(own);
-          if (own == null) images.sample(this, s.file);
+          images.sample(this, s.file);
           if (t.any()) {
             FaceFinder finder = t.makeup() ? TfNet.finder(this) : null;
             File temp = new File(s.file.getParentFile(), "chinh.part");

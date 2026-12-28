@@ -554,7 +554,7 @@ public class MainActivity extends Activity {
             case WAITING:
               if (ShootService.phone) {
                 head.setText("Đang chụp bằng điện thoại");
-                say.setText("Ảnh mới chụp trong app Camera tự lên album này, kể cả ảnh không liên quan. Chụp xong hãy bấm Ngừng lấy ảnh điện thoại.");
+                say.setText("Ảnh mới chụp trong app Camera " + (ShootService.mode(MainActivity.this) == Desk.EACH ? "vào Chờ chỉnh, " : "tự lên album này, ") + "kể cả ảnh không liên quan. Chụp xong hãy bấm Ngừng lấy ảnh điện thoại.");
                 line = GOOD;
                 break;
               }
@@ -823,15 +823,12 @@ public class MainActivity extends Activity {
     }
 
     final java.io.File file = common ? Images.sample(this) : shot.file;
-    if (!file.exists()) {
-      p.say.setText("Chưa có ảnh để xem thử. Chụp một tấm, hoặc bấm Chọn ảnh khác để xem thử.");
-      return;
-    }
     final int mine = turn;
     painter.execute(new Runnable() {
       @Override public void run() {
         if (mine != turn) return;
         try {
+          if (common && !file.exists()) copy(getAssets().open("mau.jpg"), file);
           Bitmap big = Images.open(file, FaceFinder.SIDE);
           FaceFinder f = TfNet.finder(MainActivity.this);
           p.blind = f == null;
@@ -844,7 +841,7 @@ public class MainActivity extends Activity {
           runOnUiThread(new Runnable() { @Override public void run() { if (mine == turn) render(p); } });
           p.faces = f == null ? new ArrayList<Face>() : Images.faces(f, big);
           runOnUiThread(new Runnable() { @Override public void run() { if (mine == turn) render(p); } });
-        } catch (RuntimeException | OutOfMemoryError x) {
+        } catch (java.io.IOException | RuntimeException | OutOfMemoryError x) {
           ShootService.log.add("xem thử: " + x);
           runOnUiThread(new Runnable() { @Override public void run() { if (mine == turn) p.say.setText("Không mở được ảnh này để xem thử."); } });
         }
@@ -996,24 +993,29 @@ public class MainActivity extends Activity {
     }
   }
 
+  private static void copy(java.io.InputStream in, java.io.File to) throws java.io.IOException {
+    java.io.File temp = new java.io.File(to.getPath() + ".chep");
+    try {
+      java.io.OutputStream out = Store.synced(temp);
+      try {
+        byte[] b = new byte[65536];
+        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+      } finally {
+        out.close();
+      }
+    } finally {
+      in.close();
+    }
+    if (!temp.renameTo(to)) throw new java.io.IOException("Không cất được ảnh xem thử.");
+  }
+
   private void useSample(final Uri from) {
     new Thread() {
       @Override public void run() {
         boolean ok = false;
         java.io.File temp = new java.io.File(getCacheDir(), "mau");
         try {
-          java.io.InputStream in = getContentResolver().openInputStream(from);
-          try {
-            java.io.OutputStream out = Store.synced(temp);
-            try {
-              byte[] b = new byte[65536];
-              for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
-            } finally {
-              out.close();
-            }
-          } finally {
-            in.close();
-          }
+          copy(getContentResolver().openInputStream(from), temp);
           Images.sample(MainActivity.this).delete();
           new Images().sample(MainActivity.this, temp);
           ok = true;
