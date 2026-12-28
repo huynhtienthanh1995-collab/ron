@@ -25,6 +25,8 @@ final class Uploader {
 
   interface Watch {
     void sent(Store.Shot s, String id, byte[] thumb);
+    /** Ảnh này từng ở trong album và đã bị xoá, nên không đưa lên lại. */
+    void trashed(Store.Shot s);
     /** Có gì đổi: trouble là lời báo lỗi chung, null khi bình thường. */
     void changed(String trouble, boolean login);
   }
@@ -148,6 +150,11 @@ final class Uploader {
     long taken = shrinker.takenAt(s.file);
     JSONObject r = a.post("upload-start", new JSONObject().put("event", s.event).put("name", s.name).put("size", size).put("modified", s.at).put("at", taken > 0 ? taken : s.at));
     String id = r.getString("id");
+    if ("trash".equals(r.getString("state"))) {
+      if (!s.file.delete()) log.add("không xoá được " + s.name);
+      watch.trashed(s);
+      return;
+    }
     byte[] thumb;
     // Mở ảnh 33 triệu điểm tốn bộ nhớ, nên mỗi lúc chỉ mở một ảnh.
     synchronized (decoding) { thumb = shrinker.shrink(s.file, 480, 80); }

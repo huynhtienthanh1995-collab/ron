@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends aapt apksigner zipalign dalvik-exchange imagemagick
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends aapt apksigner zipalign dalvik-exchange imagemagick webp zbar-tools libheif-examples libheif-plugin-x265
       - name: Tìm android.jar
         run: |
           jar=$ANDROID_HOME/platforms/android-34/android.jar
@@ -40,6 +40,8 @@ jobs:
           sed -i 's/<application /<application android:debuggable="true" android:usesCleartextTraffic="true" /' android/AndroidManifest.xml
           KEYSTORE=$RUNNER_TEMP/thu.jks android/build.sh "$RUNNER_TEMP/thu.apk"
           convert -size 7008x4672 plasma:orange-navy -quality 90 "$RUNNER_TEMP/anh.jpg"
+          convert -size 4000x3000 plasma:green-red -quality 90 "$RUNNER_TEMP/khac.jpg"
+          if [ ${{ matrix.api }} -ge 33 ]; then heif-enc -q 80 "$RUNNER_TEMP/khac.jpg" -o "$RUNNER_TEMP/khac.heic"; else cwebp -quiet "$RUNNER_TEMP/khac.jpg" -o "$RUNNER_TEMP/khac.webp"; fi
       - name: Bật KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -50,4 +52,4 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: node android/test/emulator.mjs "$RUNNER_TEMP/thu.apk" "$RUNNER_TEMP/anh.jpg"
+          script: node android/test/emulator.mjs "$RUNNER_TEMP/thu.apk" "$RUNNER_TEMP/anh.jpg" "$RUNNER_TEMP/khac.${{ matrix.api >= 33 && 'heic' || 'webp' }}"

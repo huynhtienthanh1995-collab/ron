@@ -44,7 +44,7 @@ public final class Check {
     return b;
   }
   static FakeCamera.Shot jpg(String n, int size) { return new FakeCamera.Shot(n, 0x3801, bytes(size)); }
-  static Camera open(FakeCamera f, Got g) throws Exception { return Camera.open(f.sony ? Camera.SONY : Camera.LUMIX, new Ptp(f, new Log()), g, new Log(), FAST); }
+  static Camera open(FakeCamera f, Got g) throws Exception { return Camera.open(f.vendor, new Ptp(f, new Log()), g, new Log(), FAST); }
   static void drain(Camera c) throws Exception { while (c.poll()) { } }
 
   static void camera() throws Exception {
@@ -129,7 +129,7 @@ public final class Check {
     g = new Got(dir());
     c = open(f, g);
     f.shoot(jpg("MOI.JPG", 1200));
-    c.event();
+    c.event(0xc101, 0);
     Thread.sleep(4100);
     c.poll();
     is("Lumix lấy trên thẻ", g.names, "[MOI.JPG]");
@@ -143,6 +143,56 @@ public final class Check {
       } catch (Camera.Stop e) {
         is("sai chế độ", e.getMessage().contains(sony ? "Remote Shooting" : "PC(Tether)"), true);
       }
+    }
+  }
+
+  /** Canon và Leica: người chụp bấm máy, ảnh nằm trên thẻ. */
+  static void cards() throws Exception {
+    for (String name : new String[] {"Canon EOS 70D", "Canon EOS M50"}) {
+      FakeCamera f = FakeCamera.other(Camera.CANON, name);
+      f.shoot(jpg("CU.JPG", 900));
+      Got g = new Got(dir());
+      Camera c = open(f, g);
+      is("tên Canon", c.model + " " + f.remote, name + (name.contains("M50") ? " 21" : " 1"));
+      drain(c);
+      is("không lấy ảnh cũ", g.names, "[]");
+      f.busy = 3;
+      f.shoot(new FakeCamera.Shot("IMG_1.CR2", 0xb103, bytes(5000)), jpg("IMG_1.JPG", 3000000), new FakeCamera.Shot("100CANON", 0x3001, new byte[0]));
+      drain(c);
+      is("Canon RAW+JPEG", g.skipped + " " + g.names + f.errors, "[IMG_1.CR2] [IMG_1.JPG][]");
+      is("nguyên vẹn", Arrays.equals(Files.readAllBytes(g.store.all().get(0).file.toPath()), bytes(3000000)), true);
+      f.direct(jpg("IMG_2.JPG", 1012));
+      drain(c);
+      is("Canon không ghi thẻ", g.names + " " + f.queue.size(), "[IMG_1.JPG, IMG_2.JPG] 0");
+      f.early = 3;
+      f.shoot(jpg("IMG_3.JPG", 2000), jpg("IMG_4.JPG", 2001));
+      drain(c);
+      is("chờ ghi xong thẻ", new java.util.TreeSet<String>(g.names) + c.hint, "[IMG_1.JPG, IMG_2.JPG, IMG_3.JPG, IMG_4.JPG]");
+      f.early = 1000;
+      f.shoot(jpg("HONG.JPG", 2000));
+      drain(c);
+      is("bỏ ảnh hỏng, nhắc người chụp", c.hint.contains("thẻ nhớ") + " " + g.names.size(), "true 4");
+      c.close();
+      is("đóng phiên", c.ptp.run(0x1003).ok() + " " + f.errors, "true []");
+    }
+    for (int vendor : new int[] {Camera.LEICA, 0x04b0}) {
+      FakeCamera f = FakeCamera.other(vendor, vendor == Camera.LEICA ? "LEICA SL3-S" : "NIKON Z 6");
+      f.shoot(jpg("CU.JPG", 900));
+      Got g = new Got(dir());
+      Camera c = open(f, g);
+      is("tên máy", c.model, vendor == Camera.LEICA ? "LEICA SL3-S" : "NIKON Z 6");
+      drain(c);
+      f.shoot(jpg("L1.JPG", 70000));
+      c.event(0x4002, f.cards.get(1).handle);
+      drain(c);
+      is("máy báo ảnh mới", g.names, "[L1.JPG]");
+      // Máy không báo thì dò thẻ vẫn thấy, và không lấy lại ảnh đã lấy.
+      f.shoot(new FakeCamera.Shot("L2.DNG", 0x3800, bytes(3000)), jpg("L2.JPG", 3000));
+      Thread.sleep(4100);
+      drain(c);
+      is("dò thẻ", g.skipped + " " + g.names + f.errors, "[L2.DNG] [L1.JPG, L2.JPG][]");
+      c.close();
+      is("đóng phiên kiểu Leica", c.ptp.run(0x1003).ok(), true);
     }
   }
 
@@ -179,6 +229,7 @@ public final class Check {
     };
     Uploader.Watch watch = new Uploader.Watch() {
       @Override public void sent(Store.Shot s, String id, byte[] thumb) { sent.add(s.name); }
+      @Override public void trashed(Store.Shot s) { sent.add("rác " + s.name); }
       @Override public void changed(String t, boolean out) { login[0] = out; }
     };
     // Phiên hết hạn: giữ ảnh, đăng nhập lại thì lên tiếp.
@@ -194,6 +245,28 @@ public final class Check {
     JSONObject r = api.post("shots", new JSONObject().put("event", event));
     is("trong album", r.getInt("total"), 5);
 
+    // Ảnh chọn trong điện thoại: chọn lại lần nữa không thành hai ảnh, ảnh đã xoá khỏi album không tự lên lại.
+    for (int round = 0; round < 3; round++) {
+      if (round == 2) {
+        JSONObject x = api.post("shots", new JSONObject().put("event", event)).getJSONArray("items").getJSONObject(0);
+        is("ảnh mới nhất", x.getString("name"), "CHON.JPG");
+        api.post("trash", new JSONObject().put("event", event).put("ids", new org.json.JSONArray().put(x.getString("id"))));
+      }
+      File p = store.temp(event, "chon");
+      Files.write(p.toPath(), bytes(5000));
+      is("vào hàng chờ", store.keep(p, "CHON.JPG", 4000000000000L - 1), true);
+      Files.write(p.toPath(), bytes(5000));
+      is("trùng trong hàng chờ", store.keep(p, "CHON.JPG", 4000000000000L - 1), false);
+      p.delete();
+      sent.clear();
+      up = new Uploader(store, api, shrink, watch, new Log());
+      up.start();
+      for (int i = 0; i < 100 && sent.isEmpty(); i++) Thread.sleep(50);
+      up.stop();
+      is("chọn lần " + round, sent + " " + api.post("shots", new JSONObject().put("event", event)).getInt("total"), round == 2 ? "[rác CHON.JPG] 5" : "[CHON.JPG] 6");
+      Thread.sleep(100);
+    }
+
     // Mất mạng: giữ nguyên ảnh.
     File t = store.temp(event);
     Files.write(t.toPath(), bytes(2000));
@@ -208,6 +281,7 @@ public final class Check {
   public static void main(String[] a) throws Exception {
     try {
       camera();
+      cards();
       upload(a[0], a[1]);
       System.out.println("Đạt " + passed + " phép thử");
       System.exit(0);

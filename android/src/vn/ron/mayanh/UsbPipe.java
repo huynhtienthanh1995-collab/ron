@@ -19,8 +19,23 @@ final class UsbPipe implements Ptp.Pipe {
   private volatile boolean closed;
 
   static UsbDevice find(UsbManager m) {
-    for (UsbDevice d : m.getDeviceList().values()) if (d.getVendorId() == Camera.SONY || d.getVendorId() == Camera.LUMIX) return d;
-    return null;
+    UsbDevice other = null;
+    for (UsbDevice d : m.getDeviceList().values()) {
+      for (int i = 0; i < d.getInterfaceCount(); i++) if (d.getInterface(i).getInterfaceClass() == UsbConstants.USB_CLASS_STILL_IMAGE) return d;
+      // Máy ảnh của các hãng này đang ở chế độ ổ đĩa: vẫn nhận ra để nhắc đổi chế độ.
+      int v = d.getVendorId();
+      if (v == Camera.SONY || v == Camera.LUMIX || v == Camera.CANON || v == Camera.LEICA) other = d;
+    }
+    return other;
+  }
+
+  private static String wrongMode(int vendor) {
+    switch (vendor) {
+      case Camera.SONY: return "Máy Sony đang ở chế độ ổ đĩa USB. Chọn Remote Shooting (hoặc PC Remote) trên màn hình máy ảnh khi cắm cáp.";
+      case Camera.LUMIX: return "Máy Lumix đang ở chế độ ổ đĩa USB. Chọn PC(Tether) trên màn hình máy ảnh khi cắm cáp.";
+      case Camera.LEICA: return "Máy Leica chưa ở chế độ PTP. Trên máy chọn USB Mode là PTP rồi rút cáp cắm lại.";
+      default: return "Máy ảnh chưa cho kết nối. Tắt Wi-Fi trên máy ảnh, tắt mở lại máy rồi cắm lại cáp.";
+    }
   }
 
   UsbPipe(UsbManager m, UsbDevice d) throws IOException {
@@ -39,9 +54,7 @@ final class UsbPipe implements Ptp.Pipe {
       }
       if (in != null && out != null) found = f;
     }
-    if (found == null) throw new Camera.Stop(d.getVendorId() == Camera.SONY
-      ? "Máy Sony đang ở chế độ ổ đĩa USB. Chọn Remote Shooting (hoặc PC Remote) trên màn hình máy ảnh khi cắm cáp."
-      : "Máy Lumix đang ở chế độ ổ đĩa USB. Chọn PC(Tether) trên màn hình máy ảnh khi cắm cáp.");
+    if (found == null) throw new Camera.Stop(wrongMode(d.getVendorId()));
     face = found;
     usb = m.openDevice(d);
     if (usb == null) throw new IOException("Không mở được cổng USB.");
@@ -71,12 +84,12 @@ final class UsbPipe implements Ptp.Pipe {
     usb.controlTransfer(0x02, 1, 0, out.getAddress(), null, 0, 1000);
   }
 
-  /** Chờ một sự kiện của máy ảnh; trả về mã, 0 khi chưa có gì. */
-  int event() {
-    if (ev == null || closed) return -1;
+  /** Chờ một sự kiện của máy ảnh; trả về mã và tham số đầu, null khi chưa có gì. */
+  int[] event() {
+    if (ev == null || closed) return null;
     byte[] b = new byte[Math.max(64, ev.getMaxPacketSize())];
     int n = usb.bulkTransfer(ev, b, b.length, 1000);
-    return n >= 12 ? Ptp.u16(b, 6) : 0;
+    return n >= 12 ? new int[] {Ptp.u16(b, 6), n >= 16 ? (int) Ptp.u32(b, 12) : 0} : null;
   }
 
   boolean isClosed() { return closed; }

@@ -3,17 +3,25 @@ package vn.ron.mayanh;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -30,11 +38,13 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Ba màn hình: đăng nhập, chọn sự kiện, chụp. */
+/** Bốn màn hình: đăng nhập, chọn sự kiện, chụp, ảnh trong album. */
 public class MainActivity extends Activity {
   static final String SERVER = "https://photo.ronentertainment.com";
   private static final int BG = 0xff131211, CARD = 0xff1e1c1b, LINE = 0xff4a4541, INK = 0xfff6f3f0, SOFT = 0xffb3aca6, ACC = 0xffff6a1a, BAD = 0xffff9d8f, GOOD = 0xff5ccf8a;
@@ -46,6 +56,9 @@ public class MainActivity extends Activity {
   private int turn;
   private Runnable draw;
   private boolean asked;
+  private boolean album;
+  private static final int ASK_NOTE = 1, ASK_PHOTOS = 2, PICK = 3;
+  private final ExecutorService loader = Executors.newFixedThreadPool(3);
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -66,7 +79,7 @@ public class MainActivity extends Activity {
     page.setPadding(dp(20), dp(20), dp(20), dp(40));
     scroll.addView(page);
     setContentView(scroll);
-    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 0) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 0) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTE);
     if (prefs().getString("token", null) == null) loginView("");
     else if (ShootService.isShooting()) shootAgain();
     else eventsView();
@@ -84,6 +97,11 @@ public class MainActivity extends Activity {
     super.onStop();
   }
 
+  @Override protected void onDestroy() {
+    loader.shutdownNow();
+    super.onDestroy();
+  }
+
   @Override protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
     asked = false;
@@ -91,6 +109,7 @@ public class MainActivity extends Activity {
 
   @Override public void onBackPressed() {
     if (event == null) super.onBackPressed();
+    else if (album) shootView(event);
     else eventsView();
   }
 
@@ -139,6 +158,20 @@ public class MainActivity extends Activity {
     return b;
   }
 
+  /** Hai nút cạnh nhau; nút bị ẩn thì nút kia chiếm cả hàng. */
+  private void pair(Button a, Button b) {
+    LinearLayout row = new LinearLayout(this);
+    for (Button x : new Button[] {a, b}) {
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+      p.setMargins(dp(4), 0, dp(4), 0);
+      x.setTextSize(15);
+      x.setPadding(dp(8), dp(10), dp(8), dp(10));
+      row.addView(x, p);
+    }
+    row.setPadding(-dp(4), 0, -dp(4), 0);
+    add(page, row, 10);
+  }
+
   private EditText field(String label, int type) {
     add(page, text(label, 15, INK, true), 16);
     EditText e = new EditText(this);
@@ -156,6 +189,7 @@ public class MainActivity extends Activity {
     turn++;
     draw = null;
     event = null;
+    album = false;
     page.removeAllViews();
     scroll.scrollTo(0, 0);
   }
@@ -397,18 +431,22 @@ public class MainActivity extends Activity {
     }), 12);
     final Button retry = add(page, button("Thử lại ảnh lỗi", false, new Runnable() { @Override public void run() { ShootService.retry(); } }), 10);
     final Button relog = add(page, button("Đăng nhập lại", true, new Runnable() { @Override public void run() { loginView(""); } }), 10);
+    final Button phone = button("Chụp bằng điện thoại", false, new Runnable() { @Override public void run() { phoneShoot(); } });
+    final Button phoneOff = button("Ngừng lấy ảnh điện thoại", false, new Runnable() { @Override public void run() { ShootService.stopPhone(); } });
+    pair(phone, button("Chọn ảnh có sẵn", false, new Runnable() { @Override public void run() { choose(); } }));
+    add(page, phoneOff, 10);
+    final boolean linked = e.optString("link").contains("/e/");
+    if (linked) pair(button("Mã QR sự kiện", false, new Runnable() {
+      @Override public void run() { qr(title, "Quét mã để xem tất cả ảnh", e.optString("link"), null); }
+    }), button("Ảnh và mã QR từng ảnh", false, new Runnable() { @Override public void run() { albumView(e); } }));
     final GridLayout grid = new GridLayout(this);
     grid.setColumnCount(3);
     add(page, grid, 12);
-    add(page, button("Gửi link album cho khách", false, new Runnable() {
-      @Override public void run() { share("Album ảnh " + title, e.optString("link")); }
-    }), 16).setVisibility(e.has("link") ? View.VISIBLE : View.GONE);
-    add(page, button("Cách đặt máy ảnh", false, new Runnable() { @Override public void run() { help(); } }), 10);
-    final Button stop = add(page, button("Dừng chụp", false, new Runnable() { @Override public void run() { ShootService.stopShooting(); } }), 10);
-    add(page, button("Sự kiện khác", false, new Runnable() { @Override public void run() { eventsView(); } }), 10);
-    add(page, button("Gửi nhật ký khi gặp lỗi", false, new Runnable() {
+    final Button stop = button("Dừng chụp", false, new Runnable() { @Override public void run() { ShootService.stopShooting(); } });
+    pair(button("Cách đặt máy ảnh", false, new Runnable() { @Override public void run() { help(); } }), stop);
+    pair(button("Sự kiện khác", false, new Runnable() { @Override public void run() { eventsView(); } }), button("Gửi nhật ký lỗi", false, new Runnable() {
       @Override public void run() { share("Nhật ký RonBooth Máy ảnh", Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\n" + ShootService.log.text()); }
-    }), 10);
+    }));
 
     draw = new Runnable() {
       private ShootService.Pic top;
@@ -443,6 +481,12 @@ public class MainActivity extends Activity {
               line = BAD;
               break;
             case WAITING:
+              if (ShootService.phone) {
+                head.setText("Đang chụp bằng điện thoại");
+                say.setText("Ảnh mới chụp trong app Camera tự lên album này, kể cả ảnh không liên quan. Chụp xong hãy bấm Ngừng lấy ảnh điện thoại.");
+                line = GOOD;
+                break;
+              }
               head.setText("Đang chờ máy ảnh");
               say.setText("Cắm cáp Type-C từ máy ảnh vào điện thoại. Lần đầu thì xem Cách đặt máy ảnh ở dưới. Ảnh chụp lúc chưa nối chỉ nằm trên thẻ nhớ.");
               break;
@@ -454,6 +498,8 @@ public class MainActivity extends Activity {
           allow.setVisibility(s == ShootService.State.NEED_PERMISSION ? View.VISIBLE : View.GONE);
           go.setVisibility(on ? View.GONE : View.VISIBLE);
           stop.setVisibility(on ? View.VISIBLE : View.GONE);
+          phoneOff.setVisibility(on && ShootService.phone ? View.VISIBLE : View.GONE);
+          phone.setText(on && ShootService.phone ? "Mở camera" : "Chụp bằng điện thoại");
           int wait = 0;
           for (Store.Shot x : ShootService.store(MainActivity.this).all()) if (x.event.equals(id)) wait++;
           int sent = same ? ShootService.sent : 0;
@@ -463,10 +509,14 @@ public class MainActivity extends Activity {
           Map<String, String> bad = ShootService.bad();
           List<String> say = new ArrayList<String>();
           if (s == ShootService.State.READY && !ShootService.message.isEmpty()) say.add(ShootService.message);
+          if (same && s != ShootService.State.WAITING && ShootService.phone) say.add("Đang lấy cả ảnh chụp bằng điện thoại.");
+          if (ShootService.picking > 0) say.add("Đang chép " + ShootService.picking + " ảnh từ điện thoại…");
+          if (ShootService.pickFailed > 0) say.add(ShootService.pickFailed + " ảnh trong điện thoại không lấy được: " + ShootService.pickError);
+          if (same && ShootService.trashed > 0) say.add(ShootService.trashed + " ảnh đã bị xoá khỏi album trước đó nên không lên lại. Lấy lại ở Thùng rác trên trang ảnh.");
           if (ShootService.login) say.add("Phiên đăng nhập đã hết. Ảnh vẫn được giữ trong điện thoại, đăng nhập lại thì tự lên tiếp.");
           else if (wait > 0 && ShootService.trouble != null) say.add(ShootService.trouble);
           if (!bad.isEmpty()) say.add(bad.size() + " ảnh không lên được: " + bad.values().iterator().next());
-          if (same && ShootService.skipped > 0) say.add("Đã bỏ qua " + ShootService.skipped + " file RAW hoặc HEIF. App chỉ gửi JPEG: hãy đặt máy ảnh chụp JPEG, hoặc chỉ gửi JPEG.");
+          if (same && ShootService.skipped > 0) say.add("Đã bỏ qua " + ShootService.skipped + " file RAW hoặc HEIF. App chỉ gửi JPEG: hãy đặt máy ảnh chụp JPEG hoặc RAW+JPEG.");
           note.setText(android.text.TextUtils.join("\n", say));
           note.setVisibility(say.isEmpty() ? View.GONE : View.VISIBLE);
           retry.setVisibility(bad.isEmpty() ? View.GONE : View.VISIBLE);
@@ -478,22 +528,207 @@ public class MainActivity extends Activity {
           shown = all.size();
           grid.removeAllViews();
           int side = (getResources().getDisplayMetrics().widthPixels - dp(40)) / 3;
-          for (ShootService.Pic x : all) {
-            ImageView v = new ImageView(MainActivity.this);
+          for (final ShootService.Pic x : all) {
+            ImageView v = tile(grid, side, x.name);
             v.setImageBitmap(x.image);
-            v.setContentDescription(x.name);
-            v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            GridLayout.LayoutParams p = new GridLayout.LayoutParams();
-            p.width = side - dp(6);
-            p.height = (side - dp(6)) * 2 / 3;
-            p.setMargins(dp(3), dp(3), dp(3), dp(3));
-            grid.addView(v, p);
+            if (linked) v.setOnClickListener(new View.OnClickListener() {
+              @Override public void onClick(View w) { photoQr(e, x.id, x.image); }
+            });
           }
         }
       }
     };
     draw.run();
     if (!ShootService.isShooting()) ShootService.start(this, id, title);
+  }
+
+  private ImageView tile(GridLayout grid, int side, String name) {
+    ImageView v = new ImageView(this);
+    v.setContentDescription(name);
+    v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    v.setBackgroundColor(CARD);
+    GridLayout.LayoutParams p = new GridLayout.LayoutParams();
+    p.width = side - dp(6);
+    p.height = (side - dp(6)) * 2 / 3;
+    p.setMargins(dp(3), dp(3), dp(3), dp(3));
+    grid.addView(v, p);
+    return v;
+  }
+
+  // ---------- Ảnh trong điện thoại ----------
+  private void choose() {
+    Intent i;
+    if (Build.VERSION.SDK_INT >= 33) i = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*").putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit());
+    else i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+    try {
+      startActivityForResult(i, PICK);
+    } catch (ActivityNotFoundException x) {
+      toast("Điện thoại này không có app để chọn ảnh.");
+    }
+  }
+
+  @Override protected void onActivityResult(int ask, int result, Intent data) {
+    if (ask != PICK || result != RESULT_OK || data == null) return;
+    List<Uri> all = new ArrayList<Uri>();
+    ClipData c = data.getClipData();
+    if (c != null) for (int i = 0; i < c.getItemCount(); i++) all.add(c.getItemAt(i).getUri());
+    else if (data.getData() != null) all.add(data.getData());
+    // Màn hình có thể vừa được tạo lại khi quay về từ app chọn ảnh.
+    JSONObject e = here();
+    if (all.isEmpty() || e == null) return;
+    ShootService.pick(this, e.optString("id"), e.optString("title"), all);
+  }
+
+  /** Sự kiện đang mở, hoặc sự kiện mở gần nhất. */
+  private JSONObject here() {
+    if (event != null) return event;
+    try {
+      return new JSONObject(prefs().getString("last", ""));
+    } catch (JSONException x) {
+      return null;
+    }
+  }
+
+  private static String photosPermission() { return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_IMAGES : Manifest.permission.READ_EXTERNAL_STORAGE; }
+
+  private void phoneShoot() {
+    if (checkSelfPermission(photosPermission()) != 0) {
+      requestPermissions(new String[] {photosPermission()}, ASK_PHOTOS);
+      return;
+    }
+    JSONObject e = here();
+    if (e == null) return;
+    if (!ShootService.phone) ShootService.startPhone(this, e.optString("id"), e.optString("title"));
+    try {
+      startActivity(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));
+    } catch (ActivityNotFoundException x) {
+      toast("Không tự mở được camera. Bạn mở app Camera của điện thoại rồi chụp, ảnh vẫn tự lên.");
+    }
+  }
+
+  @Override public void onRequestPermissionsResult(int ask, String[] names, int[] results) {
+    if (ask != ASK_PHOTOS) return;
+    if (checkSelfPermission(photosPermission()) == 0) {
+      phoneShoot();
+      return;
+    }
+    new AlertDialog.Builder(this).setTitle("Cần quyền xem tất cả ảnh").setMessage("App cần thấy ảnh bạn vừa chụp để đưa lên web. Hãy chọn Cho phép tất cả, không chọn từng ảnh.").setNegativeButton("Để sau", null).setPositiveButton("Mở cài đặt", new DialogInterface.OnClickListener() {
+      @Override public void onClick(DialogInterface d, int w) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+    }).show();
+  }
+
+  // ---------- Album và mã QR ----------
+  private void albumView(final JSONObject e) {
+    clear();
+    event = e;
+    album = true;
+    add(page, text(e.optString("title"), 24, INK, true), 8);
+    final TextView say = add(page, text("Đang tải…", 15, SOFT, false), 6);
+    final GridLayout grid = new GridLayout(this);
+    grid.setColumnCount(3);
+    add(page, grid, 12);
+    final Button more = button("Xem thêm ảnh", false, new Runnable() { @Override public void run() { load(e, grid, say); } });
+    more.setTag("more");
+    more.setVisibility(View.GONE);
+    add(page, more, 12);
+    add(page, button("Quay lại", false, new Runnable() { @Override public void run() { shootView(e); } }), 10);
+    load(e, grid, say);
+  }
+
+  private void load(final JSONObject e, final GridLayout grid, final TextView say) {
+    final int from = grid.getChildCount();
+    final View more = page.findViewWithTag("more");
+    more.setEnabled(false);
+    call(new Ask() {
+      @Override public JSONObject run() throws Exception { return ShootService.api(MainActivity.this).post("shots", new JSONObject().put("event", e.optString("id")).put("skip", from)); }
+    }, new Answer() {
+      @Override public void run(JSONObject j, String bad, int status) throws JSONException {
+        more.setEnabled(true);
+        if (bad != null) {
+          say.setText(bad);
+          more.setVisibility(View.VISIBLE);
+          return;
+        }
+        JSONArray all = j.getJSONArray("items");
+        int total = j.getInt("total"), side = (getResources().getDisplayMetrics().widthPixels - dp(40)) / 3;
+        for (int i = 0; i < all.length(); i++) {
+          final String id = all.getJSONObject(i).getString("id");
+          final ImageView v = tile(grid, side, all.getJSONObject(i).optString("name", "Ảnh"));
+          picture(v, "/a/" + id + "/" + all.getJSONObject(i).getString("pic"));
+          v.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View w) { photoQr(e, id, (Bitmap) v.getTag()); }
+          });
+        }
+        say.setText(total == 0 ? "Chưa có ảnh nào." : total + " ảnh. Bấm vào ảnh để hiện mã QR của ảnh đó.");
+        more.setVisibility(grid.getChildCount() < total && all.length() > 0 ? View.VISIBLE : View.GONE);
+      }
+    });
+  }
+
+  private void picture(final ImageView to, final String path) {
+    final int mine = turn;
+    loader.execute(new Runnable() {
+      @Override public void run() {
+        if (mine != turn) return;
+        try {
+          byte[] b = ShootService.api(MainActivity.this).picture(path);
+          final Bitmap m = BitmapFactory.decodeByteArray(b, 0, b.length);
+          runOnUiThread(new Runnable() {
+            @Override public void run() {
+              if (mine != turn) return;
+              to.setImageBitmap(m);
+              to.setTag(m);
+            }
+          });
+        } catch (java.io.IOException x) {
+          // Thiếu ảnh nhỏ thì vẫn bấm được để lấy mã QR.
+        }
+      }
+    });
+  }
+
+  private void photoQr(JSONObject e, String id, Bitmap image) { qr(e.optString("title"), "Quét mã để tải ảnh này", Qr.photoLink(e.optString("link"), id), image); }
+
+  /** Màn hình trắng, sáng hết cỡ để khách quét. */
+  private void qr(final String title, String how, final String link, Bitmap image) {
+    final Dialog d = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+    LinearLayout all = new LinearLayout(this);
+    all.setOrientation(LinearLayout.VERTICAL);
+    all.setGravity(Gravity.CENTER_HORIZONTAL);
+    all.setPadding(dp(20), dp(24), dp(20), dp(24));
+    all.setBackgroundColor(Color.WHITE);
+    TextView t = add(all, text(title, 22, 0xff1b1918, true), 0);
+    t.setGravity(Gravity.CENTER);
+    int wide = getResources().getDisplayMetrics().widthPixels, high = getResources().getDisplayMetrics().heightPixels;
+    if (image != null) {
+      ImageView v = new ImageView(this);
+      v.setImageBitmap(image);
+      v.setAdjustViewBounds(true);
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, high / 4);
+      p.topMargin = dp(12);
+      all.addView(v, p);
+    }
+    int side = Math.min(wide - dp(40), high / 2);
+    ImageView code = new ImageView(this);
+    code.setImageBitmap(Qr.draw(link, side));
+    code.setContentDescription("Mã QR: " + link);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(side, side);
+    p.topMargin = dp(8);
+    all.addView(code, p);
+    add(all, text(how, 18, 0xff1b1918, true), 4).setGravity(Gravity.CENTER);
+    add(all, text(link, 13, 0xff5f5853, false), 4).setGravity(Gravity.CENTER);
+    add(all, button("Gửi link", false, new Runnable() { @Override public void run() { share("Ảnh " + title, link); } }), 16);
+    add(all, button("Đóng", true, new Runnable() { @Override public void run() { d.dismiss(); } }), 10);
+    ScrollView s = new ScrollView(this);
+    s.setBackgroundColor(Color.WHITE);
+    s.setFitsSystemWindows(true);
+    s.addView(all);
+    d.setContentView(s);
+    android.view.WindowManager.LayoutParams w = d.getWindow().getAttributes();
+    w.screenBrightness = 1;
+    d.getWindow().setAttributes(w);
+    d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    d.show();
   }
 
   private void permit() {
@@ -516,8 +751,15 @@ public class MainActivity extends Activity {
       + "2. Cũng trong Cnct./Remote Sht. → Remote Shoot Setting: Still Img. Save Dest. chọn Dest.+Camera, Save Image Size chọn Original.\n"
       + "3. Nếu chụp RAW+JPEG: RAW+J Save Image chọn JPEG Only cho nhanh.\n"
       + "4. Cắm cáp vào điện thoại, chọn Remote Shooting trên màn hình máy ảnh.\n\n"
-      + "Panasonic Lumix (S5IIX)\n"
+      + "Panasonic Lumix (S5IIX, S1II)\n"
       + "1. Cắm cáp vào điện thoại, chọn PC(Tether) trên màn hình máy ảnh.\n"
-      + "2. Để chất lượng ảnh là JPEG cho nhanh. RAW+JPEG cũng được, app chỉ gửi JPEG.").show();
+      + "2. Để chất lượng ảnh là JPEG cho nhanh. RAW+JPEG cũng được, app chỉ gửi JPEG.\n\n"
+      + "Leica SL3-S\n"
+      + "1. MENU → USB Mode chọn PTP, không chọn Apple MFi.\n"
+      + "2. Lắp thẻ nhớ, đặt ảnh JPG hoặc DNG+JPG, rồi cắm cáp.\n\n"
+      + "Canon 70D, M50\n"
+      + "1. Tắt Wi-Fi trên máy ảnh, vì đang bật Wi-Fi thì cổng USB không chạy.\n"
+      + "2. Lắp thẻ nhớ, đặt ảnh JPEG hoặc RAW+JPEG, tắt Auto power off.\n"
+      + "3. Hai máy này không có cổng Type-C. 70D dùng cáp Type-C sang Mini USB, M50 dùng cáp Type-C sang Micro USB. Cáp phải truyền được dữ liệu, không phải cáp chỉ sạc.").show();
   }
 }

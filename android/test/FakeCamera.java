@@ -22,6 +22,12 @@ final class FakeCamera implements Ptp.Pipe {
   }
 
   final boolean sony;
+  /** Canon hoặc Leica: ảnh chỉ nằm trên thẻ. */
+  int vendor;
+  String name;
+  int remote = -1, busy, early;
+  boolean silent;
+  private final Out news = new Out();
   boolean mode = true, card = true, noQueue, odd, dead;
   int target;
   final ArrayDeque<Shot> queue = new ArrayDeque<Shot>();
@@ -34,6 +40,18 @@ final class FakeCamera implements Ptp.Pipe {
   FakeCamera(boolean sony) {
     this.sony = sony;
     target = sony ? 16 : 0;
+    vendor = sony ? Camera.SONY : Camera.LUMIX;
+    name = sony ? "ILCE-7M4" : "DC-S5M2X";
+  }
+
+  static FakeCamera other(int vendor, String name) {
+    FakeCamera f = new FakeCamera(false);
+    f.vendor = vendor;
+    f.name = name;
+    f.noQueue = true;
+    // Lần đầu Canon gửi cài đặt.
+    f.news.n(4, 16).n(4, 0xc189).n(4, 0xd101).n(4, 0);
+    return f;
   }
 
   synchronized void shoot(Shot... all) {
@@ -42,8 +60,21 @@ final class FakeCamera implements Ptp.Pipe {
       if (!sony && card) {
         s.handle = 0x51000001 + cards.size();
         cards.add(s);
+        if (vendor == Camera.CANON) {
+          news.n(4, 44).n(4, 0xc181).n(4, s.handle);
+          for (int i = 0; i < 32; i++) news.n(1, 0);
+        }
       }
     }
+  }
+
+  /** Canon đang đặt chỉ gửi ra ngoài: ảnh không ghi thẻ. */
+  synchronized void direct(Shot s) {
+    s.handle = 0x77;
+    queue.add(s);
+    byte[] n = (s.name + "\0\0\0\0").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    news.n(4, 28 + n.length).n(4, 0xc186).n(4, s.handle).n(4, s.format).n(4, 0).n(4, s.data.length).n(4, 0);
+    news.write(n, 0, n.length);
   }
 
   void stale() { box(3, 0x2001, 77, new byte[0]); }
@@ -117,8 +148,10 @@ final class FakeCamera implements Ptp.Pipe {
     if (code == 0x1001) {
       o.n(2, 100).n(4, 6).n(2, 100).s("ext").n(2, 0);
       if (mode && sony) o.list(0x1001, 0x9201, 0x9209);
+      else if (vendor == Camera.CANON) o.list(0x1001, 0x9114, 0x911d);
+      else if (vendor == Camera.LEICA) o.list(0x1001, 0x9005);
       else o.list(0x1001);
-      o.list().list().list().list().s(sony ? "Sony Corporation" : "Panasonic").s(sony ? "ILCE-7M4" : "DC-S5M2X");
+      o.list().list().list().list().s(sony ? "Sony Corporation" : "Panasonic").s(name);
       return ok;
     }
     if (code == 0x1002) {
@@ -130,6 +163,10 @@ final class FakeCamera implements Ptp.Pipe {
       int shot = sony ? 0xffffc001 : 0x12345678;
       Shot f = params[0] == shot ? queue.peek() : null;
       for (Shot x : cards) if (x.handle == params[0]) f = x;
+      if (f != null && early > 0) {
+        early--;
+        f = new Shot(f.name, f.format, new byte[0]);
+      }
       if (f == null) {
         if (sony) errors.add("hỏi ảnh khi máy chưa có ảnh: máy thật sẽ treo");
         return 0x2009;
@@ -145,6 +182,31 @@ final class FakeCamera implements Ptp.Pipe {
       }
       return ok;
     }
+    if (code == 0x1003) {
+      id = 0;
+      return ok;
+    }
+    if (vendor == Camera.CANON) {
+      if (code == 0x9114) remote = params[0];
+      if (code == 0x9114 || code == 0x9115 || code == 0x911d || code == 0x9117) return ok;
+      if (code == 0x9104) {
+        Shot f = queue.poll();
+        o.used = true;
+        o.write(f.data, 0, f.data.length);
+        return ok;
+      }
+      if (code == 0x9116) {
+        if (remote < 1) errors.add("hỏi ảnh khi chưa vào chế độ điều khiển");
+        if (busy-- > 0) return 0x2019;
+        byte[] n = news.toByteArray();
+        news.reset();
+        o.used = true;
+        o.write(n, 0, n.length);
+        o.n(4, 8).n(4, 0);
+        return ok;
+      }
+    }
+    if (vendor == Camera.LEICA && (code == 0x9005 || code == 0x9006)) return ok;
     if (sony) {
       if (code == 0x9201) {
         if (params[0] != phase) errors.add("sai thứ tự kết nối");

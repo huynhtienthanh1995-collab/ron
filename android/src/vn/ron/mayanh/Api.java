@@ -38,6 +38,23 @@ final class Api {
     return call("POST", "upload?event=" + event + "&id=" + id + "&file=" + file + "&at=" + at, "application/octet-stream", data, 0, length);
   }
 
+  /** Tải một ảnh nhỏ của album. Đường dẫn này công khai nên không gửi mã đăng nhập. */
+  byte[] picture(String path) throws IOException {
+    HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+    try {
+      c.setConnectTimeout(15000);
+      c.setReadTimeout(30000);
+      if (c.getResponseCode() != 200) throw new IOException("ảnh " + c.getResponseCode());
+      InputStream in = c.getInputStream();
+      ByteArrayOutputStream all = new ByteArrayOutputStream();
+      byte[] b = new byte[16384];
+      for (int n; (n = in.read(b)) > 0; ) all.write(b, 0, n);
+      return all.toByteArray();
+    } finally {
+      c.disconnect();
+    }
+  }
+
   private JSONObject call(String method, String name, String type, byte[] body, int from, int length) throws IOException {
     HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/photos/" + name).openConnection();
     try {

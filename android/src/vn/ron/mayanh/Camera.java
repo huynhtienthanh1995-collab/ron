@@ -14,12 +14,17 @@ import java.util.Set;
  * Mã lệnh theo thư viện mở libgphoto2 (camlibs/ptp2), cùng cách với native/lumix-helper và server/camera-client.mjs.
  */
 abstract class Camera {
-  static final int SONY = 0x054c, LUMIX = 0x04da;
+  static final int SONY = 0x054c, LUMIX = 0x04da, CANON = 0x04a9, LEICA = 0x1a98;
   static final int JPEG = 0x3801, FOLDER = 0x3001;
 
   /** Người dùng phải làm gì đó trên máy ảnh, thử lại ngay cũng vậy. */
   static final class Stop extends IOException {
     Stop(String s) { super(s); }
+  }
+
+  /** Máy ảnh trả lời nhưng chưa đưa đủ ảnh, ví dụ còn đang ghi thẻ. Cáp vẫn nối nên thử lại được ngay. */
+  static final class Short extends IOException {
+    Short(String s) { super(s); }
   }
 
   /** Nơi nhận ảnh. `save` chỉ được gọi khi ảnh đã về đủ. */
@@ -51,7 +56,8 @@ abstract class Camera {
   /** Lấy một ảnh nếu có. Trả về true thì hỏi tiếp ngay. */
   abstract boolean poll() throws IOException, InterruptedException;
   abstract void start(List<Integer> ops) throws IOException, InterruptedException;
-  void event() {}
+  /** Máy ảnh báo một sự kiện, gọi từ luồng khác. `param` là số của ảnh khi mã là 0x4002. */
+  void event(int code, int param) {}
   void close() throws IOException, InterruptedException {}
   abstract long pause();
 
@@ -81,8 +87,22 @@ abstract class Camera {
     log.add("máy " + model + " hãng " + Ptp.hex(vendor));
     Ptp.Reply s = ptp.run(0x1002, 1);
     if (!s.ok() && s.code != 0x201e) throw new IOException("Máy ảnh không mở phiên (" + Ptp.hex(s.code) + ").");
-    Camera c = vendor == SONY ? new Sony(ptp, shots, log, clock) : new Lumix(ptp, shots, log, clock);
-    c.model = (vendor == SONY ? "Sony " : "Lumix ") + model;
+    Camera c;
+    String maker = "";
+    if (vendor == SONY) {
+      c = new Sony(ptp, shots, log, clock);
+      maker = "Sony ";
+    } else if (vendor == LUMIX) {
+      c = new Lumix(ptp, shots, log, clock);
+      maker = "Lumix ";
+    } else if (vendor == CANON && ops.contains(0x9114)) {
+      c = new Canon(ptp, shots, log, clock, model);
+      maker = "Canon ";
+    } else {
+      c = new Card(ptp, shots, log, clock);
+      if (vendor == LEICA) maker = "Leica ";
+    }
+    c.model = model.toLowerCase(java.util.Locale.ROOT).startsWith(maker.trim().toLowerCase(java.util.Locale.ROOT)) ? model : maker + model;
     c.start(ops);
     return c;
   }
@@ -122,7 +142,9 @@ abstract class Camera {
   }
 
   /** Lấy một file. File không phải JPEG cũng phải đọc hết thì ảnh sau mới hiện ra. */
-  void take(int handle, Info f) throws IOException {
+  void take(int handle, Info f) throws IOException { take(0x1009, handle, f); }
+
+  void take(int code, int handle, Info f) throws IOException {
     boolean jpeg = f.format == JPEG || f.name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.jpe?g");
     String name = f.name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
     if (name.isEmpty()) name = "anh-" + System.currentTimeMillis();
@@ -135,10 +157,10 @@ abstract class Camera {
     long from = System.currentTimeMillis();
     boolean done = false;
     try {
-      Ptp.Reply r = ptp.fetch(0x1009, sink, handle);
+      Ptp.Reply r = ptp.fetch(code, sink, handle);
       if (file != null) file.close();
       log.add("lấy " + name + " loại " + Ptp.hex(f.format) + " " + Ptp.hex(r.code) + ", " + r.size + "/" + f.size + " byte, " + (System.currentTimeMillis() - from) + " ms");
-      if (!r.ok() || r.size < 4 || r.size < f.size) throw new IOException("Không lấy đủ ảnh " + name + " từ máy ảnh.");
+      if (!r.ok() || r.size < 4 || r.size < f.size) throw new Short("Không lấy đủ ảnh " + name + " từ máy ảnh.");
       if (file == null) shots.skipped(name);
       // Lumix có thể đưa cùng một ảnh qua cả thẻ lẫn hàng đợi.
       else if (f.name.isEmpty() || taken.add(name + r.size)) {
@@ -155,6 +177,15 @@ abstract class Camera {
         shots.cancel();
       }
     }
+  }
+
+  /** Số của mọi file trên thẻ, null khi máy không cho xem. */
+  Set<Integer> handles() throws IOException {
+    Ptp.Reply r = ptp.run(0x1007, 0xffffffff, 0, 0);
+    if (!r.ok() || r.data.length < 4) return null;
+    Set<Integer> all = new java.util.TreeSet<Integer>();
+    for (int i = 0; i < Ptp.u32(r.data, 0) && 8 + i * 4 <= r.data.length; i++) all.add((int) Ptp.u32(r.data, 4 + i * 4));
+    return all;
   }
 
   Ptp.Reply patient(int code, byte[] data, int... params) throws IOException, InterruptedException {
@@ -310,14 +341,6 @@ abstract class Camera {
       return patient(0x940b, d, 0);
     }
 
-    private Set<Integer> handles() throws IOException {
-      Ptp.Reply r = ptp.run(0x1007, 0xffffffff, 0, 0);
-      if (!r.ok() || r.data.length < 4) return null;
-      Set<Integer> all = new java.util.TreeSet<Integer>();
-      for (int i = 0; i < Ptp.u32(r.data, 0) && 8 + i * 4 <= r.data.length; i++) all.add((int) Ptp.u32(r.data, 4 + i * 4));
-      return all;
-    }
-
     @Override void start(List<Integer> ops) throws IOException, InterruptedException {
       session = ptp.run(0x9102, SESSION).ok();
       old = now = target();
@@ -335,7 +358,7 @@ abstract class Camera {
       if (now == 1) hint = "Ảnh chỉ gửi sang điện thoại, không lưu vào thẻ nhớ. Nên lắp thẻ để có bản dự phòng.";
     }
 
-    @Override void event() {
+    @Override void event(int code, int param) {
       // Hàng đợi chưa từng có ảnh thì tìm thêm trên thẻ, sau khi đã chờ hàng đợi một lúc.
       if (!queue && scanAt == 0) scanAt = System.currentTimeMillis() + 4000;
     }
@@ -369,5 +392,162 @@ abstract class Camera {
       if (old >= 0 && old != now) target(old);
       if (session) ptp.run(0x9103, SESSION);
     }
+  }
+
+  /** Ảnh mới trên thẻ đang chờ lấy. Máy có thể báo trước khi ghi xong nên mỗi ảnh được thử vài lần. */
+  abstract static class FromCard extends Camera {
+    private static final int TRIES = 12;
+    private final Map<Integer, Integer> waiting = new java.util.LinkedHashMap<Integer, Integer>();
+
+    FromCard(Ptp p, Shots s, Log l, Clock c) { super(p, s, l, c); }
+
+    final void found(int handle) { if (!waiting.containsKey(handle)) waiting.put(handle, 0); }
+
+    /** Lấy ảnh chờ đầu tiên. */
+    final boolean next() throws IOException, InterruptedException {
+      if (waiting.isEmpty()) return false;
+      int h = waiting.keySet().iterator().next();
+      Info f = info(h);
+      try {
+        if (f.code != Ptp.OK) throw new Short("Không đọc được thông tin ảnh (" + Ptp.hex(f.code) + ").");
+        if (f.format != FOLDER) {
+          boolean jpeg = f.format == JPEG || f.name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.jpe?g");
+          if (!jpeg) shots.skipped(f.name);
+          else if (f.size < 4) throw new Short("Ảnh " + f.name + " chưa ghi xong.");
+          else take(h, f);
+        }
+        waiting.remove(h);
+      } catch (Short e) {
+        int n = waiting.remove(h) + 1;
+        log.add("thử lại lần " + n + ": " + e.getMessage());
+        // Xếp lại cuối hàng để không chặn ảnh khác.
+        if (n < TRIES) waiting.put(h, n);
+        else hint = "Có ảnh không lấy được từ máy ảnh. Ảnh đó vẫn nằm trên thẻ nhớ.";
+        clock.sleep(400);
+      }
+      return true;
+    }
+  }
+
+  // ---------- Canon EOS ----------
+  /** Người chụp bấm trên máy, ảnh ghi vào thẻ và máy báo số của ảnh mới qua hàng sự kiện riêng của Canon. */
+  static final class Canon extends FromCard {
+    private static final int GET_EVENTS = 0x9116, KEEP_ON = 0x911d;
+    private final String name;
+    private boolean keepOn;
+    private long keptAt;
+
+    Canon(Ptp p, Shots s, Log l, Clock c, String name) {
+      super(p, s, l, c);
+      this.name = name;
+    }
+
+    @Override long pause() { return 300; }
+
+    private void need(int code, int value) throws IOException, InterruptedException {
+      Ptp.Reply r = patient(code, null, value);
+      log.add("canon " + Ptp.hex(code) + " " + value + " " + Ptp.hex(r.code));
+      if (!r.ok()) throw new IOException("Máy Canon không cho kết nối (" + Ptp.hex(r.code) + ").");
+    }
+
+    @Override void start(List<Integer> ops) throws IOException, InterruptedException {
+      // Dòng EOS M dùng chế độ riêng, trừ M6 Mark II.
+      need(0x9114, name.contains("EOS M") && !name.contains("M6 Mark II") ? 0x15 : 1);
+      need(0x9115, 1);
+      keepOn = ops.contains(KEEP_ON);
+      // Lần đầu máy gửi toàn bộ cài đặt, không phải ảnh mới.
+      for (int i = 0; i < 20; i++) if (patient(GET_EVENTS, null).data.length <= 8) break;
+    }
+
+    @Override boolean poll() throws IOException, InterruptedException {
+      Ptp.Reply r = patient(GET_EVENTS, null);
+      if (!r.ok()) throw new IOException("Máy Canon không báo ảnh mới (" + Ptp.hex(r.code) + ").");
+      byte[] b = r.data;
+      for (int at = 0; at + 8 <= b.length; ) {
+        long size = Ptp.u32(b, at);
+        int code = (int) Ptp.u32(b, at + 4);
+        if (size < 8 || at + size > b.length) break;
+        // Có ảnh trên thẻ: file thường, file lớn, tên dài.
+        if ((code == 0xc181 || code == 0xc1a7 || code == 0xc1b6) && size >= 12) found((int) Ptp.u32(b, at + 8));
+        // Máy đang đặt gửi thẳng ra ngoài, không ghi thẻ: lấy bằng lệnh riêng rồi báo đã xong.
+        if ((code == 0xc186 || code == 0xc1a9) && size > 28) direct(b, at, (int) size);
+        at += (int) size;
+      }
+      if (keepOn && System.currentTimeMillis() - keptAt > 10000) {
+        keptAt = System.currentTimeMillis();
+        keepOn = ptp.run(KEEP_ON).code != Ptp.NOT_SUPPORTED;
+      }
+      return next();
+    }
+
+    private void direct(byte[] b, int at, int size) throws IOException {
+      Info f = new Info();
+      f.code = Ptp.OK;
+      f.format = Ptp.u16(b, at + 12);
+      f.size = Ptp.u32(b, at + 20);
+      StringBuilder s = new StringBuilder();
+      for (int i = at + 28; i < at + size && b[i] != 0; i++) s.append((char) Ptp.u8(b, i));
+      f.name = s.toString();
+      int h = (int) Ptp.u32(b, at + 8);
+      take(0x9104, h, f);
+      ptp.run(0x9117, h);
+    }
+
+    @Override void close() throws IOException, InterruptedException {
+      // Tắt điều khiển, rồi 1 để màn hình máy ảnh sáng lại, như libgphoto2.
+      ptp.run(0x9114, 0);
+      ptp.run(0x9114, 1);
+      ptp.run(0x9115, 0);
+    }
+  }
+
+  // ---------- Leica và máy ảnh PTP chuẩn ----------
+  /** Nghe máy báo có file mới, và dò lại thẻ vài giây một lần phòng khi máy không báo. */
+  static final class Card extends FromCard {
+    private static final int LEICA_OPEN = 0x9005, LEICA_CLOSE = 0x9006;
+    private static final long EVERY = 4000;
+    private final java.util.concurrent.ConcurrentLinkedQueue<Integer> told = new java.util.concurrent.ConcurrentLinkedQueue<Integer>();
+    private Set<Integer> seen;
+    private boolean session;
+    private volatile long scanAt;
+
+    Card(Ptp p, Shots s, Log l, Clock c) { super(p, s, l, c); }
+
+    @Override long pause() { return 500; }
+
+    @Override void start(List<Integer> ops) throws IOException, InterruptedException {
+      if (model.toLowerCase(java.util.Locale.ROOT).startsWith("leica") && ops.contains(LEICA_OPEN)) {
+        Ptp.Reply r = ptp.run(LEICA_OPEN, 0);
+        session = r.ok();
+        log.add("leica phiên " + Ptp.hex(r.code));
+      }
+      seen = handles();
+      log.add("ảnh có sẵn " + (seen == null ? "không rõ" : seen.size()));
+      if (seen == null) throw new Stop("Máy ảnh không cho đọc thẻ nhớ. Kiểm tra thẻ và chế độ USB là PTP, rồi rút cáp cắm lại.");
+      scanAt = System.currentTimeMillis() + EVERY;
+    }
+
+    @Override void event(int code, int param) {
+      if (code != 0x4002) return;
+      if (param != 0) told.add(param);
+      else scanAt = 0;
+    }
+
+    @Override boolean poll() throws IOException, InterruptedException {
+      for (Integer h; (h = told.poll()) != null; ) if (seen.add(h)) found(h);
+      if (next()) return true;
+      if (System.currentTimeMillis() < scanAt) return false;
+      Set<Integer> all = handles();
+      scanAt = System.currentTimeMillis() + EVERY;
+      if (all == null) return false;
+      boolean any = false;
+      for (int h : all) if (seen.add(h)) {
+        found(h);
+        any = true;
+      }
+      return any;
+    }
+
+    @Override void close() throws IOException { if (session) ptp.run(LEICA_CLOSE); }
   }
 }

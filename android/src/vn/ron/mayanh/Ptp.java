@@ -30,6 +30,7 @@ final class Ptp {
   /** Phần thừa của lần đọc trước, thuộc gói sau. */
   private byte[] rest = new byte[0];
   private int id = 0;
+  private boolean closing;
 
   Ptp(Pipe pipe, Log log) {
     this.pipe = pipe;
@@ -50,6 +51,7 @@ final class Ptp {
   Reply fetch(int code, OutputStream sink, int... params) throws IOException { return run(code, params, null, sink); }
 
   private Reply run(int code, int[] params, byte[] data, OutputStream sink) throws IOException {
+    closing = code == 0x1003;
     byte[] p = new byte[params.length * 4];
     for (int i = 0; i < params.length; i++) put32(p, i * 4, params[i]);
     put(1, code, p);
@@ -86,7 +88,8 @@ final class Ptp {
     Head h = new Head();
     h.type = u16(b, 4);
     h.code = u16(b, 6);
-    boolean mine = (int) u32(b, 8) == id;
+    // Leica trả lời lệnh đóng phiên (0x1003) bằng số 0.
+    boolean mine = (int) u32(b, 8) == id || (closing && h.type == 3);
     boolean keep = mine && h.type == 2;
     ByteArrayOutputStream mem = keep && sink == null ? new ByteArrayOutputStream() : null;
     OutputStream to = keep ? (sink == null ? mem : sink) : null;

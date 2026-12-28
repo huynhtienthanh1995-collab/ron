@@ -51,17 +51,23 @@ final class Images implements Uploader.Shrinker {
     }
   }
 
+  private static SimpleDateFormat clock() {
+    // Giờ trên máy ảnh, coi là giờ Việt Nam như trang web.
+    SimpleDateFormat d = new SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.ROOT);
+    d.setTimeZone(TimeZone.getTimeZone("GMT+07:00"));
+    d.setLenient(false);
+    return d;
+  }
+
+  static String stamp(long at) { return clock().format(new Date(at)); }
+
   @Override public long takenAt(File f) {
     try {
       ExifInterface x = new ExifInterface(f.getPath());
       String s = x.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
       if (s == null) s = x.getAttribute(ExifInterface.TAG_DATETIME);
       if (s == null) return 0;
-      // Giờ trên máy ảnh, coi là giờ Việt Nam như trang web.
-      SimpleDateFormat d = new SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.ROOT);
-      d.setTimeZone(TimeZone.getTimeZone("GMT+07:00"));
-      d.setLenient(false);
-      Date t = d.parse(s);
+      Date t = clock().parse(s);
       return t == null ? 0 : Math.max(0, t.getTime());
     } catch (Exception e) {
       return 0;

@@ -29,15 +29,31 @@ final class Store {
   Store(File dir) { this.dir = dir; }
 
   /** Nơi nhận ảnh cho một sự kiện. File tạm chỉ thành ảnh chờ khi đã về đủ. */
-  File temp(String event) throws IOException {
+  File temp(String event) throws IOException { return temp(event, "dang-nhan"); }
+
+  /** Mỗi nguồn ảnh một file tạm riêng, vì máy ảnh và ảnh chọn có thể tới cùng lúc. */
+  File temp(String event, String from) throws IOException {
     File d = new File(dir, event);
     if (!d.isDirectory() && !d.mkdirs()) throw new IOException("Không ghi được vào bộ nhớ điện thoại.");
-    return new File(d, "dang-nhan.part");
+    return new File(d, from + ".part");
   }
 
   synchronized void keep(File temp, String name) throws IOException {
     lastAt = Math.max(lastAt + 1, System.currentTimeMillis());
     if (!temp.renameTo(new File(temp.getParentFile(), lastAt + "~" + name))) throw new IOException("Không cất được ảnh vào điện thoại.");
+  }
+
+  /** Ảnh có sẵn: giữ giờ của file, để chọn lại lần nữa máy chủ biết là ảnh cũ. Trả về false nếu ảnh đã nằm trong hàng chờ. */
+  synchronized boolean keep(File temp, String name, long at) throws IOException {
+    for (File to; ; at++) {
+      to = new File(temp.getParentFile(), at + "~" + name);
+      if (to.exists()) {
+        if (to.length() == temp.length()) return false;
+        continue;
+      }
+      if (!temp.renameTo(to)) throw new IOException("Không cất được ảnh vào điện thoại.");
+      return true;
+    }
   }
 
   List<Shot> all() {
