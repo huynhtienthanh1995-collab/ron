@@ -90,6 +90,15 @@ struct Api {
   /// Không đi theo chuyển hướng: mã đăng nhập chỉ được gửi tới đúng máy chủ này.
   private final class Straight: NSObject, URLSessionTaskDelegate {
     func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+
+    /// Ghi lại đường truyền của các lần gửi hỏng hoặc chậm, để biết kẹt do mạng, do VPN hay do máy chủ. Không ghi địa chỉ hay mã đăng nhập.
+    func urlSession(_ s: URLSession, task: URLSessionTask, didFinishCollecting m: URLSessionTaskMetrics) {
+      let bad = task.error != nil, time = m.taskInterval.duration
+      guard bad || time > 5, let t = m.transactionMetrics.last else { return }
+      func ms(_ a: Date?, _ b: Date?) -> String { a.flatMap { a in b.map { String(Int($0.timeIntervalSince(a) * 1000)) } } ?? "-" }
+      let link = (t.isCellular ? "di động" : "wifi") + (t.isProxyConnection ? ", qua proxy" : "") + (t.isConstrained ? ", tiết kiệm dữ liệu" : "") + (t.isReusedConnection ? ", nối lại" : "")
+      Diary.shared.add("mạng \(bad ? "hỏng" : "chậm") \(task.originalRequest?.url?.lastPathComponent ?? ""): \(String(format: "%.1f", time)) giây, \(t.networkProtocolName ?? "chưa nối") (\(link)), gửi \(task.countOfBytesSent / 1024)/\(max(0, task.countOfBytesExpectedToSend) / 1024) KB, dns \(ms(t.domainLookupStartDate, t.domainLookupEndDate)), nối \(ms(t.connectStartDate, t.connectEndDate)), chờ trả lời \(ms(t.requestEndDate, t.responseStartDate)) ms")
+    }
   }
 
   private static let session: URLSession = {

@@ -21,7 +21,9 @@ actor Uploader {
   }
 
   /// Máy chủ nhận mỗi đoạn tối đa 9 MB.
-  private static let chunk = 4 << 20
+  private static let most = 4 << 20, least = 256 << 10
+  /// Cỡ đoạn đang dùng: hỏng thì nhỏ lại để mất ít khi đứt giữa chừng, gửi nhanh thì lớn dần.
+  private var chunk = Uploader.most
   private let store: Store
   private let watch: @MainActor (News) -> Void
   private let log = Diary.shared
@@ -142,6 +144,7 @@ actor Uploader {
         log.add("lên web \(s.name): \((error as NSError).code) \(error.localizedDescription)")
         trouble = Uploader.why(error)
         slow = true
+        chunk = max(Uploader.least, chunk / 4)
         fails += 1
         pause = min(15, 1.5 * pow(2, Double(min(fails, 4))))
       }
@@ -244,10 +247,11 @@ actor Uploader {
       for _ in 0..<40 where p.early && rush > 0 && !stopped { try? await Task.sleep(for: .milliseconds(200)) }
       if stopped { throw CancellationError() }
       try f.seek(toOffset: UInt64(have))
-      let b = try f.read(upToCount: Uploader.chunk) ?? Data()
+      let b = try f.read(upToCount: chunk) ?? Data(), started = Date()
       let r = try await send(s, p.id, p.file, have, b)
       guard let now = r["have"] as? Int else { throw URLError(.cannotParseResponse) }
       have = now
+      if started.timeIntervalSinceNow > -4 { chunk = min(Uploader.most, chunk * 2) }
       end = r["done"] as? Bool ?? false
       if !end && have >= size { throw URLError(.cannotParseResponse) }
     }

@@ -76,7 +76,11 @@ final class Model {
     uploader = Uploader(store: store, api: Api(base: server, token: token), side: side) { [weak self] in self?.heard($0) }
     let up = uploader!
     if token != nil { Task { await up.start() } } else { Task { await up.signedOut(); await up.start() } }
-    net.pathUpdateHandler = { p in if p.status == .satisfied { Task { await up.wake() } } }
+    net.pathUpdateHandler = { p in
+      // Tên cổng cho biết đang đi Wi-Fi (en), di động (pdp_ip) hay qua VPN (utun, ipsec).
+      Diary.shared.add("đường mạng: \(p.status), \(p.availableInterfaces.map(\.name).joined(separator: " ")), VPN \(p.usesInterfaceType(.other)), đắt \(p.isExpensive), hạn chế \(p.isConstrained)")
+      if p.status == .satisfied { Task { await up.wake() } }
+    }
     net.start(queue: .global())
     count()
   }
