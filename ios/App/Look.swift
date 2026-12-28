@@ -131,7 +131,7 @@ struct CodeView: View {
           }
           Text(code.how).font(.headline)
           Text(code.link).font(.footnote).foregroundStyle(Color(hex: 0x5f5853)).textSelection(.enabled)
-          VStack(spacing: 10) {
+          HStack(spacing: 10) {
             if let u = URL(string: code.link) { ShareLink(item: u) { Text("Gửi link") }.buttonStyle(Big()) }
             if let d = code.delete {
               Button("Xoá ảnh") {
