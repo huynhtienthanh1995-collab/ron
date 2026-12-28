@@ -7,6 +7,8 @@ import UIKit
 @MainActor @Observable
 final class Model {
   enum Tab: Hashable { case shoot, photos, events, settings }
+  /// Chỉnh ảnh sau khi chụp: tắt, tự chỉnh mọi ảnh theo mức đã đặt, hay xem và chỉnh từng tấm rồi mới gửi.
+  enum Retouching: String, CaseIterable { case off, auto, each }
   enum Cable { case idle, waiting, connecting, ready, denied, error }
 
   struct Pic: Identifiable {
@@ -23,6 +25,13 @@ final class Model {
   private(set) var limited: Bool
   private(set) var side: Int
   private(set) var event: Event?
+  private(set) var retouching = Retouching.off
+  /// Mức chỉnh dùng gần nhất, cũng là mức tự áp cho mọi ảnh.
+  private(set) var tone = Tone()
+  /// Ảnh của sự kiện này đang chờ người chụp chỉnh, cũ trước.
+  private(set) var desk: [Store.Shot] = []
+  let sample = URL.applicationSupportDirectory.appendingPathComponent("mau.jpg")
+  private(set) var hasSample = false
 
   /// Đang nghe máy ảnh cắm cáp.
   private(set) var shooting = false
@@ -46,6 +55,7 @@ final class Model {
   var toast: String?
 
   @ObservationIgnored private let store: Store
+  @ObservationIgnored private let drafts: Store
   @ObservationIgnored private var uploader: Uploader!
   @ObservationIgnored private let tether = Tether()
   @ObservationIgnored private var loop: Task<Void, Never>?
@@ -65,7 +75,7 @@ final class Model {
     #endif
     // Bài thử trên máy ảo mở app như vừa mới cài.
     if env["RON_FRESH"] != nil {
-      for k in ["server", "owner", "limited", "side", "last", "signed"] { prefs.removeObject(forKey: k) }
+      for k in ["server", "owner", "limited", "side", "last", "signed", "retouching", "tone"] { prefs.removeObject(forKey: k) }
       Secret.save(nil)
     }
     server = env["RON_SERVER"] ?? prefs.string(forKey: "server") ?? Api.server
@@ -76,6 +86,10 @@ final class Model {
     token = prefs.bool(forKey: "signed") ? Secret.read() : nil
     event = prefs.data(forKey: "last").flatMap { try? JSONDecoder().decode(Event.self, from: $0) }
     store = Store(URL.applicationSupportDirectory.appendingPathComponent("hang"))
+    drafts = Store(URL.applicationSupportDirectory.appendingPathComponent("cho-chinh"))
+    retouching = prefs.string(forKey: "retouching").flatMap(Retouching.init) ?? .off
+    hasSample = Store.size(sample) != nil
+    tone = prefs.data(forKey: "tone").flatMap { try? JSONDecoder().decode(Tone.self, from: $0) } ?? Tone()
     uploader = Uploader(store: store, api: Api(base: server, token: token), side: side) { [weak self] in self?.heard($0) }
     let up = uploader!
     if token != nil { Task { await up.start() } } else { Task { await up.signedOut(); await up.start() } }
@@ -190,8 +204,45 @@ final class Model {
     let all = store.all()
     waitingAll = all.count
     waiting = all.filter { $0.event == event?.id }.count
+    desk = drafts.all().filter { $0.event == event?.id }
     // Khoá màn hình là iOS dừng app, nên giữ màn hình sáng khi đang chụp hoặc còn ảnh chưa gửi xong.
     UIApplication.shared.isIdleTimerDisabled = shooting || picking > 0 || (waitingAll > bad.count && !login && token != nil)
+  }
+
+  /// Cất ảnh mới. Trả về false nếu ảnh này đã có trong hàng chờ.
+  private func take(_ d: Data, _ e: Event, _ name: String, at: Int? = nil) throws -> Bool {
+    let first = retouching == .each || (retouching == .auto && tone.isOn) ? drafts : store
+    let s: Store.Shot
+    if let at {
+      guard let new = try first.place(d, event: e.id, name: name, at: at) else { return false }
+      s = new
+    } else { s = try first.keep(d, event: e.id, name: name) }
+    // Giữ một tấm chưa chỉnh để xem thử khi đặt mức chung.
+    if retouching != .off { hasSample = (try? d.write(to: sample, options: .atomic)) != nil }
+    if first === drafts && retouching == .auto { try store.accept(s, tone: tone) }
+    return true
+  }
+
+  func retouch(_ r: Retouching) {
+    retouching = r
+    prefs.set(r.rawValue, forKey: "retouching")
+  }
+
+  func remember(_ t: Tone) {
+    tone = t.plain
+    prefs.set(try? JSONEncoder().encode(tone), forKey: "tone")
+  }
+
+  /// Gửi ảnh chờ chỉnh lên web với mức này. Ảnh được chỉnh lúc gửi nên người chụp không phải đợi.
+  func send(_ all: [Store.Shot], _ t: Tone) {
+    do { for s in all { try store.accept(s, tone: t) } } catch { say(Api.why(error)) }
+    count()
+    Task { await uploader.wake() }
+  }
+
+  func discard(_ s: Store.Shot) {
+    try? FileManager.default.removeItem(at: s.file)
+    count()
   }
 
   private func added() {
@@ -207,8 +258,7 @@ final class Model {
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "yyyyMMdd_HHmmss_SSS"
     do {
-      try store.keep(d, event: e.id, name: "IP_\(f.string(from: Date())).jpg")
-      added()
+      if try take(d, e, "IP_\(f.string(from: Date())).jpg") { added() }
     } catch { say(Api.why(error)) }
   }
 
@@ -227,7 +277,7 @@ final class Model {
           let (d, name) = try await load()
           guard let x = try await Images.work({ Images.ready(d, name: name) }) else { throw Trouble("Không đọc được ảnh này.") }
           let at = Images.takenAt(x.data)
-          let new = try store.keep(x.data, event: e.id, name: x.name, at: at > 0 ? at : Store.now())
+          let new = try take(x.data, e, x.name, at: at > 0 ? at : Store.now())
           picking -= 1
           if new { added() }
         } catch {
@@ -384,8 +434,7 @@ final class Model {
 extension Model: Shots {
   func save(_ name: String, _ data: Data) async throws {
     guard let e = event else { return }
-    try store.keep(data, event: e.id, name: name)
-    added()
+    if try take(data, e, name) { added() }
   }
 
   func skipped(_ name: String) { skipped += 1 }

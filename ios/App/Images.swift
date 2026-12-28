@@ -28,12 +28,31 @@ enum Images {
     return max(p[kCGImagePropertyPixelWidth] as? Int ?? 0, p[kCGImagePropertyPixelHeight] as? Int ?? 0)
   }
 
-  /// Thu nhỏ chính file này nếu cạnh dài hơn `side`, giữ giờ chụp và thông số máy. Ảnh không phải JPEG thì để nguyên.
+  /// Chỉnh ảnh theo mức đi kèm file (nếu có) và thu nhỏ nếu cạnh dài hơn `side` (0 là giữ cỡ gốc), chỉ nén lại một lần. Giữ giờ chụp và thông số máy.
   static func fit(_ f: URL, _ side: Int) throws {
-    guard let s = CGImageSourceCreateWithURL(f as CFURL, nil), CGImageSourceGetType(s) as String? == UTType.jpeg.identifier, size(s) > side,
-          let b = open(s, side), let d = jpeg(b, 0.92, keep(s)) else { return }
-    try d.write(to: f, options: .atomic)
+    let tone = Tone.attached(to: f)
+    guard let s = CGImageSourceCreateWithURL(f as CFURL, nil), let type = CGImageSourceGetType(s) as String? else { return }
+    let full = size(s), big = side > 0 && full > side && type == UTType.jpeg.identifier
+    guard big || tone != nil, var b = open(s, big ? side : full) else { return }
+    if let tone {
+      let from = Date()
+      if let x = Retouch.apply(b, tone) { b = x } else { Diary.shared.add("không chỉnh được \(f.lastPathComponent), gửi ảnh gốc") }
+      Diary.shared.add("chỉnh ảnh \(b.width)x\(b.height) \(Int(-from.timeIntervalSinceNow * 1000)) ms")
+    }
+    guard let d = encode(b, tone == nil ? 0.92 : 0.95, keep(s), type == UTType.png.identifier ? .png : .jpeg) else { return }
+    // Ghi file mới rồi đổi tên đè lên: file mới không mang mức chỉnh nên app có tắt giữa chừng cũng không chỉnh hai lần. Tên không có dấu ~ nên hàng chờ không thấy file tạm.
+    let next = f.deletingLastPathComponent().appendingPathComponent("tam-\(UUID().uuidString)")
+    do {
+      try d.write(to: next, options: .completeFileProtectionUntilFirstUserAuthentication)
+      if rename(next.path, f.path) != 0 { throw Trouble("Không cất được ảnh vào máy.") }
+    } catch {
+      try? FileManager.default.removeItem(at: next)
+      throw error
+    }
   }
+
+  /// Ảnh thu nhỏ để xem và chỉnh thử.
+  static func quick(_ f: URL, _ side: Int) -> CGImage? { CGImageSourceCreateWithURL(f as CFURL, nil).flatMap { open($0, side) } }
 
   /// Chuẩn bị ảnh người dùng chọn: trang ảnh chỉ nhận JPG và PNG, và khách tải được ảnh gốc nên phải bỏ vị trí chụp.
   static func ready(_ d: Data, name: String) -> (data: Data, name: String)? {
@@ -125,9 +144,11 @@ enum Images {
     return c.makeImage()
   }
 
-  private static func jpeg(_ b: CGImage, _ quality: Double, _ more: [CFString: Any] = [:]) -> Data? {
+  private static func jpeg(_ b: CGImage, _ quality: Double) -> Data? { encode(b, quality, [:], .jpeg) }
+
+  private static func encode(_ b: CGImage, _ quality: Double, _ more: [CFString: Any], _ type: UTType) -> Data? {
     let to = NSMutableData()
-    guard let flat = scale(b, max(b.width, b.height)), let w = CGImageDestinationCreateWithData(to, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+    guard let flat = scale(b, max(b.width, b.height)), let w = CGImageDestinationCreateWithData(to, type.identifier as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(w, flat, more.merging([kCGImageDestinationLossyCompressionQuality: quality]) { $1 } as CFDictionary)
     return CGImageDestinationFinalize(w) ? to as Data : nil
   }

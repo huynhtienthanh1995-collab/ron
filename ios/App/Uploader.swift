@@ -201,7 +201,7 @@ actor Uploader {
     let side = side
     let before = Store.size(s.file) ?? 0
     let taken = try await Images.work { () -> Int in
-      if side > 0 { try Images.fit(s.file, side) }
+      try Images.fit(s.file, side)
       return Images.takenAt(s.file)
     }
     let size = Store.size(s.file) ?? 0

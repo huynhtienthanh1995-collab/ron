@@ -2,7 +2,8 @@ import Foundation
 
 /// Ảnh chờ lên web, nằm trong bộ nhớ riêng của app: hàng/<mã sự kiện>/<giờ nhận>~<tên ảnh>. Tắt app hay hết pin vẫn còn.
 final class Store: @unchecked Sendable {
-  struct Shot: Hashable, Sendable {
+  struct Shot: Hashable, Identifiable, Sendable {
+    var id: String { key }
     let file: URL
     let event: String
     let name: String
@@ -33,15 +34,20 @@ final class Store: @unchecked Sendable {
   }
 
   /// Cất một ảnh vừa chụp. Mỗi ảnh có giờ nhận riêng nên hai ảnh trùng tên không đè nhau.
-  func keep(_ data: Data, event: String, name: String) throws {
+  @discardableResult
+  func keep(_ data: Data, event: String, name: String) throws -> Shot {
     try lock.withLock {
       lastAt = max(lastAt + 1, Store.now())
-      try write(data, event: event, file: "\(lastAt)~\(Store.clean(name))")
+      let file = "\(lastAt)~\(Store.clean(name))"
+      try write(data, event: event, file: file)
+      return Shot(file: dir.appendingPathComponent(event).appendingPathComponent(file), event: event, name: Store.clean(name), at: lastAt)
     }
   }
 
   /// Ảnh có sẵn: giữ giờ chụp của ảnh, để chọn lại lần nữa máy chủ biết là ảnh cũ. Trả về false nếu ảnh đã nằm trong hàng chờ.
-  func keep(_ data: Data, event: String, name: String, at: Int) throws -> Bool {
+  func keep(_ data: Data, event: String, name: String, at: Int) throws -> Bool { try place(data, event: event, name: name, at: at) != nil }
+
+  func place(_ data: Data, event: String, name: String, at: Int) throws -> Shot? {
     try lock.withLock {
       var at = at
       while true {
@@ -49,11 +55,23 @@ final class Store: @unchecked Sendable {
         let to = dir.appendingPathComponent(event).appendingPathComponent(file)
         guard let size = Store.size(to) else {
           try write(data, event: event, file: file)
-          return true
+          return Shot(file: to, event: event, name: Store.clean(name), at: at)
         }
-        if size == data.count { return false }
+        if size == data.count { return nil }
         at += 1
       }
+    }
+  }
+
+  /// Nhận ảnh từ kho khác (ảnh chờ chỉnh) kèm mức chỉnh, bằng cách đổi chỗ file nên ảnh luôn nằm trọn ở một trong hai kho.
+  func accept(_ s: Shot, tone: Tone?) throws {
+    if let tone, tone.isOn { try tone.attach(to: s.file) }
+    try lock.withLock {
+      let d = dir.appendingPathComponent(s.event)
+      try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+      var at = s.at
+      while Store.size(d.appendingPathComponent("\(at)~\(s.name)")) != nil { at += 1 }
+      try FileManager.default.moveItem(at: s.file, to: d.appendingPathComponent("\(at)~\(s.name)"))
     }
   }
 

@@ -4,6 +4,7 @@ struct SettingsView: View {
   @Environment(Model.self) private var model
   @State private var help = false
   @State private var leaving = false
+  @State private var tuning = false
 
   private static let sizes = [(0, "Ảnh gốc, giữ nguyên chất lượng"), (4000, "Cạnh dài 4000, in đẹp tới khổ A3"), (3000, "Cạnh dài 3000, in đẹp tới khổ A4"), (2048, "Cạnh dài 2048, chỉ để xem và đăng mạng")]
 
@@ -17,6 +18,19 @@ struct SettingsView: View {
         }
       } label: { Text("Cỡ ảnh: \(model.side == 0 ? "Gốc" : String(model.side))") }.buttonStyle(Big())
       Button("Cách đặt máy ảnh") { help = true }.buttonStyle(Big())
+      head("Chỉnh ảnh sau khi chụp")
+      Menu {
+        Picker("Chỉnh ảnh sau khi chụp", selection: Binding { model.retouching } set: { model.retouch($0) }) {
+          ForEach(Model.Retouching.allCases, id: \.self) { Text(Self.ways[$0]!).tag($0) }
+        }
+      } label: { Text("Chỉnh ảnh: \(Self.ways[model.retouching]!)") }.buttonStyle(Big())
+      switch model.retouching {
+      case .off: note("Sáng, tối, ấm, lạnh, mịn da, son môi và má hồng. Đang tắt: ảnh lên web đúng như lúc chụp.")
+      case .auto:
+        Button("Đặt mức chỉnh") { tuning = true }.buttonStyle(Big(main: !model.tone.isOn))
+        note(model.tone.isOn ? "Mọi ảnh mới được chỉnh theo mức đã đặt rồi tự lên web. Ảnh trong thẻ máy ảnh và trong ứng dụng Ảnh giữ nguyên." : "Chưa đặt mức nào nên ảnh vẫn lên web đúng như lúc chụp.")
+      case .each: note("Ảnh mới nằm ở mục Chờ chỉnh trong tab Chụp. Bạn chỉnh rồi bấm gửi thì ảnh mới lên web.")
+      }
       head("Khác")
       ShareLink(item: diary, subject: Text("Nhật ký RonBooth")) { Text("Gửi nhật ký lỗi") }.buttonStyle(Big())
       Button("Đăng xuất") { leaving = true }.buttonStyle(Big())
@@ -24,11 +38,16 @@ struct SettingsView: View {
     }
     .toolbar(.hidden, for: .navigationBar)
     .sheet(isPresented: $help) { HelpView() }
+    .fullScreenCover(isPresented: $tuning) { RetouchView(start: nil) }
     .alert("Đăng xuất?", isPresented: $leaving) {
       Button("Huỷ", role: .cancel) {}
       Button("Đăng xuất", role: .destructive) { model.signOut() }
     } message: { if model.waitingAll > 0 { Text("Còn \(model.waitingAll) ảnh chưa lên web. Ảnh được giữ trong máy và lên tiếp khi bạn đăng nhập lại.") } }
   }
+
+  private static let ways: [Model.Retouching: String] = [.off: "Tắt", .auto: "Tự chỉnh mọi ảnh", .each: "Xem và chỉnh từng tấm"]
+
+  private func note(_ s: String) -> some View { Text(s).font(.footnote).foregroundStyle(Look.soft) }
 
   private func head(_ s: String) -> some View { Text(s).font(.subheadline.weight(.semibold)).foregroundStyle(Look.soft).padding(.top, 12) }
 

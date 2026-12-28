@@ -299,7 +299,7 @@ struct CameraView: View {
     .onDisappear { camera.stop() }
   }
 
-  private var count: String { model.waiting > 0 ? "\(model.sent) đã lên web, \(model.waiting) đang gửi" : "\(model.sent) đã lên web" }
+  private var count: String { "\(model.sent) đã lên web" + (model.waiting > 0 ? ", \(model.waiting) đang gửi" : "") + (model.desk.isEmpty ? "" : ", \(model.desk.count) chờ chỉnh") }
 
   private func name(_ z: CGFloat) -> String { (z == z.rounded() ? String(Int(z)) : String(format: "%.1f", z).replacingOccurrences(of: ".", with: ",")) + "x" }
 

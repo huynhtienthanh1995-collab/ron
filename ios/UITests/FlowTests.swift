@@ -169,6 +169,64 @@ final class FlowTests: XCTestCase {
     tap("Đóng")
   }
 
+  /// Chỉnh từng tấm rồi mới gửi, sau đó tự chỉnh mọi ảnh.
+  func testRetouch() {
+    start("Chinh anh")
+    tab("Cài đặt")
+    tap("Chỉnh ảnh: Tắt")
+    tap("Xem và chỉnh từng tấm")
+    see("Chỉnh ảnh: Xem và chỉnh")
+    photo("cai-dat-chinh")
+    tab("Chụp")
+    tap("Chụp bằng")
+    let shutter = app.buttons["Chụp ảnh"]
+    XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+    for _ in 0..<3 {
+      shutter.tap()
+      Thread.sleep(forTimeInterval: 0.8)
+    }
+    see("0 đã lên web, 3 chờ chỉnh")
+    tap("Đóng camera")
+    see("Chờ chỉnh: 3 ảnh")
+    see("0 đang chờ gửi")
+    photo("cho-chinh")
+    tap("Chỉnh và gửi")
+    see("Ảnh đang chỉnh")
+    app.sliders["Sáng / tối"].adjust(toNormalizedSliderPosition: 0.8)
+    app.sliders["Ấm / lạnh"].adjust(toNormalizedSliderPosition: 0.7)
+    Thread.sleep(forTimeInterval: 1.5)
+    photo("chinh-mau")
+    tap("Da và trang điểm")
+    see("Không thấy khuôn mặt")
+    photo("chinh-da")
+    tap("Gửi lên web")
+    see("Chỉnh ảnh, còn 2 tấm")
+    tap("Bỏ ảnh này")
+    answer("Bỏ ảnh")
+    see("Chỉnh ảnh, còn 1 tấm")
+    tap("Gửi lên web")
+    see("2 đã lên web", 60)
+    see("0 đang chờ gửi", 60)
+
+    tab("Cài đặt")
+    tap("Chỉnh ảnh: Xem và chỉnh")
+    tap("Tự chỉnh mọi ảnh")
+    tap("Đặt mức chỉnh")
+    see("Ảnh đang chỉnh")
+    photo("muc-chung")
+    app.sliders["Ấm / lạnh"].adjust(toNormalizedSliderPosition: 0.2)
+    tap("Lưu mức này")
+    see("Mọi ảnh mới được chỉnh")
+    tab("Chụp")
+    tap("Chụp bằng")
+    XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+    shutter.tap()
+    see("3 đã lên web", 60)
+    tap("Đóng camera")
+    see("0 đang chờ gửi", 60)
+    photo("da-tu-chinh")
+  }
+
   /// Ảnh có sẵn trong thư viện là loại HEIC.
   func testPick() {
     start("Chon anh")

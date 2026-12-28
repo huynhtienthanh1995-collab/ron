@@ -11,12 +11,24 @@ struct ShootView: View {
   @State private var code: Code?
   @State private var login = false
   @State private var doomed: String?
+  @State private var draft: Store.Shot?
 
   var body: some View {
     Page(wide: true) {
       if let e = model.event {
         Text(e.title).font(.title2.bold())
         card
+        if !model.desk.isEmpty {
+          Text("Chờ chỉnh: \(model.desk.count) ảnh").font(.headline).padding(.top, 6)
+          ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 6) {
+              ForEach(model.desk, id: \.key) { s in
+                Button { draft = s } label: { DraftTile(file: s.file).frame(width: 132, height: 88) }.buttonStyle(.plain).accessibilityLabel("Chờ chỉnh \(s.name)")
+              }
+            }
+          }.frame(height: 88)
+          Button("Chỉnh và gửi") { draft = model.desk.first }.buttonStyle(Big(main: true))
+        }
         controls(e)
         if !model.recent.isEmpty {
           Text("Vừa lên web").font(.subheadline.weight(.semibold)).foregroundStyle(Look.soft).padding(.top, 6)
@@ -31,6 +43,7 @@ struct ShootView: View {
     .toolbar(.hidden, for: .navigationBar)
     .fullScreenCover(isPresented: $camera) { CameraView() }
     .fullScreenCover(item: $code) { CodeView(code: $0) }
+    .fullScreenCover(item: $draft) { RetouchView(start: $0) }
     .sheet(isPresented: $login) { LoginView(again: true) }
     .photosPicker(isPresented: $picker, selection: $chosen, maxSelectionCount: 200, matching: .images, preferredItemEncoding: .current)
     .onChange(of: chosen) {
@@ -131,6 +144,14 @@ struct Picked: Transferable {
     FileRepresentation(importedContentType: .image) { f in
       Picked(data: try Data(contentsOf: f.file), name: f.file.lastPathComponent)
     }
+  }
+}
+
+private struct DraftTile: View {
+  let file: URL
+  @State private var image: UIImage?
+  var body: some View {
+    Tile(image: image).task(id: file) { if let c = try? await Retouch.work({ Images.quick(file, 320) }) { image = UIImage(cgImage: c) } }
   }
 }
 
