@@ -56,6 +56,25 @@ const tap = async (text) => {
   const m = (await see(re)).match(re)
   adb('shell', 'input', 'tap', String((+m[1] + +m[3]) >> 1), String((+m[2] + +m[4]) >> 1))
 }
+const box = (w, desc) => w.match(new RegExp(`content-desc="${desc}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`))
+/** Kéo màn hình lên tới khi thấy `re`. */
+const reach = async (re) => {
+  for (let i = 0; i < 6; i++) {
+    let w = ''
+    try { w = words() } catch { /* màn hình đang động */ }
+    if (re.test(w)) return w
+    adb('shell', 'input', 'swipe', '540', '1850', '540', '1450', '400')
+    await sleep(800)
+  }
+  throw new Error(`không kéo tới được ${re}:\n${words()}`)
+}
+/** Đặt thanh chỉnh ở tỉ lệ `part` của bề ngang. */
+const slide = async (name, part) => {
+  const m = box(await reach(new RegExp(`content-desc="${name}"`)), name)
+  const pad = 42
+  adb('shell', 'input', 'tap', String(Math.round(+m[1] + pad + (+m[3] - +m[1] - 2 * pad) * part)), String((+m[2] + +m[4]) >> 1))
+  await sleep(700)
+}
 const open = () => adb('shell', 'am', 'start', '-W', '-n', `${pkg}/.MainActivity`)
 
 let code = 1
@@ -251,6 +270,80 @@ try {
   }
   await tap('Cưới Lan Minh')
   await see('Đang chờ máy ảnh')
+
+  // Chỉnh ảnh sau khi chụp. Ảnh mẫu có ba người do AI tạo.
+  const people = path.join(import.meta.dirname, '../../server/ai-nguoi-mau.jpg')
+  const web = async (name) => {
+    const { items } = await api('shots', { event: id }, token)
+    const f = path.join(tmp, name)
+    fs.writeFileSync(f, Buffer.from(await (await fetch(`http://127.0.0.1:${port}/a/${items.find((i) => i.name === name).id}/goc.jpg`)).arrayBuffer()))
+    return f
+  }
+  const mean = (...a) => Number(execFileSync('convert', [...a, '-format', '%[fx:mean]', 'info:'], { encoding: 'utf8' }))
+  const mode = async (now, to) => {
+    await tap('C(?:ài đặt|ó bản mới)"')
+    await tap(`Chỉnh ảnh sau khi chụp: ${now}`)
+    await sleep(500)
+    shot('chon-cach-chinh')
+    await tap(`${to}"`)
+  }
+  await mode('Tắt', 'Xem và chỉnh từng tấm')
+  await see('sau khi chụp: Xem')
+  await tap('Chụp"')
+  await tap('Chụp bằng điện thoại')
+  await sleep(4000)
+  gallery(people, `${dcim}/NGUOI_1.jpg`)
+  await sleep(6000)
+  open()
+  await see('Chờ chỉnh: 1 ảnh')
+  if ((await count()) !== 5) throw new Error('ảnh chờ chỉnh mà đã lên web')
+  shot('cho-chinh')
+  await tap('Chờ chỉnh: 1 ảnh')
+  await see('1 ảnh chưa lên web')
+  await tap('NGUOI_1.jpg')
+  await see('Kéo các thanh')
+  await slide('Sáng / tối', 0.75)
+  await see(/Sáng \/ tối: \+\d/)
+  await slide('Mịn da', 0.6)
+  await slide('Son môi', 0.8)
+  await see('Trang điểm 3 người')
+  await sleep(1000)
+  shot('chinh-tung-tam')
+  await tap('Gửi lên web')
+  await arrive(6)
+  const lit = mean(await web('NGUOI_1.jpg')) - mean(people)
+  console.log(`sáng thêm ${lit}`)
+  if (!(lit > 0.03)) throw new Error('ảnh gửi lên chưa được chỉnh sáng')
+
+  await mode('Xem', 'Tự chỉnh mọi ảnh')
+  await see('Mức chỉnh cho mọi ảnh')
+  await reach(/text="Về ảnh gốc"/)
+  await tap('Về ảnh gốc"')
+  adb('shell', 'input', 'swipe', '540', '1450', '540', '2000', '200')
+  await sleep(800)
+  await slide('Son môi', 1)
+  await reach(/text="Đỏ"/)
+  await tap('Đỏ"')
+  await see('Trang điểm 3 người')
+  await sleep(1000)
+  shot('tu-chinh')
+  await tap('Lưu mức này')
+  await see('Đặt mức chỉnh')
+  shot('cai-dat-chinh')
+  gallery(people, `${dcim}/NGUOI_2.jpg`)
+  await arrive(7)
+  // Chỉ môi đổi màu: phần khác biệt có thật nhưng rất nhỏ so với cả ảnh.
+  const part = mean(people, await web('NGUOI_2.jpg'), '-compose', 'difference', '-composite', '-colorspace', 'gray', '-threshold', '8%')
+  console.log(`phần ảnh đổi vì son: ${part}`)
+  if (!(part > 0.00005 && part < 0.02)) throw new Error('son môi tô sai chỗ')
+  for (const d of ['hang', 'tu-chinh', 'cho-chinh']) {
+    const still = inApp(`ls files/${d}/${id}`).trim()
+    if (still) throw new Error(`còn sót trong ${d}: ${still}`)
+  }
+  await tap('Chụp"')
+  await tap('Ngừng lấy')
+  await see('Đang chờ máy ảnh')
+
   await update()
   await see('Chưa cập nhật được')
   await tap('Đóng')
@@ -279,7 +372,7 @@ try {
   shot('da-cap-nhat')
   const crash = adb('logcat', '-d', '-b', 'crash')
   if (crash.includes(pkg)) throw new Error(crash)
-  console.log('Đạt: ảnh lên khi tắt màn hình và sau khi app bị tắt, mã QR quét được, lấy được ảnh chụp và ảnh chọn trong điện thoại')
+  console.log('Đạt: chỉnh ảnh, ảnh lên khi tắt màn hình và sau khi app bị tắt, mã QR quét được, lấy được ảnh chụp và ảnh chọn trong điện thoại')
   code = 0
 } catch (e) {
   console.error(e)

@@ -53,18 +53,18 @@ public class MainActivity extends Activity {
   private ScrollView scroll;
   private JSONObject event;
   /** Tăng khi đổi màn hình, để kết quả tải chậm của màn trước không chen vào. */
-  private int turn;
+  private volatile int turn;
   private Runnable draw;
   private boolean asked;
-  /** Thùng rác là màn con của tab Ảnh. */
-  private boolean trash;
+  /** Nút lùi của màn con (Thùng rác, Chờ chỉnh, chỉnh ảnh); null khi đang ở màn chính của tab. */
+  private Runnable back;
   private static final int SHOOT = 0, PHOTOS = 1, EVENTS = 2, SETTINGS = 3;
   private static final String[] TABS = {"Chụp", "Ảnh", "Sự kiện", "Cài đặt"};
   private static final int[] ICONS = {R.drawable.tab_chup, R.drawable.tab_anh, R.drawable.tab_su_kien, R.drawable.tab_cai_dat};
   private int tab = -1;
-  private LinearLayout bar, foot;
-  private static final int ASK_NOTE = 1, ASK_PHOTOS = 2, PICK = 3;
-  private final ExecutorService loader = Executors.newFixedThreadPool(3);
+  private LinearLayout bar, top, foot;
+  private static final int ASK_NOTE = 1, ASK_PHOTOS = 2, PICK = 3, SAMPLE = 4;
+  private final ExecutorService loader = Executors.newFixedThreadPool(3), painter = Executors.newSingleThreadExecutor();
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -87,6 +87,12 @@ public class MainActivity extends Activity {
     page.setOrientation(LinearLayout.VERTICAL);
     page.setPadding(dp(20), dp(20), dp(20), dp(40));
     scroll.addView(page);
+    // Phần đứng yên phía trên: ảnh xem thử vẫn thấy khi kéo xuống các thanh chỉnh.
+    top = new LinearLayout(this);
+    top.setOrientation(LinearLayout.VERTICAL);
+    top.setPadding(dp(20), dp(12), dp(20), dp(4));
+    top.setVisibility(View.GONE);
+    root.addView(top, new LinearLayout.LayoutParams(-1, -2));
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     foot = new LinearLayout(this);
     foot.setPadding(dp(16), dp(8), dp(16), dp(8));
@@ -123,7 +129,7 @@ public class MainActivity extends Activity {
     };
     ShootService.screen.run();
     if (prefs().getString("token", null) != null) Updater.maybe(this);
-    if (!ShootService.isShooting() && prefs().getString("token", null) != null && !ShootService.store(this).all().isEmpty()) ShootService.start(this, null, null);
+    if (!ShootService.isShooting() && prefs().getString("token", null) != null && sending(null) > 0) ShootService.start(this, null, null);
   }
 
   @Override protected void onStop() {
@@ -133,6 +139,7 @@ public class MainActivity extends Activity {
 
   @Override protected void onDestroy() {
     loader.shutdownNow();
+    painter.shutdownNow();
     super.onDestroy();
   }
 
@@ -142,7 +149,7 @@ public class MainActivity extends Activity {
   }
 
   @Override public void onBackPressed() {
-    if (trash) go(PHOTOS);
+    if (back != null) back.run();
     else if (tab == EVENTS || tab < 0) super.onBackPressed();
     else go(EVENTS);
   }
@@ -253,7 +260,9 @@ public class MainActivity extends Activity {
   private void clear() {
     turn++;
     draw = null;
-    trash = false;
+    back = null;
+    top.removeAllViews();
+    top.setVisibility(View.GONE);
     foot.removeAllViews();
     foot.setVisibility(View.GONE);
     page.removeAllViews();
@@ -358,8 +367,8 @@ public class MainActivity extends Activity {
     add(page, button("Tải lại danh sách", false, new Runnable() { @Override public void run() { eventsView(); } }), 20);
     draw = new Runnable() {
       @Override public void run() {
-        int n = ShootService.store(MainActivity.this).all().size();
-        left.setText(n > 0 ? n + " ảnh đang chờ lên web." : "");
+        int n = sending(null), hand = ShootService.desk(MainActivity.this).wait.all().size();
+        left.setText((n > 0 ? n + " ảnh đang chờ lên web. " : "") + (hand > 0 ? hand + " ảnh chờ bạn chỉnh." : ""));
       }
     };
     draw.run();
@@ -494,6 +503,7 @@ public class MainActivity extends Activity {
     final Button go = add(page, button("Bắt đầu chụp", true, new Runnable() {
       @Override public void run() { ShootService.start(MainActivity.this, id, title); }
     }), 12);
+    final Button desk = add(page, button("", true, new Runnable() { @Override public void run() { waitView(e); } }), 12);
     final Button retry = add(page, button("Thử lại ảnh lỗi", false, new Runnable() { @Override public void run() { ShootService.retry(); } }), 10);
     final Button relog = add(page, button("Đăng nhập lại", true, new Runnable() { @Override public void run() { loginView(""); } }), 10);
     final Button phone = button("Chụp bằng điện thoại", false, new Runnable() { @Override public void run() { phoneShoot(); } });
@@ -544,7 +554,7 @@ public class MainActivity extends Activity {
             case WAITING:
               if (ShootService.phone) {
                 head.setText("Đang chụp bằng điện thoại");
-                say.setText("Ảnh mới chụp trong app Camera tự lên album này, kể cả ảnh không liên quan. Chụp xong hãy bấm Ngừng lấy ảnh điện thoại.");
+                say.setText("Ảnh mới chụp trong app Camera " + (ShootService.mode(MainActivity.this) == Desk.EACH ? "vào Chờ chỉnh, " : "tự lên album này, ") + "kể cả ảnh không liên quan. Chụp xong hãy bấm Ngừng lấy ảnh điện thoại.");
                 line = GOOD;
                 break;
               }
@@ -561,10 +571,11 @@ public class MainActivity extends Activity {
           stop.setVisibility(on ? View.VISIBLE : View.GONE);
           phoneOff.setVisibility(on && ShootService.phone ? View.VISIBLE : View.GONE);
           phone.setText(on && ShootService.phone ? "Mở camera" : "Chụp bằng điện thoại");
-          int wait = 0;
-          for (Store.Shot x : ShootService.store(MainActivity.this).all()) if (x.event.equals(id)) wait++;
+          int wait = sending(id), hand = waiting(id).size();
+          desk.setVisibility(hand > 0 ? View.VISIBLE : View.GONE);
+          desk.setText("Chờ chỉnh: " + hand + " ảnh");
           int sent = same ? ShootService.sent : 0;
-          num[0].setText(String.valueOf(Math.max(same ? ShootService.got : 0, Math.max(sent, wait))));
+          num[0].setText(String.valueOf(Math.max(same ? ShootService.got : 0, Math.max(sent, wait + hand))));
           num[1].setText(String.valueOf(sent));
           num[2].setText(String.valueOf(wait));
           long speed = wait > 0 ? ShootService.speed() : 0;
@@ -576,6 +587,7 @@ public class MainActivity extends Activity {
           if (same && s != ShootService.State.WAITING && ShootService.phone) say.add("Đang lấy cả ảnh chụp bằng điện thoại.");
           if (ShootService.picking > 0) say.add("Đang chép " + ShootService.picking + " ảnh từ điện thoại…");
           if (ShootService.pickFailed > 0) say.add(ShootService.pickFailed + " ảnh trong điện thoại không lấy được: " + ShootService.pickError);
+          if (same && ShootService.unedited > 0) say.add(ShootService.unedited + " ảnh không chỉnh được nên đã gửi như lúc chụp.");
           if (same && ShootService.trashed > 0) say.add(ShootService.trashed + " ảnh đã bị xoá khỏi album trước đó nên không lên lại. Tài khoản chính lấy lại được trong Thùng rác, ở tab Ảnh.");
           if (ShootService.login) say.add("Phiên đăng nhập đã hết. Ảnh vẫn được giữ trong điện thoại, đăng nhập lại thì tự lên tiếp.");
           else if (wait > 0 && ShootService.trouble != null) say.add(ShootService.trouble);
@@ -604,6 +616,424 @@ public class MainActivity extends Activity {
     };
     draw.run();
     if (start && !ShootService.isShooting()) ShootService.start(this, id, title);
+  }
+
+  /** Số ảnh app còn phải chỉnh và gửi, của một sự kiện hoặc tất cả khi null. */
+  private int sending(String event) {
+    Desk d = ShootService.desk(this);
+    int n = 0;
+    for (Store s : new Store[] {d.out, d.auto}) for (Store.Shot x : s.all()) if (event == null || x.event.equals(event)) n++;
+    return n;
+  }
+
+  // ---------- Chỉnh ảnh sau khi chụp ----------
+  private static final String[] MODES = {"Tắt", "Tự chỉnh mọi ảnh", "Xem và chỉnh từng tấm"};
+
+  private void modes() {
+    new AlertDialog.Builder(this).setTitle("Chỉnh ảnh sau khi chụp").setSingleChoiceItems(MODES, ShootService.mode(this), new DialogInterface.OnClickListener() {
+      @Override public void onClick(DialogInterface d, int i) {
+        prefs().edit().putInt("chinh", i).apply();
+        d.dismiss();
+        settingsView();
+        if (i == Desk.AUTO) editView(null, null);
+        toast(i == Desk.OFF ? "Ảnh mới gửi lên như lúc chụp." : i == Desk.AUTO ? "Đặt mức chỉnh, từ giờ ảnh mới tự được chỉnh rồi gửi lên." : "Ảnh mới sẽ nằm ở Chờ chỉnh trong tab Chụp, chưa lên web tới khi bạn gửi.");
+      }
+    }).setNegativeButton("Đóng", null).show();
+  }
+
+  /** Ảnh chờ người dùng chỉnh trong một sự kiện, cũ trước. */
+  private List<Store.Shot> waiting(String event) {
+    List<Store.Shot> out = new ArrayList<Store.Shot>();
+    for (Store.Shot s : ShootService.desk(this).wait.all()) if (s.event.equals(event)) out.add(s);
+    return out;
+  }
+
+  private void waitView(final JSONObject e) {
+    open(SHOOT);
+    back = new Runnable() { @Override public void run() { shootView(e, false); } };
+    add(page, text("Chờ chỉnh", 24, INK, true), 8);
+    final TextView say = add(page, text("", 15, SOFT, false), 6);
+    final GridLayout grid = new GridLayout(this);
+    grid.setColumnCount(3);
+    add(page, grid, 12);
+    add(page, button("Quay lại", false, back), 12);
+    draw = new Runnable() {
+      private String shown = "";
+      @Override public void run() {
+        List<Store.Shot> all = waiting(e.optString("id"));
+        StringBuilder key = new StringBuilder();
+        for (Store.Shot s : all) key.append(s.file.getName()).append('/');
+        if (key.toString().equals(shown) && !all.isEmpty()) return;
+        shown = key.toString();
+        say.setText(all.isEmpty() ? "Không còn ảnh nào chờ chỉnh." : all.size() + " ảnh chưa lên web. Bấm vào ảnh để chỉnh rồi gửi." + (all.size() > 60 ? " Màn này chỉ hiện 60 ảnh mới nhất." : ""));
+        grid.removeAllViews();
+        for (int i = all.size() - 1; i >= Math.max(0, all.size() - 60); i--) {
+          final Store.Shot s = all.get(i);
+          final ImageView v = tile(grid, side(), s.name);
+          v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { editView(e, s); } });
+          small(v, s.file, 360);
+        }
+      }
+    };
+    draw.run();
+  }
+
+  /** Đọc ảnh trong máy ở luồng phụ rồi đặt vào ô. */
+  private void small(final ImageView to, final java.io.File f, final int size) {
+    final int mine = turn;
+    loader.execute(new Runnable() {
+      @Override public void run() {
+        if (mine != turn) return;
+        try {
+          final Bitmap b = Images.open(f, size);
+          runOnUiThread(new Runnable() { @Override public void run() { if (mine == turn) to.setImageBitmap(b); } });
+        } catch (RuntimeException | OutOfMemoryError x) {
+          // Ảnh vừa được gửi đi, hoặc file hỏng.
+        }
+      }
+    });
+  }
+
+  /** Ảnh xem thử của màn chỉnh. Các số liệu ảnh chỉ đổi ở luồng vẽ. */
+  private static final class Proof {
+    Tune t;
+    ImageView view;
+    TextView say;
+    int[] pixels;
+    int w, h;
+    Bitmap original;
+    List<Face> faces;
+    boolean blind, running, again;
+  }
+
+  /** Chỉnh một ảnh, hoặc đặt mức chung khi `shot` là null. */
+  private void editView(final JSONObject e, final Store.Shot shot) {
+    open(shot == null ? SETTINGS : SHOOT);
+    final boolean common = shot == null;
+    back = new Runnable() {
+      @Override public void run() {
+        if (common) settingsView();
+        else waitView(e);
+      }
+    };
+    final Proof p = new Proof();
+    p.t = ShootService.tune(this);
+    final int many = common ? 0 : waiting(shot.event).size();
+    top.setVisibility(View.VISIBLE);
+    add(top, text(common ? "Mức chỉnh cho mọi ảnh" : "Chỉnh ảnh", 20, INK, true), 0);
+    p.view = new ImageView(this);
+    p.view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    p.view.setContentDescription("Ảnh xem thử");
+    p.view.setBackgroundColor(CARD);
+    LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1, getResources().getDisplayMetrics().heightPixels * 34 / 100);
+    box.topMargin = dp(10);
+    top.addView(p.view, box);
+    p.say = add(top, text("Đang mở ảnh…", 14, SOFT, false), 6);
+    final Button compare = button("Giữ để xem ảnh gốc", false, new Runnable() { @Override public void run() { } });
+    compare.setOnTouchListener(new View.OnTouchListener() {
+      @Override public boolean onTouch(View v, android.view.MotionEvent m) {
+        if (m.getAction() == android.view.MotionEvent.ACTION_DOWN && p.original != null) p.view.setImageBitmap(p.original);
+        if (m.getAction() == android.view.MotionEvent.ACTION_UP || m.getAction() == android.view.MotionEvent.ACTION_CANCEL) render(p);
+        return false;
+      }
+    });
+    final List<Runnable> sync = new ArrayList<Runnable>();
+    slider(p, sync, "Sáng / tối", -100, 100, 5, new Level() {
+      @Override public int get() { return p.t.light; }
+      @Override public void set(int v) { p.t.light = v; }
+    });
+    slider(p, sync, "Ấm / lạnh", -100, 100, 5, new Level() {
+      @Override public int get() { return p.t.warm; }
+      @Override public void set(int v) { p.t.warm = v; }
+    });
+    slider(p, sync, "Mịn da", 0, 10, 1, new Level() {
+      @Override public int get() { return p.t.smooth; }
+      @Override public void set(int v) { p.t.smooth = v; }
+    });
+    slider(p, sync, "Son môi", 0, 100, 5, new Level() {
+      @Override public int get() { return p.t.lips; }
+      @Override public void set(int v) { p.t.lips = v; }
+    });
+    slider(p, sync, "Má hồng", 0, 100, 5, new Level() {
+      @Override public int get() { return p.t.blush; }
+      @Override public void set(int v) { p.t.blush = v; }
+    });
+    LinearLayout shades = new LinearLayout(this);
+    for (int i = 0; i < Tune.SHADES.length; i++) {
+      final int mine = i;
+      final Button b = button(Tune.SHADE_NAMES[i], false, new Runnable() {
+        @Override public void run() {
+          p.t.shade = mine;
+          for (Runnable r : sync) r.run();
+          render(p);
+        }
+      });
+      b.setTextSize(15);
+      LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(0, -2, 1);
+      at.setMargins(dp(3), 0, dp(3), 0);
+      shades.addView(b, at);
+      sync.add(new Runnable() {
+        @Override public void run() {
+          b.setBackground(box(0xff000000 | Tune.LIP[mine], p.t.shade == mine ? INK : 0));
+          b.setText((p.t.shade == mine ? "✓ " : "") + Tune.SHADE_NAMES[mine]);
+        }
+      });
+    }
+    add(page, shades, 10);
+    add(page, text(common ? "Tự chỉnh thì mọi người trong ảnh đều được trang điểm. Muốn chọn từng người, dùng Xem và chỉnh từng tấm." : "Chạm vào một mặt trong ảnh để không trang điểm người đó.", 14, SOFT, false), 10);
+    add(top, compare, 6);
+    add(page, button("Về ảnh gốc", false, new Runnable() {
+      @Override public void run() {
+        p.t = new Tune();
+        for (Runnable r : sync) r.run();
+        render(p);
+      }
+    }), 10);
+    for (Runnable r : sync) r.run();
+
+    foot.setVisibility(View.VISIBLE);
+    if (common) {
+      add(page, button("Chọn ảnh khác để xem thử", false, new Runnable() { @Override public void run() { pickOne(); } }), 10);
+      foot.addView(button("Lưu mức này", true, new Runnable() {
+        @Override public void run() {
+          prefs().edit().putString("muc", p.t.write()).apply();
+          settingsView();
+          toast("Đã lưu mức chỉnh.");
+        }
+      }), new LinearLayout.LayoutParams(-1, -2));
+    } else {
+      if (many > 1) add(page, button("Gửi cả " + many + " ảnh với mức này", false, new Runnable() { @Override public void run() { sendEdited(e, waiting(shot.event), p.t, null); } }), 10);
+      add(page, button("Bỏ ảnh này", false, new Runnable() {
+        @Override public void run() {
+          new AlertDialog.Builder(MainActivity.this).setTitle("Bỏ ảnh này?").setMessage("Ảnh sẽ không lên web. Ảnh trên thẻ nhớ máy ảnh hoặc trong thư viện điện thoại không bị xoá.").setNegativeButton("Huỷ", null).setPositiveButton("Bỏ ảnh", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+              ShootService.desk(MainActivity.this).drop(shot);
+              nextEdit(e);
+            }
+          }).show();
+        }
+      }), 10).setTextColor(BAD);
+      foot.addView(button("Gửi lên web", true, new Runnable() { @Override public void run() { sendEdited(e, java.util.Collections.singletonList(shot), p.t, p.t.skip); } }), new LinearLayout.LayoutParams(-1, -2));
+      p.view.setOnTouchListener(new View.OnTouchListener() {
+        @Override public boolean onTouch(View v, android.view.MotionEvent m) {
+          if (m.getAction() == android.view.MotionEvent.ACTION_UP) toggle(p, m.getX(), m.getY());
+          return true;
+        }
+      });
+    }
+
+    final java.io.File file = common ? Images.sample(this) : shot.file;
+    final int mine = turn;
+    painter.execute(new Runnable() {
+      @Override public void run() {
+        if (mine != turn) return;
+        try {
+          if (common && !file.exists()) copy(getAssets().open("mau.jpg"), file);
+          Bitmap big = Images.open(file, FaceFinder.SIDE);
+          FaceFinder f = TfNet.finder(MainActivity.this);
+          p.blind = f == null;
+          final Bitmap b = Bitmap.createScaledBitmap(big, Math.max(1, big.getWidth() * 5 / 8), Math.max(1, big.getHeight() * 5 / 8), true);
+          p.w = b.getWidth();
+          p.h = b.getHeight();
+          p.pixels = new int[p.w * p.h];
+          b.getPixels(p.pixels, 0, p.w, 0, 0, p.w, p.h);
+          p.original = b;
+          runOnUiThread(new Runnable() { @Override public void run() { if (mine == turn) render(p); } });
+          p.faces = f == null ? new ArrayList<Face>() : Images.faces(f, big);
+          runOnUiThread(new Runnable() { @Override public void run() { if (mine == turn) render(p); } });
+        } catch (java.io.IOException | RuntimeException | OutOfMemoryError x) {
+          ShootService.log.add("xem thử: " + x);
+          runOnUiThread(new Runnable() { @Override public void run() { if (mine == turn) p.say.setText("Không mở được ảnh này để xem thử."); } });
+        }
+      }
+    });
+  }
+
+  private interface Level {
+    int get();
+    void set(int v);
+  }
+
+  private void slider(final Proof p, List<Runnable> sync, final String name, final int lo, int hi, final int step, final Level level) {
+    final TextView t = add(page, text(name, 15, INK, false), 10);
+    final android.widget.SeekBar s = new android.widget.SeekBar(this);
+    s.setMax((hi - lo) / step);
+    s.setContentDescription(name);
+    s.setProgressTintList(android.content.res.ColorStateList.valueOf(ACC));
+    s.setThumbTintList(android.content.res.ColorStateList.valueOf(ACC));
+    add(page, s, 2);
+    final Runnable show = new Runnable() {
+      @Override public void run() {
+        int v = level.get();
+        t.setText(name + ": " + (lo < 0 && v > 0 ? "+" : "") + v);
+        s.setProgress((v - lo) / step);
+      }
+    };
+    s.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+      @Override public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) {
+        if (!user) return;
+        level.set(lo + v * step);
+        show.run();
+        render(p);
+      }
+      @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+      @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+    });
+    sync.add(show);
+  }
+
+  /** Vẽ lại ảnh xem thử. Kéo nhanh hơn máy vẽ kịp thì bỏ các mức ở giữa. */
+  private void render(final Proof p) {
+    if (p.pixels == null) return;
+    if (p.running) {
+      p.again = true;
+      return;
+    }
+    p.running = true;
+    p.again = false;
+    final int mine = turn;
+    final Tune t = Tune.read(p.t.write());
+    final List<Face> faces = p.faces;
+    p.say.setText(!t.makeup() ? "Kéo các thanh bên dưới, ảnh đổi theo ngay." : p.blind ? "Điện thoại này chưa nhận được khuôn mặt nên chưa trang điểm được. Các mục khác vẫn dùng được." : faces == null ? "Đang tìm khuôn mặt…" : faces.isEmpty() ? "Không thấy khuôn mặt nào trong ảnh này để trang điểm." : "Trang điểm " + t.chosen(faces).size() + " người trong ảnh.");
+    painter.execute(new Runnable() {
+      @Override public void run() {
+        Bitmap b = null;
+        try {
+          Retouch.Memory m = new Retouch.Memory(p.pixels.clone(), p.w, p.h);
+          Retouch.apply(m, t, faces == null ? new ArrayList<Face>() : t.chosen(faces));
+          b = Bitmap.createBitmap(m.data, p.w, p.h, Bitmap.Config.ARGB_8888);
+        } catch (RuntimeException | OutOfMemoryError x) {
+          ShootService.log.add("xem thử: " + x);
+        }
+        final Bitmap out = b;
+        runOnUiThread(new Runnable() {
+          @Override public void run() {
+            p.running = false;
+            if (mine != turn) return;
+            if (out != null) p.view.setImageBitmap(out);
+            if (p.again) render(p);
+          }
+        });
+      }
+    });
+  }
+
+  /** Chạm vào một mặt: bỏ hoặc bật lại trang điểm cho người đó. */
+  private void toggle(Proof p, float x, float y) {
+    if (p.faces == null || p.faces.isEmpty() || !p.t.makeup()) return;
+    float k = Math.min(p.view.getWidth() / (float) p.w, p.view.getHeight() / (float) p.h);
+    double a = (x - (p.view.getWidth() - p.w * k) / 2) / (p.w * k), b = (y - (p.view.getHeight() - p.h * k) / 2) / (p.h * k);
+    for (Face f : p.faces) {
+      double[] q = f.box();
+      if (a < q[0] || a > q[0] + q[2] || b < q[1] || b > q[1] + q[3]) continue;
+      boolean was = p.t.skips(f);
+      double[] skip = new double[p.t.skip.length + 2];
+      int n = 0;
+      for (int i = 0; i + 1 < p.t.skip.length; i += 2) {
+        double u = p.t.skip[i], v = p.t.skip[i + 1];
+        if (u > q[0] && u < q[0] + q[2] && v > q[1] && v < q[1] + q[3]) continue;
+        skip[n++] = u;
+        skip[n++] = v;
+      }
+      if (!was) {
+        skip[n++] = q[0] + q[2] / 2;
+        skip[n++] = q[1] + q[3] / 2;
+      }
+      p.t.skip = java.util.Arrays.copyOf(skip, n);
+      toast(was ? "Trang điểm lại người này." : "Không trang điểm người này.");
+      render(p);
+      return;
+    }
+  }
+
+  /** Giao ảnh đã chọn mức cho luồng chỉnh. `skip` chỉ có nghĩa với đúng ảnh đang xem. */
+  private void sendEdited(final JSONObject e, final List<Store.Shot> all, Tune t, double[] skip) {
+    final Tune common = Tune.read(t.write());
+    common.skip = new double[0];
+    prefs().edit().putString("muc", common.write()).apply();
+    if (skip != null) common.skip = skip;
+    final String level = common.write();
+    final int mine = turn;
+    new Thread() {
+      @Override public void run() {
+        int bad = 0;
+        Desk desk = ShootService.desk(MainActivity.this);
+        for (Store.Shot s : all) {
+          try {
+            desk.send(s, level);
+          } catch (java.io.IOException x) {
+            ShootService.log.add("gửi ảnh đã chỉnh: " + x);
+            bad++;
+          }
+        }
+        final int left = bad;
+        runOnUiThread(new Runnable() {
+          @Override public void run() {
+            ShootService.edit(MainActivity.this);
+            if (left > 0) toast(left + " ảnh chưa gửi được, vẫn nằm ở Chờ chỉnh. Kiểm tra chỗ trống của điện thoại.");
+            if (mine == turn && !isDestroyed()) nextEdit(e);
+          }
+        });
+      }
+    }.start();
+  }
+
+  /** Mở ảnh chờ kế tiếp, mới nhất trước; hết thì về tab Chụp. */
+  private void nextEdit(JSONObject e) {
+    List<Store.Shot> all = waiting(e.optString("id"));
+    if (all.isEmpty()) shootView(e, false);
+    else editView(e, all.get(all.size() - 1));
+  }
+
+  private void pickOne() {
+    try {
+      startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), SAMPLE);
+    } catch (ActivityNotFoundException x) {
+      toast("Điện thoại này không có app để chọn ảnh.");
+    }
+  }
+
+  private static void copy(java.io.InputStream in, java.io.File to) throws java.io.IOException {
+    java.io.File temp = new java.io.File(to.getPath() + ".chep");
+    try {
+      java.io.OutputStream out = Store.synced(temp);
+      try {
+        byte[] b = new byte[65536];
+        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+      } finally {
+        out.close();
+      }
+    } finally {
+      in.close();
+    }
+    if (!temp.renameTo(to)) throw new java.io.IOException("Không cất được ảnh xem thử.");
+  }
+
+  private void useSample(final Uri from) {
+    new Thread() {
+      @Override public void run() {
+        boolean ok = false;
+        java.io.File temp = new java.io.File(getCacheDir(), "mau");
+        try {
+          copy(getContentResolver().openInputStream(from), temp);
+          Images.sample(MainActivity.this).delete();
+          new Images().sample(MainActivity.this, temp);
+          ok = true;
+        } catch (java.io.IOException | RuntimeException | OutOfMemoryError x) {
+          ShootService.log.add("ảnh xem thử: " + x);
+        } finally {
+          temp.delete();
+        }
+        final boolean good = ok;
+        runOnUiThread(new Runnable() {
+          @Override public void run() {
+            if (isDestroyed()) return;
+            if (good) editView(null, null);
+            else toast("Không mở được ảnh này.");
+          }
+        });
+      }
+    }.start();
   }
 
   // ---------- Cỡ ảnh gửi lên ----------
@@ -716,6 +1146,7 @@ public class MainActivity extends Activity {
   }
 
   @Override protected void onActivityResult(int ask, int result, Intent data) {
+    if (ask == SAMPLE && result == RESULT_OK && data != null && data.getData() != null) useSample(data.getData());
     if (ask != PICK || result != RESULT_OK || data == null) return;
     List<Uri> all = new ArrayList<Uri>();
     ClipData c = data.getClipData();
@@ -938,7 +1369,7 @@ public class MainActivity extends Activity {
 
   private void trashView(final JSONObject e) {
     open(PHOTOS);
-    trash = true;
+    back = new Runnable() { @Override public void run() { go(PHOTOS); } };
     final String id = e.optString("id");
     add(page, text("Thùng rác", 24, INK, true), 8);
     add(page, text(e.optString("title"), 15, SOFT, false), 4);
@@ -998,6 +1429,9 @@ public class MainActivity extends Activity {
     add(page, text("Cài đặt", 26, INK, true), 8);
     add(page, text("Chụp và gửi ảnh", 15, SOFT, true), 20);
     add(page, button("Cỡ ảnh: " + sizeName(prefs().getInt("side", 0)), false, new Runnable() { @Override public void run() { sizes(); } }), 8);
+    final int mode = ShootService.mode(this);
+    add(page, button("Chỉnh ảnh sau khi chụp: " + MODES[mode], false, new Runnable() { @Override public void run() { modes(); } }), 10);
+    if (mode == Desk.AUTO) add(page, button("Đặt mức chỉnh", false, new Runnable() { @Override public void run() { editView(null, null); } }), 10);
     add(page, button("Cách đặt máy ảnh", false, new Runnable() { @Override public void run() { help(); } }), 10);
 
     add(page, text("Cập nhật app", 15, SOFT, true), 24);
@@ -1050,7 +1484,7 @@ public class MainActivity extends Activity {
 
   private void update() {
     // Cài bản mới làm app tắt hẳn, nên không làm khi đang chụp hoặc còn ảnh chưa lên.
-    int wait = ShootService.store(this).all().size();
+    int wait = sending(null);
     if (ShootService.isShooting() || wait > 0) {
       new AlertDialog.Builder(this).setTitle("Chưa cập nhật được lúc này").setMessage(ShootService.isShooting() ? "App đang chụp, cập nhật sẽ làm app tắt. Hãy bấm Dừng chụp ở tab Chụp rồi cập nhật." : "Còn " + wait + " ảnh chưa lên web. Hãy đợi ảnh lên hết rồi cập nhật.").setPositiveButton("Đóng", null).show();
       return;
