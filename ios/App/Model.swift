@@ -63,6 +63,7 @@ final class Model {
   @ObservationIgnored private let net = NWPathMonitor()
   /// Đường mạng lần trước, chỉ đụng tới trong hàng `roads`.
   nonisolated(unsafe) private static var road = ""
+  nonisolated(unsafe) private static var gate: String?
   private static let roads = DispatchQueue(label: "duong-mang")
   @ObservationIgnored private var night = UIBackgroundTaskIdentifier.invalid
   @ObservationIgnored private let prefs = UserDefaults.standard
@@ -100,7 +101,11 @@ final class Model {
       if now == Model.road { return }
       Model.road = now
       Diary.shared.add("đường mạng: " + now)
-      if p.status == .satisfied { Task { await up.wake() } }
+      // Cổng đứng đầu là cổng đang dùng. Mất mạng rồi có lại cũng tính là đổi.
+      let gate = p.status == .satisfied ? "\(p.availableInterfaces.first?.name ?? "") \(p.usesInterfaceType(.other))" : ""
+      let turned = Model.gate != nil && Model.gate != gate
+      Model.gate = gate
+      if p.status == .satisfied { Task { if turned { await up.moved() } else { await up.wake() } } }
     }
     net.start(queue: Model.roads)
     count()

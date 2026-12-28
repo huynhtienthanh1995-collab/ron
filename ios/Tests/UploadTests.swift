@@ -1,4 +1,5 @@
 import ImageIO
+import Network
 import UniformTypeIdentifiers
 import XCTest
 @testable import RonBooth
@@ -154,6 +155,68 @@ final class UploadTests: XCTestCase {
     try await until("có mạng lại") { store.all().isEmpty }
     await up.stop()
     XCTAssertEqual(h.sent, ["mat-mang.JPG"])
+  }
+
+  /// Đứng giữa app và máy chủ. Kết nối mở lúc dead thì nuốt hết, không bao giờ trả lời, như Wi-Fi vừa mất sóng.
+  final class Relay: @unchecked Sendable {
+    let door: NWListener, to: NWEndpoint.Port, queue = DispatchQueue(label: "relay")
+    private var dead = true, held: [NWConnection] = [], count = 0
+    init(_ port: Int) throws {
+      to = NWEndpoint.Port(rawValue: UInt16(port))!
+      door = try NWListener(using: .tcp)
+      door.newConnectionHandler = { [weak self] c in
+        guard let self else { return }
+        held.append(c)
+        c.start(queue: queue)
+        if dead {
+          count += 1
+          return
+        }
+        let far = NWConnection(host: "localhost", port: to, using: .tcp)
+        held.append(far)
+        far.start(queue: queue)
+        pipe(c, far)
+        pipe(far, c)
+      }
+      door.start(queue: queue)
+    }
+    var stuck: Int { queue.sync { count } }
+    func heal() { queue.sync { dead = false } }
+    private func pipe(_ a: NWConnection, _ b: NWConnection) {
+      a.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { d, _, end, e in
+        if let d { b.send(content: d, completion: .contentProcessed { _ in }) }
+        if end || e != nil { b.send(content: nil, isComplete: true, completion: .contentProcessed { _ in }) } else { self.pipe(a, b) }
+      }
+    }
+  }
+
+  @MainActor func testStuck() async throws {
+    try XCTSkipIf(base.isEmpty, "cần máy chủ thử")
+    let token = try await Api(base: base, token: nil).post("login", ["name": "admin", "password": "admin12345", "keep": true])["token"] as! String
+    let event = try await Api(base: base, token: token).post("event", ["action": "create", "title": "Thử đổi mạng"])["id"] as! String
+    // Lần đầu: app biết máy đổi mạng. Lần sau: không ai báo, app phải tự thấy kết nối đứng im.
+    for told in [true, false] {
+      let relay = try Relay(URL(string: base)!.port!)
+      defer { relay.door.cancel() }
+      try await until("mở cổng") { (relay.door.port?.rawValue ?? 0) != 0 }
+      let store = Store(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+      for i in 0..<4 { try store.keep(picture(900 + i, 700), event: event, name: "KET\(told)\(i).JPG") }
+      let h = Heard()
+      let up = Uploader(store: store, api: Api(base: "http://localhost:\(relay.door.port!.rawValue)", token: token), side: 0, patience: told ? 60 : 2) { h.hear($0) }
+      await up.start()
+      try await until("kẹt") { relay.stuck > 0 }
+      try await Task.sleep(for: .milliseconds(500))
+      XCTAssertEqual(h.sent, [])
+      relay.heal()
+      let from = Date()
+      if told { await up.moved() }
+      try await until("gửi lại, báo \(told)") { store.all().isEmpty }
+      print("GUI LAI báo \(told): \(Int(-from.timeIntervalSinceNow * 1000)) ms")
+      if told { XCTAssertLessThan(-from.timeIntervalSinceNow, 6) }
+      await up.stop()
+      XCTAssertEqual(h.sent.count, 4)
+      XCTAssertEqual(h.bad, [:])
+    }
   }
 
   @MainActor func testAddress() {

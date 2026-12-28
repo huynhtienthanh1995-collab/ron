@@ -45,8 +45,19 @@ struct Api {
     try await call("POST", name, "application/json", JSONSerialization.data(withJSONObject: body))
   }
 
-  func send(event: String, id: String, file: String, at: Int, data: Data) async throws -> Json {
-    try await call("POST", "upload?event=\(event)&id=\(id)&file=\(file)&at=\(at)", "application/octet-stream", data)
+  /// Hai lệnh gửi ảnh. Đứng im quá patience giây thì bỏ, để lần sau gửi trên kết nối mới.
+  func begin(_ body: Json, patience: Double) async throws -> Json {
+    try await call("POST", "upload-start", "application/json", JSONSerialization.data(withJSONObject: body), patience)
+  }
+
+  func send(event: String, id: String, file: String, at: Int, data: Data, patience: Double) async throws -> Json {
+    try await call("POST", "upload?event=\(event)&id=\(id)&file=\(file)&at=\(at)", "application/octet-stream", data, patience)
+  }
+
+  /// Máy vừa đổi đường mạng: kết nối cũ có thể treo cả phút mà không báo lỗi. Bỏ các lần gửi ảnh đang dở, việc sau đi trên kết nối mới.
+  static func moved() {
+    asks.renew(asks.now, cancel: false)
+    sends.renew(sends.now, cancel: true)
   }
 
   /// Ảnh nhỏ của album. Đường dẫn này công khai nên không gửi mã đăng nhập.
@@ -65,21 +76,22 @@ struct Api {
   private func fetch(_ path: String, signed: Bool) async throws -> Data {
     var r = try request(path)
     if signed, let token { r.setValue("Photos \(token)", forHTTPHeaderField: "authorization") }
-    let (d, a) = try await Api.session.data(for: r)
+    let (d, a) = try await Api.asks.now.data(for: r)
     let status = (a as? HTTPURLResponse)?.statusCode ?? 0
     guard status == 200 else { throw Refused(status: status, text: "Máy chủ trả lời \(status).") }
     return d
   }
 
-  private func call(_ method: String, _ name: String, _ type: String?, _ body: Data?) async throws -> Json {
+  private func call(_ method: String, _ name: String, _ type: String?, _ body: Data?, _ patience: Double? = nil) async throws -> Json {
     var r = try request("/api/photos/" + name)
     r.httpMethod = method
     r.timeoutInterval = 60
     if let token { r.setValue("Photos \(token)", forHTTPHeaderField: "authorization") }
     if let type { r.setValue(type, forHTTPHeaderField: "content-type") }
     let (d, a): (Data, URLResponse)
-    if let body { (d, a) = try await Api.session.upload(for: r, from: body) }
-    else { (d, a) = try await Api.session.data(for: r) }
+    if let body, let patience { (d, a) = try await Api.watched(r, body, patience) }
+    else if let body { (d, a) = try await Api.asks.now.upload(for: r, from: body) }
+    else { (d, a) = try await Api.asks.now.data(for: r) }
     let status = (a as? HTTPURLResponse)?.statusCode ?? 0
     // Trang đăng nhập của Wi-Fi công cộng, lỗi của proxy: coi như mạng lỗi để còn thử lại.
     guard let j = try? JSONSerialization.jsonObject(with: d) as? Json else {
@@ -89,6 +101,54 @@ struct Api {
     guard status == 200 else { throw Refused(status: status, text: j["error"] as? String ?? "Có lỗi, hãy thử lại.") }
     return j
   }
+
+  /// Gửi và canh: không đẩy thêm được byte nào, cũng không có trả lời, thì coi như kết nối đã chết.
+  private static func watched(_ r: URLRequest, _ body: Data, _ patience: Double) async throws -> (Data, URLResponse) {
+    let session = sends.now, pulse = Pulse()
+    return try await withThrowingTaskGroup(of: (Data, URLResponse)?.self) { g in
+      defer { g.cancelAll() }
+      g.addTask { try await session.upload(for: r, from: body, delegate: pulse) }
+      g.addTask {
+        while pulse.idle < patience { try await Task.sleep(for: .milliseconds(300)) }
+        return nil
+      }
+      if let first = try await g.next(), let x = first { return x }
+      Diary.shared.add("mạng đứng \(r.url?.lastPathComponent ?? ""): \(Int(pulse.idle)) giây không nhúc nhích, nối lại")
+      sends.renew(session, cancel: false)
+      throw URLError(.timedOut)
+    }
+  }
+
+  /// Lần cuối còn thấy byte đi ra.
+  private final class Pulse: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = Date()
+    var idle: Double { lock.withLock { -last.timeIntervalSinceNow } }
+    func urlSession(_ s: URLSession, task: URLSessionTask, didSendBodyData n: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) { lock.withLock { last = Date() } }
+  }
+
+  /// Một nhóm kết nối thay mới được.
+  private final class Line: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session = Api.fresh()
+    var now: URLSession { lock.withLock { session } }
+
+    /// Chỉ thay khi old còn đang dùng, để nhiều lần gửi cùng kẹt không thay đi thay lại.
+    func renew(_ old: URLSession, cancel: Bool) {
+      let mine = lock.withLock { () -> Bool in
+        if session !== old { return false }
+        session = Api.fresh()
+        return true
+      }
+      if !mine { return }
+      if cancel { old.getAllTasks { $0.forEach { $0.cancel() } } }
+      // Đóng ngay thì việc vừa cầm nhóm cũ mà chưa kịp gửi sẽ làm app văng.
+      DispatchQueue.global().asyncAfter(deadline: .now() + 10) { old.finishTasksAndInvalidate() }
+    }
+  }
+
+  /// Gửi ảnh đi riêng, để đổi mạng thì bỏ được mà không đụng việc khác.
+  private static let asks = Line(), sends = Line()
 
   /// Không đi theo chuyển hướng: mã đăng nhập chỉ được gửi tới đúng máy chủ này.
   private final class Straight: NSObject, URLSessionTaskDelegate {
@@ -104,7 +164,7 @@ struct Api {
     }
   }
 
-  private static let session: URLSession = {
+  private static func fresh() -> URLSession {
     let c = URLSessionConfiguration.ephemeral
     c.timeoutIntervalForRequest = 30
     c.httpMaximumConnectionsPerHost = 8
@@ -112,7 +172,7 @@ struct Api {
     // Trên iPhone thật, gửi ảnh qua HTTP/3 bị ngắt liên tục (-1005), lệnh ngắn thì vẫn chạy. HTTP/3 bắt buộc TLS 1.3, nên chặn ở 1.2 là về HTTP/2.
     c.tlsMaximumSupportedProtocolVersion = .TLSv12
     return URLSession(configuration: c, delegate: Straight(), delegateQueue: nil)
-  }()
+  }
 
   /// Lời báo cho người dùng khi gọi máy chủ không được.
   static func why(_ e: Error) -> String {

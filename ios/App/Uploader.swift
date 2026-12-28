@@ -36,14 +36,21 @@ actor Uploader {
   private var login = false, stopped = false
   /// Lần gửi gần nhất bị lỗi mạng.
   private var slow = false
+  /// Đứng im chừng này giây là nối lại. Mạng quá yếu thì chờ lâu dần, kẻo bỏ dở mãi.
+  private let calm: Double
+  private var patience: Double
+  /// Số lần đổi đường mạng.
+  private var era = 0
   private var flow: [(from: Date, to: Date, bytes: Int)] = []
   private var waiters: [Int: CheckedContinuation<Void, Never>] = [:]
   private var ticket = 0
 
-  init(store: Store, api: Api, side: Int, watch: @escaping @MainActor (News) -> Void) {
+  init(store: Store, api: Api, side: Int, patience: Double = 12, watch: @escaping @MainActor (News) -> Void) {
     self.store = store
     self.api = api
     self.side = side
+    calm = patience
+    self.patience = patience
     self.watch = watch
   }
 
@@ -62,6 +69,16 @@ actor Uploader {
     let all = waiters.values
     waiters = [:]
     for c in all { c.resume() }
+  }
+
+  /// Máy đổi từ Wi-Fi sang di động hay ngược lại: gửi lại ngay trên mạng mới, không chờ kết nối cũ hết giờ.
+  func moved() {
+    era += 1
+    slow = false
+    patience = calm
+    chunk = 1 << 20
+    Api.moved()
+    wake()
   }
 
   func signedIn(_ a: Api) {
@@ -117,6 +134,7 @@ actor Uploader {
   private func work(quick: Bool) async {
     var fails = 0
     while let s = await next(quick: quick) {
+      let old = era
       var trouble: String?
       var pause = 0.0
       do {
@@ -140,18 +158,25 @@ actor Uploader {
         } else { bad[s.key] = e.text }
       } catch let e as Trouble {
         bad[s.key] = e.text
+      } catch let e as URLError where e.code == .cancelled {
+        log.add("đổi mạng, gửi lại \(s.name)")
+        fails = 0
+        pause = 0.3
       } catch {
         log.add("lên web \(s.name): \((error as NSError).code) \(error.localizedDescription)")
         trouble = Uploader.why(error)
         slow = true
         chunk = max(Uploader.least, chunk / 4)
+        if (error as? URLError)?.code == .timedOut { patience = min(60, patience * 2) }
         fails += 1
         pause = min(15, 1.5 * pow(2, Double(min(fails, 4))))
       }
       busy.remove(s.key)
       wake()
       await watch(.changed(trouble: trouble, login: login, bad: bad, speed: speed()))
-      if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
+      // Đang nghỉ mà đổi mạng thì thử lại luôn.
+      let end = Date() + pause
+      while end.timeIntervalSinceNow > 0 && old == era && !stopped { try? await Task.sleep(for: .milliseconds(200)) }
     }
   }
 
@@ -176,8 +201,9 @@ actor Uploader {
 
   private func send(_ s: Store.Shot, _ id: String, _ file: String, _ at: Int, _ data: Data) async throws -> Api.Json {
     let from = Date()
-    let r = try await api.send(event: s.event, id: id, file: file, at: at, data: data)
+    let r = try await api.send(event: s.event, id: id, file: file, at: at, data: data, patience: patience)
     flow.append((from, Date(), data.count))
+    if from.timeIntervalSinceNow > -4 { patience = calm }
     return r
   }
 
@@ -205,7 +231,7 @@ actor Uploader {
       return Images.takenAt(s.file)
     }
     let size = Store.size(s.file) ?? 0
-    let r = try await api.post("upload-start", ["event": s.event, "name": s.name, "size": size, "modified": s.at, "at": taken > 0 ? taken : s.at])
+    let r = try await api.begin(["event": s.event, "name": s.name, "size": size, "modified": s.at, "at": taken > 0 ? taken : s.at], patience: patience)
     let state = r["state"] as? String
     if state == "trash" {
       done(s)
