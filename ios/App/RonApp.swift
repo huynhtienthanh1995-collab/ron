@@ -37,6 +37,7 @@ struct Root: View {
         }
       }
     }
+    .background { Look.back.ignoresSafeArea().ignoresSafeArea(.keyboard) }
     .overlay(alignment: .bottom) {
       if let t = model.toast {
         Text(t).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).foregroundStyle(Look.back)

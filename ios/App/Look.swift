@@ -43,8 +43,9 @@ struct Page<C: View>: View {
         .padding(20)
         .frame(maxWidth: .infinity)
     }
-    .background(Look.back)
+    .background { Look.back.ignoresSafeArea().ignoresSafeArea(.keyboard) }
     .foregroundStyle(Look.ink)
+    .presentationBackground(Look.back)
   }
 }
 
