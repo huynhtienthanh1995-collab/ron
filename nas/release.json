@@ -1,9 +1,9 @@
 {
- "id": "2026-12-28-app-android",
+ "id": "2026-12-28-app-android-0.4.0",
  "server": {
-  "commit": "52cdd17c790f4c9c9a71f1150e34108e0d83095e",
+  "commit": "d63e959985f8480dc54632969463d05f147398f7",
   "files": {
-   "Dockerfile": "14e425b372743dd230b046329a2487fa6821a6f7d9b1f22130263dad3b142f06",
+   "Dockerfile": "8a8e4bbc473464995407f827151853df4e339739c224e6b60e1c1f98adcdfc80",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
    "admin-ai.mjs": "075c6261615469276fce5885a9e7605bda0750c428fd2336295b8f64b29a5597",
    "admin-booths.mjs": "2d1825be92573c21aeeaf147e77b29ee4e8ba6743f6f1edc1cbba2e23861011f",
@@ -24,7 +24,9 @@
    "ai.mjs": "a740353c3d70706b0363d5fd44f49ef539aafa84ed0041a11e31c54a923c4c31",
    "album-page.mjs": "a4571e6f058ca3532d51a306b02f3370a7604a776d59af5e0c4872f2e6ee2ed3",
    "albums.mjs": "3223c68b3d0bda6616f8af3c16936457d098329156198e0e60e825baa8045653",
-   "app.mjs": "0d3b5e4b349269b43082445dc7b16bc24b8e0400027d3d7248510aacc6bfc464",
+   "app-android.apk": "4c6a6113da3de225331fd08e71796fd92a8c3af2a8ee54a623de4f3fbacd9f65",
+   "app-android.json": "1b85211dfde647b68013f2bc8c1cc2566be84140be43336ac4d6b4183d8c6f82",
+   "app.mjs": "7cf3c4f6efa496d9bc1038917011dc7d24d67c6a6e37ede13a74ae8bebb0801b",
    "camera-client.mjs": "e9660794d39629c11bf8d3bf6789ef6b2883c36888fd997869340e3a9d9fceb5",
    "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
    "face-detect.onnx": "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
@@ -39,7 +41,7 @@
    "package-lock.json": "3ec2e526b21a78e4a1b13920048f765320aa48fd4d254dd21a5a3e327d090c78",
    "package.json": "2f944e22543ffdc98d62f05470219fa567303e659bff14674f5f2ab9f97532d8",
    "photos-page.mjs": "1ffb08b37f8812fcc4c0d9ebff5352460649810e03eeef6457ee343c5608749d",
-   "photos.mjs": "0741ffacbdb552fb5c443ef4d960458183f0daef894c9b9ca73e354beaf70661",
+   "photos.mjs": "e9c1ccbf759cb1f436599717eb335ae9d057b444d55faac0bc0adbdda55dddd2",
    "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
    "remote.mjs": "e3ec59ad8d5e6441fdb62e7260e3cb4dd621cad6087488ce28c91cd1bd9843b0",
    "upload-page.mjs": "5491cb828a188dbd2e3589229a4045b5ede7859fcb354e848ac1e2ba509b92b0",
