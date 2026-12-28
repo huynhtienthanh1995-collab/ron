@@ -1,5 +1,6 @@
 // Trang quản lý ảnh sự kiện (/anh): chủ phần mềm xem, tải, xoá ảnh của mọi sự kiện; khách chỉ xem và tải ảnh của sự kiện mình.
 // Nhân viên tạo sự kiện không có booth và tải ảnh chụp thường lên để gửi khách, không thấy ảnh của booth.
+// Freelancer là nhân viên có `limited`: chỉ thấy và tải ảnh lên các sự kiện được giao, không tạo hay sửa sự kiện.
 // Đăng nhập ở đây chỉ có quyền với ảnh, không vào được trang quản lý /admin hay các booth.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -47,8 +48,11 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
   function open(who, id) {
     const cur = albums.current(String(id ?? ''))
     if (!cur || hidden(albums.eventOwner(cur))) return null
-    if (who.staff) return isUp(cur) ? cur : null
-    return who.owner || (account(who.name)?.events ?? []).some((x) => albums.current(x) === cur) ? cur : null
+    if (who.owner) return cur
+    // Đọc quyền từ tài khoản mỗi lần, nên đổi sự kiện được giao là có hiệu lực ngay với người đang đăng nhập.
+    const a = account(who.name)
+    if (!a || (a.role === 'staff' && !isUp(cur))) return null
+    return (a.role === 'staff' && !a.limited) || a.events.some((x) => albums.current(x) === cur) ? cur : null
   }
   function session(req) {
     const token = /^Photos ([\w-]{20,100})$/.exec(req.headers.authorization ?? '')?.[1]
@@ -56,7 +60,7 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
     const h = sha(token)
     const live = (s) => s.h === h && s.exp > now()
     if (data.owner.some((s) => live(s) && s.mark === ownerMark())) return { owner: true, name: OWNER, h }
-    for (const [name, a] of Object.entries(accounts)) if (a.sessions.some(live)) return { owner: false, staff: a.role === 'staff', name, h }
+    for (const [name, a] of Object.entries(accounts)) if (a.sessions.some(live)) return { owner: false, staff: a.role === 'staff', limited: a.limited === true, name, h }
     return null
   }
   /** Quá số lần cho phép thì trả về true. */
@@ -94,11 +98,11 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
     const e = { ...rest, link: `${guestUrl()}/e/${id}` }
     return who.owner ? { ...e, booth: boothName(email, machine) } : e
   }
-  const accountView = ([name, a]) => ({ name, staff: a.role === 'staff', createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
+  const accountView = ([name, a]) => ({ name, staff: a.role === 'staff', limited: a.limited === true, createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
   const idList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
   const NO_EVENT = [404, { error: 'Không tìm thấy sự kiện này.' }]
 
-  /** Tạo tài khoản khách, đổi mật khẩu, đổi sự kiện được xem, hoặc xoá. */
+  /** Tạo tài khoản khách, freelancer hoặc nhân viên, đổi mật khẩu, đổi sự kiện được xem, hoặc xoá. */
   function saveAccount(b) {
     const name = cleanName(b.name)
     const a = account(name)
@@ -119,11 +123,14 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
       Object.assign(next, { pw: hashPw(password), sessions: [] })
     }
     if (b.action === 'create' && b.staff === true) Object.assign(next, { role: 'staff', events: [] })
-    else if (next.role !== 'staff' && (b.action === 'create' || b.events)) {
-      const events = [...new Set(idList(b.events).map((id) => open({ owner: true }, id)).filter(Boolean))]
-      if (!events.length || events.length > EVENTS_MAX) return [400, { error: 'Chọn ít nhất một sự kiện cho khách xem.' }]
+    const staff = next.role === 'staff'
+    // `limited` không gửi lên thì giữ như cũ, để đổi mật khẩu không vô tình mở thêm quyền.
+    if (staff && b.limited !== undefined) next.limited = b.limited === true
+    if (staff ? next.limited && (b.limited !== undefined || b.events) : b.action === 'create' || b.events) {
+      const events = [...new Set(idList(b.events).map((id) => open({ owner: true }, id)).filter((id) => id && (!staff || isUp(id))))]
+      if (!events.length || events.length > EVENTS_MAX) return [400, { error: staff ? `Chọn từ 1 đến ${EVENTS_MAX} sự kiện chụp thường để giao cho freelancer.` : 'Chọn ít nhất một sự kiện cho khách xem.' }]
       next.events = events
-    }
+    } else if (staff && !next.limited) next.events = []
     accounts[name] = next
     db.save()
     return [200, { ok: true }]
@@ -138,9 +145,9 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
       return [200, { ok: true }]
     },
     async 'GET events'(_b, who) {
-      const ids = who.owner || who.staff ? albums.events().filter((e) => (who.staff ? e.up : !hidden(e.email))).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
+      const ids = who.owner || (who.staff && !who.limited) ? albums.events().filter((e) => (who.staff ? e.up : !hidden(e.email))).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
       const events = ids.map((id) => info(id, who)).sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
-      return [200, { owner: who.owner, staff: who.staff === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}) }]
+      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}) }]
     },
     async 'POST shots'(b, who) {
       const id = open(who, b.event)
@@ -162,9 +169,11 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
     }
   }
   /** Chủ phần mềm và nhân viên. open() chỉ cho nhân viên các sự kiện tự tạo. */
+  const LIMITED = [403, { error: 'Tài khoản này chỉ tải ảnh lên sự kiện được giao. Hãy nhờ người quản lý làm việc này.' }]
   const staffApi = {
     /** Sự kiện không có booth: tạo, đổi tên, xoá khi đã hết ảnh. */
     async 'POST event'(b, who) {
+      if (who.limited) return LIMITED
       const title = cleanTitle(b.title)
       if (b.action !== 'remove' && !title) return [400, { error: 'Hãy đặt tên sự kiện.' }]
       if (b.action === 'create') return [200, { id: albums.createEvent(title) }]
@@ -175,6 +184,7 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
     },
     /** Mật khẩu để khách tải tất cả và xoá ảnh trong link album. */
     async 'POST password'(b, who) {
+      if (who.limited) return LIMITED
       const id = open(who, b.event)
       if (!id) return NO_EVENT
       if (!isUp(id)) return [409, { error: 'Mật khẩu của album này đặt trên booth hoặc ở trang quản lý.' }]
