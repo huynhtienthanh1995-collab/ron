@@ -83,13 +83,27 @@ final class CameraTests: XCTestCase {
     try await drain(c)
     XCTAssertEqual(g.names, ["P1.JPG"])
     try await c.close()
-    // Không có thẻ thật: chỉ gửi sang điện thoại, và nhắc người chụp.
+    XCTAssertEqual(f.errors, [])
+    // Thẻ trống: vẫn lưu cả hai nơi, và nhắc kiểm tra thẻ.
     let e = FakeCamera(.lumix, "Panasonic", "DC-S1M2"), h = Got()
-    e.card = false
+    e.hidden = true
     let d = try await open(e, h)
-    XCTAssertEqual(e.target, 1)
+    XCTAssertEqual(e.target, 2)
     XCTAssertTrue(d.hint.contains("thẻ nhớ"))
     try await d.close()
+    // Máy không chịu lưu cả hai nơi: để nguyên trên thẻ và tự lấy ảnh từ thẻ, không bỏ thẻ.
+    let x = FakeCamera(.lumix, "Panasonic", "DC-S1M2"), y = Got()
+    x.single = true
+    x.shoot(jpg("CU.JPG", 900))
+    let z = try await open(x, y)
+    XCTAssertEqual(x.target, 0)
+    x.shoot(.init(name: "P2.RW2", format: 0x3000, data: bytes(4000)), jpg("P2.JPG", 5000))
+    for _ in 0..<60 where y.names.isEmpty {
+      _ = try await z.poll()
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    XCTAssertEqual(y.names, ["P2.JPG"])
+    XCTAssertEqual(x.errors, [])
   }
 
   func testCanon() async throws {

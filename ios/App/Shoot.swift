@@ -97,7 +97,7 @@ struct ShootView: View {
     if model.login { s.append("Phiên đăng nhập đã hết. Ảnh vẫn được giữ trong máy, đăng nhập lại thì tự lên tiếp.") }
     else if model.waitingAll > 0, let t = model.trouble { s.append(t) }
     if let b = model.bad.values.first { s.append("\(model.bad.count) ảnh không lên được: \(b)") }
-    if model.skipped > 0 { s.append("Đã bỏ qua \(model.skipped) file RAW hoặc HEIF. App chỉ gửi JPEG: hãy đặt máy ảnh chụp JPEG hoặc RAW+JPEG.") }
+    if model.skipped > 0 { s.append("\(model.skipped) file RAW hoặc HEIF không gửi lên web, chỉ nằm trên thẻ nhớ máy ảnh. App gửi JPEG, nên hãy để máy chụp JPEG hoặc RAW+JPEG.") }
     return s
   }
 

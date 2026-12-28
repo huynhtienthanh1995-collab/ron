@@ -169,8 +169,8 @@ class Camera {
     log.add("lấy \(name) loại \(hex(f.format)) \(hex(r.code)), \(r.data.count)/\(f.size) byte, \(Int(-from.timeIntervalSinceNow * 1000)) ms")
     if !r.ok || r.data.count < 4 || r.data.count < f.size { throw Short("Không lấy đủ ảnh \(name) từ máy ảnh.") }
     if !f.isJpeg { await shots.skipped(name) }
-    // Lumix có thể đưa cùng một ảnh qua cả thẻ lẫn hàng đợi.
-    else if f.name.isEmpty || !taken.contains("\(name) \(r.data.count)") {
+    // Lumix có thể đưa cùng một ảnh qua cả thẻ lẫn hàng đợi. Ảnh không lưu thẻ đều tên CARDLESS nên không so tên được.
+    else if f.name.isEmpty || f.name.hasPrefix("CARDLESS") || !taken.contains("\(name) \(r.data.count)") {
       try await shots.save(name, r.data)
       taken.insert("\(name) \(r.data.count)")
     }
@@ -344,15 +344,15 @@ final class Lumix: Camera {
     // S1II và S5IIX thật báo không có thẻ dù đang có ảnh trên thẻ: thấy ảnh có sẵn thì vẫn là có thẻ, để ảnh được lưu cả hai nơi.
     seen = try await handles().map(Set.init)
     if seen?.isEmpty == false { card = true }
-    // 2: thẻ và điện thoại, 1: chỉ điện thoại. Máy không nhận 2 thì dùng 1.
-    let best = card ? 2 : 1
-    for to in stride(from: best, through: 1, by: -1) where now != best && now != to {
-      let r = try await target(to)
+    // 0: chỉ thẻ, 1: chỉ điện thoại, 2: cả hai. Không bao giờ tự chọn 1: ảnh gốc và RAW phải nằm trên thẻ.
+    if now != 2 {
+      let r = try await target(2)
       now = try await target()
-      log.add("đổi nơi lưu \(to) \(hex(r.code)), máy báo \(now)")
+      log.add("đổi nơi lưu 2 \(hex(r.code)), máy báo \(now)")
     }
     log.add("lumix phiên \(session), nơi lưu \(old) > \(now), thẻ \(card), ảnh có sẵn \(seen?.count ?? -1)")
-    if now == 1 { hint = "Ảnh chỉ gửi sang điện thoại, không lưu vào thẻ nhớ. Nên lắp thẻ để có bản dự phòng." }
+    if now == 1 { hint = "Máy ảnh đang đặt chỉ gửi ảnh ra ngoài, KHÔNG lưu vào thẻ nhớ. Hãy đổi nơi lưu trên máy ảnh trước khi chụp." }
+    else if !card { hint = "Chưa thấy ảnh nào trên thẻ. Kiểm tra máy ảnh đã lắp thẻ nhớ." }
   }
 
   override func event(_ code: Int, _ param: Int) {
@@ -369,6 +369,8 @@ final class Lumix: Camera {
       try await take(Lumix.shot, f)
       return true
     }
+    // Máy chỉ chịu lưu vào thẻ thì hàng đợi luôn trống: tự dò thẻ, không chờ máy báo.
+    if now == 0 && scanAt == nil { scanAt = Date(timeIntervalSinceNow: 3) }
     guard !queue, let known = seen, let at = scanAt, at.timeIntervalSinceNow <= 0 else { return false }
     scanAt = nil
     for h in try await handles() ?? [] where !known.contains(h) {
@@ -382,7 +384,7 @@ final class Lumix: Camera {
   }
 
   override func close() async throws {
-    if old >= 0 && old != now { _ = try await target(old) }
+    if old >= 0 && old != 1 && old != now { _ = try await target(old) }
     if session { _ = try await run(0x9103, Lumix.sessionId) }
   }
 }

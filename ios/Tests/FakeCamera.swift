@@ -14,6 +14,8 @@ final class FakeCamera: PtpLink {
   var mode = true, noQueue = false, card = true, dead = false, odd = false
   /// Lumix thật báo mã ổ như không có thẻ dù thẻ đang có ảnh.
   var hidden = false
+  /// Lumix không chịu lưu cả hai nơi.
+  var single = false
   var target: Int, busy = 0, early = 0, remote = 0
   var queue: [Shot] = [], cards: [Shot] = [], errors: [String] = []
   private var news = Data(), phase = 1
@@ -199,7 +201,9 @@ final class FakeCamera: PtpLink {
         o.put(UInt16(target))
         return ok
       case 0x940b:
+        if data![8] == 2 && single { return 0x201c }
         target = Int(data![8])
+        if target == 1 { errors.append("đặt không lưu thẻ") }
         return ok
       default: break
       }
