@@ -12,18 +12,18 @@ concurrency:
 jobs:
   ios:
     name: ${{ matrix.id }}
-    runs-on: macos-26-intel
+    runs-on: ${{ matrix.tren }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        # Máy arm64 của GitHub hay hết chỗ nên dùng máy Intel. Chia nhỏ để chạy cùng lúc, vì máy ảo ở đây chậm.
+        # Máy Mac của GitHub hay hết chỗ nên chia ra nhiều loại máy, và chia nhỏ bài thử để chạy cùng lúc.
         include:
-          - { id: may-that }
-          - { id: phan-loi, may: iPhone 17, bai: Tests }
-          - { id: iphone-chup, may: iPhone 17, bai: UITests/FlowTests/testLogin UITests/FlowTests/testShootAndSettings }
-          - { id: iphone-album, may: iPhone 17, bai: UITests/FlowTests/testAlbum UITests/FlowTests/testPick }
-          - { id: ipad, may: iPad Air 11-inch (M4), bai: UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum }
+          - { id: may-that, tren: macos-26 }
+          - { id: phan-loi, tren: macos-26, may: iPhone 17, bai: Tests }
+          - { id: iphone-chup, tren: macos-26-intel, may: iPhone 17, bai: UITests/FlowTests/testLogin UITests/FlowTests/testShootAndSettings }
+          - { id: iphone-album, tren: macos-26, may: iPhone 17, bai: UITests/FlowTests/testAlbum UITests/FlowTests/testPick }
+          - { id: ipad, tren: macos-26-intel, may: iPad Air 11-inch (M4), bai: UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
