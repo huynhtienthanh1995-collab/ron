@@ -174,14 +174,14 @@ final class UploadTests: XCTestCase {
         guard let self else { return }
         held.append(c)
         c.start(queue: queue)
-        if dead {
+        if self.dead {
           count += 1
           return
         }
         let far = NWConnection(host: "localhost", port: to, using: .tcp)
         held.append(far)
         far.start(queue: queue)
-        pipe(c, far, slow)
+        pipe(c, far, self.slow)
         pipe(far, c)
       }
       door.start(queue: queue)
@@ -254,6 +254,33 @@ final class UploadTests: XCTestCase {
     XCTAssertTrue(store.all().contains { $0.name == "NANG.JPG" }, "ảnh gốc nặng phải còn đang gửi")
     await up.stop()
     XCTAssertEqual(h.bad, [:])
+  }
+
+  /// Có đường thẳng thì ảnh đi đường thẳng; đường thẳng im lặng thì tự về đường thường.
+  @MainActor func testNear() async throws {
+    try XCTSkipIf(base.isEmpty, "cần máy chủ thử")
+    let token = try await Api(base: base, token: nil).post("login", ["name": "admin", "password": "admin12345", "keep": true])["token"] as! String
+    let event = try await Api(base: base, token: token).post("event", ["action": "create", "title": "Thử đường thẳng"])["id"] as! String
+    XCTAssertEqual(Api(base: Api.server, token: nil).near, Api.nas)
+    XCTAssertNil(Api(base: base, token: nil).near)
+    for dead in [false, true] {
+      Api.moved()
+      let relay = try Relay(URL(string: base)!.port!, dead: dead)
+      defer { relay.door.cancel() }
+      try await until("mở cổng") { (relay.door.port?.rawValue ?? 0) != 0 }
+      let near = "http://localhost:\(relay.door.port!.rawValue)"
+      let store = Store(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+      for i in 0..<3 { try store.keep(picture(800 + i, 600), event: event, name: "THANG\(dead)\(i).JPG") }
+      let h = Heard()
+      // Đường thường hỏng hẳn khi thử đường thẳng tốt: ảnh lên được nghĩa là đã đi đường thẳng.
+      let up = Uploader(store: store, api: Api(base: dead ? base : "http://localhost:9", token: token, near: near), side: 0) { h.hear($0) }
+      await up.start()
+      try await until("lên hết, đường thẳng \(dead ? "hỏng" : "tốt")") { store.all().isEmpty }
+      await up.stop()
+      XCTAssertEqual(h.sent.count, 3)
+      XCTAssertEqual(relay.stuck > 0, dead)
+    }
+    Api.moved()
   }
 
   @MainActor func testAddress() {

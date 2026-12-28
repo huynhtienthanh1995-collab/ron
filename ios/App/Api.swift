@@ -34,8 +34,18 @@ struct Event: Codable, Hashable, Identifiable {
 /// Gọi máy chủ ảnh sự kiện, cùng các đường dẫn với trang /anh và app Android.
 struct Api {
   static let server = "https://photo.ronentertainment.com"
+  /// Cùng máy chủ đó, đi thẳng tới NAS. Đường qua Cloudflare vòng ra nước ngoài, có lúc nghẽn còn vài trăm KB mỗi giây.
+  static let nas = "https://ronentertainment.synology.me:8443"
   let base: String
   let token: String?
+  /// Đường thẳng để gửi ảnh; không đi được (Wi-Fi chặn cổng lạ, NAS đổi cổng) thì tự về `base`.
+  let near: String?
+
+  init(base: String, token: String?, near: String? = nil) {
+    self.base = base
+    self.token = token
+    self.near = near ?? (base == Api.server ? Api.nas : nil)
+  }
 
   typealias Json = [String: Any]
 
@@ -47,15 +57,49 @@ struct Api {
 
   /// Hai lệnh gửi ảnh. Đứng im quá patience giây thì bỏ, để lần sau gửi trên kết nối mới.
   func begin(_ body: Json, patience: Double) async throws -> Json {
-    try await call("POST", "upload-start", "application/json", JSONSerialization.data(withJSONObject: body), patience)
+    try await push("upload-start", "application/json", JSONSerialization.data(withJSONObject: body), patience)
   }
 
   func send(event: String, id: String, file: String, at: Int, data: Data, patience: Double) async throws -> Json {
-    try await call("POST", "upload?event=\(event)&id=\(id)&file=\(file)&at=\(at)", "application/octet-stream", data, patience)
+    try await push("upload?event=\(event)&id=\(id)&file=\(file)&at=\(at)", "application/octet-stream", data, patience)
+  }
+
+  private func push(_ name: String, _ type: String, _ body: Data, _ patience: Double) async throws -> Json {
+    guard let near, Door.shared.open else { return try await call("POST", name, type, body, patience) }
+    do {
+      let j = try await call("POST", name, type, body, min(6, patience), at: near)
+      Door.shared.worked()
+      return j
+    } catch let e as URLError where e.code != .cancelled && e.code != .notConnectedToInternet {
+      Door.shared.shut(e.errorCode)
+      return try await call("POST", name, type, body, patience)
+    }
+  }
+
+  /// Nhớ đường thẳng có đi được không.
+  private final class Door: @unchecked Sendable {
+    static let shared = Door()
+    private let lock = NSLock()
+    private var until = Date.distantPast, told = false
+    var open: Bool { lock.withLock { until.timeIntervalSinceNow < 0 } }
+    func worked() {
+      if lock.withLock({ defer { told = true }; return told }) { return }
+      Diary.shared.add("gửi thẳng tới NAS được")
+    }
+    /// Năm phút sau mới thử lại, để mỗi ảnh không phải chờ hỏng một lần.
+    func shut(_ code: Int) {
+      lock.withLock {
+        until = Date() + 300
+        told = false
+      }
+      Diary.shared.add("không gửi thẳng tới NAS được (\(code)), đi qua Cloudflare")
+    }
+    func reset() { lock.withLock { until = .distantPast } }
   }
 
   /// Máy vừa đổi đường mạng: kết nối cũ có thể treo cả phút mà không báo lỗi. Bỏ các lần gửi ảnh đang dở, việc sau đi trên kết nối mới.
   static func moved() {
+    Door.shared.reset()
     asks.renew(asks.now, cancel: false)
     sends.renew(sends.now, cancel: true)
   }
@@ -66,8 +110,8 @@ struct Api {
   /// Ảnh nhỏ trong Thùng rác: chỉ tài khoản chính xem được.
   func trashPicture(_ id: String) async throws -> Data { try await fetch("/api/photos/trash-pic?id=\(id)", signed: true) }
 
-  private func request(_ path: String) throws -> URLRequest {
-    guard let u = URL(string: base + path) else { throw Trouble("Địa chỉ trang ảnh không đúng.") }
+  private func request(_ path: String, _ at: String? = nil) throws -> URLRequest {
+    guard let u = URL(string: (at ?? base) + path) else { throw Trouble("Địa chỉ trang ảnh không đúng.") }
     var r = URLRequest(url: u)
     r.cachePolicy = .reloadIgnoringLocalCacheData
     return r
@@ -82,8 +126,8 @@ struct Api {
     return d
   }
 
-  private func call(_ method: String, _ name: String, _ type: String?, _ body: Data?, _ patience: Double? = nil) async throws -> Json {
-    var r = try request("/api/photos/" + name)
+  private func call(_ method: String, _ name: String, _ type: String?, _ body: Data?, _ patience: Double? = nil, at: String? = nil) async throws -> Json {
+    var r = try request("/api/photos/" + name, at)
     r.httpMethod = method
     r.timeoutInterval = 60
     if let token { r.setValue("Photos \(token)", forHTTPHeaderField: "authorization") }
@@ -207,7 +251,7 @@ struct Api {
       let bad = task.error != nil, time = m.taskInterval.duration
       guard bad || time > 5, let t = m.transactionMetrics.last else { return }
       func ms(_ a: Date?, _ b: Date?) -> String { a.flatMap { a in b.map { String(Int($0.timeIntervalSince(a) * 1000)) } } ?? "-" }
-      let link = (t.isCellular ? "di động" : "wifi") + (t.isProxyConnection ? ", qua proxy" : "") + (t.isConstrained ? ", tiết kiệm dữ liệu" : "") + (t.isReusedConnection ? ", nối lại" : "")
+      let link = (t.isCellular ? "di động" : "wifi") + (t.isProxyConnection ? ", qua proxy" : "") + (t.isConstrained ? ", tiết kiệm dữ liệu" : "") + (t.isReusedConnection ? ", nối lại" : "") + (task.originalRequest?.url?.port == 8443 ? ", thẳng NAS" : "")
       Diary.shared.add("mạng \(bad ? "hỏng" : "chậm") \(task.originalRequest?.url?.lastPathComponent ?? ""): \(String(format: "%.1f", time)) giây, \(t.networkProtocolName ?? "chưa nối") (\(link)), gửi \(task.countOfBytesSent / 1024)/\(max(0, task.countOfBytesExpectedToSend) / 1024) KB, dns \(ms(t.domainLookupStartDate, t.domainLookupEndDate)), nối \(ms(t.connectStartDate, t.connectEndDate)), chờ trả lời \(ms(t.requestEndDate, t.responseStartDate)) ms")
     }
   }
