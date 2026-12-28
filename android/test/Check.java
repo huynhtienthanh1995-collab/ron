@@ -248,9 +248,9 @@ public final class Check {
     // Ảnh chọn trong điện thoại: chọn lại lần nữa không thành hai ảnh, ảnh đã xoá khỏi album không tự lên lại.
     for (int round = 0; round < 3; round++) {
       if (round == 2) {
-        JSONObject x = api.post("shots", new JSONObject().put("event", event)).getJSONArray("items").getJSONObject(0);
-        is("ảnh mới nhất", x.getString("name"), "CHON.JPG");
-        api.post("trash", new JSONObject().put("event", event).put("ids", new org.json.JSONArray().put(x.getString("id"))));
+        org.json.JSONArray all = api.post("shots", new JSONObject().put("event", event)).getJSONArray("items"), ids = new org.json.JSONArray();
+        for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).getString("name").equals("CHON.JPG")) ids.put(all.getJSONObject(i).getString("id"));
+        is("xoá khỏi album", api.post("trash", new JSONObject().put("event", event).put("ids", ids)).getInt("count"), 1);
       }
       File p = store.temp(event, "chon");
       Files.write(p.toPath(), bytes(5000));
