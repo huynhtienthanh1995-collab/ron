@@ -425,7 +425,7 @@ describe('Trang web tải ảnh', () => {
     expect((await page(next)).html).toContain('1 lượt chụp')
   })
 
-  it('album: chia trang, mất mạng vẫn có link, tài khoản khác không chiếm được mã', async () => {
+  it('album: hiện dần, mất mạng vẫn có link, tài khoản khác không chiếm được mã', async () => {
     const ev = store.listEvents()[0]
     const { url } = await web.eventLink(ev.id)
     const id = url!.split('/').at(-1)!
@@ -433,9 +433,14 @@ describe('Trang web tải ảnh', () => {
     const e = JSON.parse(fs.readFileSync(file, 'utf8'))
     e.items = Array.from({ length: 61 }, (_, i) => ({ id: String(i).padStart(22, '0'), pic: 'thumb.jpg', at: i, until: t - DAY }))
     fs.writeFileSync(file, JSON.stringify(e))
-    expect((await page(url!)).html.match(/<li>/g)).toHaveLength(60)
-    expect((await page(`${url}?p=2`)).html.match(/<li>/g)).toHaveLength(1)
-    expect((await page(`${url}?p=abc`)).status).toBe(200)
+    const count = async (q = ''): Promise<number> => (await page(url! + q)).html.match(/<li /g)!.length
+    expect(await count()).toBe(60)
+    expect((await page(url!)).html).toContain('?n=120">Xem thêm ảnh')
+    // Mở ảnh rồi quay lại thì đủ số ảnh đang xem; link cũ còn ?p= vẫn mở được.
+    expect(await count('?n=61')).toBe(61)
+    expect(await count('?p=2')).toBe(61)
+    expect(await count('?n=-5&p=abc')).toBe(60)
+    expect((await page(`${url}?n=61`)).html).toContain('id="rest" aria-label="Xem thêm" hidden')
     const g = await login('khac@gmail.com', 'EEEE-EEEE-EEEE')
     const who = { email: g.email, token: g.token, machineCode: g.machineCode }
     expect((await post('/api/web/event', { ...who, id })).status).toBe(403)

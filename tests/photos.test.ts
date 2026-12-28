@@ -469,20 +469,47 @@ describe('trang quản lý ảnh sự kiện', () => {
       const a = await send(owner, token, event, 'A.jpg', big, t)
       const page = (await call('GET', `/e/${event}`)).j
       const mark = /data-mark="([^"]+)"/.exec(page)![1]
-      expect((await news(event, `p=1&n=1&t=1&v=${mark}`)).status).toBe(204)
+      expect((await news(event, `n=1&t=1&v=${mark}`)).status).toBe(204)
       const b = await send(owner, token, event, 'B.jpg', big, t + 5000)
-      const next = (await news(event, `p=1&n=1&t=1&v=${mark}`)).j
-      expect(next).toMatchObject({ total: 2, pages: 1, items: [{ id: a }, { id: b, pic: 'thumb.jpg' }] })
-      expect(Object.keys(next.items[0])).toEqual(['id', 'pic', 'at'])
+      const shown = /data-shown="([^"]+)"/.exec(page)![1]
+      const next = (await news(event, `n=1&t=1&v=${mark}`)).j
+      expect(next).toMatchObject({ total: 2, from: 0, items: [{ id: a }, { id: b, pic: 'thumb.jpg' }] })
+      expect(Object.keys(next.items[0])).toEqual(['id', 'pic', 'at', 'r'])
+      // Phần đang hiện còn khớp thì chỉ gửi phần thêm; chưa xem tới cuối thì chỉ báo tổng mới; xin thêm thì gửi dù album không đổi.
+      expect((await news(event, `n=1&t=1&v=${mark}&s=${shown}`)).j).toMatchObject({ from: 1, items: [{ id: b }], shown: next.shown })
+      expect((await news(event, `n=1&t=2&v=x&s=${shown}`)).j).toMatchObject({ total: 2, from: 1, items: [], shown })
+      expect((await news(event, `n=1&t=2&v=${next.v}&s=${shown}&more=60`)).j).toMatchObject({ from: 1, items: [{ id: b }] })
+      // Trang mở từ bản còn chia trang.
+      expect((await news(event, `p=2&n=1&t=1&v=${mark}`)).status).toBe(410)
       await owner('trash', { event, ids: [a] })
-      expect((await news(event, `p=1&n=2&t=2&v=${next.v}`)).j.items).toMatchObject([{ id: b }])
+      expect((await news(event, `n=2&t=2&v=${next.v}`)).j.items).toMatchObject([{ id: b }])
 
       // Album booth: ảnh mới lên đầu, trang đầu dài thêm.
       const before = (await news(wed)).j
       await shoot(ron, wed, 'Cưới Lan Minh')
-      const after = (await news(wed, `p=1&n=${before.total}&t=${before.total}&v=${before.v}`)).j
+      const after = (await news(wed, `n=${before.total}&t=${before.total}&v=${before.v}`)).j
       expect(after.total).toBe(before.total + 1)
       expect(after.items.slice(1).map((x: any) => x.id)).toEqual(before.items.map((x: any) => x.id))
+    })
+
+    it('ẩn, hiện giờ chụp trong link album theo từng sự kiện', async () => {
+      const at = Date.UTC(2026, 11, 25, 10, 41)
+      await send(owner, token, event, 'A.jpg', big, at)
+      const album = async (id: string): Promise<string> => (await call('GET', `/e/${id}`)).j
+      expect(await album(event)).toContain('>17:41 25/12</a>')
+      expect((await owner('shots', { event })).j.event.time).toBe(true)
+      expect((await owner('event', { action: 'time', event, on: false })).status).toBe(200)
+      expect(await album(event)).not.toContain('17:41 25/12</a>')
+      expect((await owner('shots', { event })).j.event.time).toBe(false)
+      // Album booth cũng đổi được; booth đưa thêm ảnh thì vẫn giữ.
+      expect((await owner('event', { action: 'time', event: wed, on: false })).status).toBe(200)
+      await shoot(ron, wed, 'Cưới Lan Minh')
+      expect(await album(wed)).toContain(' notime"')
+      expect((await owner('event', { action: 'time', event, on: true })).status).toBe(200)
+      expect(await album(event)).toContain('17:41 25/12</a>')
+      await owner('accounts', { action: 'create', name: 'khach', password: 'matkhau88', events: [event] })
+      await owner('accounts', { action: 'create', name: 'free-b', password: 'matkhau88', staff: true, limited: true, events: [event] })
+      for (const n of ['khach', 'free-b']) expect((await as((await login(n, 'matkhau88')).j.token)('event', { action: 'time', event, on: false })).status).toBe(403)
     })
 
     it('freelancer chỉ thấy và làm việc được với sự kiện được giao', async () => {

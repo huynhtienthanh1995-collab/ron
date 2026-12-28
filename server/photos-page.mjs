@@ -792,7 +792,15 @@ function client(cameraKit) {
       const d = dialog('', form)
     }
     /** Ô tải ảnh lên và các nút chỉ có ở sự kiện tự tạo. */
+    /** Giờ chụp dưới ảnh trong link album của khách. */
+    const clock = h('button', { 'data-need': true, hidden: true, onclick: run(async () => {
+      await call('event', { action: 'time', event: id, on: !ev.time })
+      ev.time = !ev.time
+      drawOwn()
+      toast((ev.time ? 'Link album đã hiện giờ chụp.' : 'Link album đã ẩn giờ chụp.') + ' Ai đang mở album thì tải lại trang để thấy.')
+    }) })
     const drawOwn = () => {
+      clock.textContent = ev.time ? 'Ẩn giờ chụp trong album' : 'Hiện giờ chụp trong album'
       own.hidden = !(ev.up && me.edit)
       lock.hidden = !(ev.up && me.run)
       lock.textContent = ev.lock === 'off' ? 'Khách chỉ xem và lưu từng ảnh, chưa được tải tất cả hay xoá. Đặt mật khẩu để mở lại.' : 'Trong link album, khách nhập mật khẩu để tải tất cả hoặc xoá ảnh. ' + (ev.lock === 'default' ? 'Mật khẩu đang là 123456, ai có link cũng dễ đoán ra. Hãy đổi nếu link được gửi cho nhiều người.' : 'Mật khẩu đã được đổi, không còn là 123456.')
@@ -896,12 +904,28 @@ function client(cameraKit) {
         ...r.parts.map((p, i) => h('a', { class: 'btn', href: link(i) }, 'Tải phần ' + (i + 1) + ' (' + p.shots + (ev.up ? ' ảnh, ' : ' lượt, ') + size(p.size) + ')'))))
     }
     more.onclick = run(() => load(false))
+    // Cuộn gần tới cuối thì tự tải thêm; nút vẫn còn để bấm khi mạng yếu.
+    let loading = false
+    const near = 'IntersectionObserver' in window ? new IntersectionObserver(async (list) => {
+      if (loading || more.hidden || !list.some((x) => x.isIntersecting)) return
+      loading = true
+      try {
+        await load(false)
+        near.disconnect()
+        if (mine === turn) near.observe(more)
+      } catch (e) {
+        /* mất mạng: khách bấm nút Xem thêm */
+      }
+      loading = false
+    }, { rootMargin: '1200px 0px' }) : null
+    if (near) near.observe(more)
     const quit = () => { choosing = false; picked.clear(); mark() }
     start.onclick = () => { if (choosing) quit(); else { choosing = true; mark() } }
     bar.append(...[h('strong'), h('button', { class: 'pri', 'data-some': true, onclick: run(() => pack([...picked])) }, 'Tải về'), me.edit && h('button', { class: 'bad', 'data-some': true, onclick: run(() => remove([...picked])) }, 'Xoá'), h('button', { onclick: () => { ids.forEach((x) => picked.add(x)); mark() } }, 'Chọn tất cả'), h('button', { 'data-some': true, onclick: () => { picked.clear(); mark() } }, 'Bỏ chọn hết'), h('button', { onclick: quit }, 'Xong')].filter(Boolean))
     acts.append(h('button', { class: 'pri', 'data-need': true, hidden: true, onclick: run(() => pack()) }, 'Tải tất cả ảnh'), start)
     if (me.owner) acts.append(h('button', { onclick: () => accountForm({ events: [id] }) }, 'Tạo tài khoản khách'))
     acts.append(h('button', { onclick: () => ev && copyLink(ev) }, 'Chép link album'))
+    if (me.run) acts.append(clock)
     try {
       await load(true)
       if (ev && ev.up && me.edit) await feed(id, titleOf(ev))

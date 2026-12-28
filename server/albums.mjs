@@ -8,6 +8,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { albumPage, eventPage, messagePage, waitScript } from './album-page.mjs'
 import { folderName, vnTime } from './guest-files.mjs'
+import { jpegSize } from './inbox.mjs'
 import { zipSize, zipStream } from './zip.mjs'
 
 const DAY = 86400000
@@ -34,8 +35,6 @@ const ORIGINAL_PART = 2e9
 export const DEFAULT_PASSWORD = '123456'
 /** Số lượt chụp trên mỗi trang của album cả sự kiện. */
 const PER_PAGE = 60
-/** Trang đang mở tự thêm ảnh mới nên có thể dài hơn một trang, tối đa chừng này lượt. */
-const LIST_MAX = 600
 /** Chừa lại chừng này chỗ trống cho NAS. */
 const FREE_MIN = 5e9
 /** Còn ít hơn chừng này thì trang quản lý nhắc dọn ổ đĩa. */
@@ -169,6 +168,31 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     if (!has(id, pic)) return
     e.items.push({ id, pic, at: m.shotAt, ...(m.name ? { name: m.name } : {}), ...(m.endsAt ? { end: m.endsAt } : {}) })
     writeEvent(m.event, e)
+  }
+
+  /** Tỉ lệ rộng trên cao của ảnh nhỏ, để lưới album xếp sát nhau. Chỉ đọc file một lần rồi ghi vào album. */
+  function shape(eventId, list) {
+    const found = new Map()
+    for (const x of list) if (x.r === undefined) {
+      let size = null
+      try {
+        const fd = fs.openSync(path.join(dir, x.id, x.pic))
+        try {
+          const b = Buffer.alloc(65536)
+          size = jpegSize(b.subarray(0, fs.readSync(fd, b, 0, b.length, 0)))
+        } finally {
+          fs.closeSync(fd)
+        }
+      } catch {
+        /* ảnh vừa bị xoá, hoặc file hỏng: dùng ô mặc định */
+      }
+      found.set(x.id, size?.width && size.height ? Math.round(Math.min(2, Math.max(0.5, size.width / size.height)) * 100) / 100 : 0.75)
+    }
+    if (found.size) {
+      const e = readEvent(eventId)
+      if (e?.items) writeEvent(eventId, { ...e, items: e.items.map((x) => (found.has(x.id) ? { ...x, r: found.get(x.id) } : x)) })
+    }
+    return list.map(({ id, pic, at, r }) => ({ id, pic, at, r: r ?? found.get(id) }))
   }
 
   // ---- Thùng rác: ảnh vẫn nằm trong thư mục của lượt, nhưng có dấu `gone` nên không đường nào mở được ----
@@ -412,6 +436,13 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       writeEvent(id, { ...e, title })
       return true
     },
+    /** Hiện hoặc ẩn giờ chụp dưới mỗi ảnh trong link album. */
+    showTime(id, on) {
+      const e = readEvent(id)
+      if (!e || e.gone) return false
+      writeEvent(id, { ...e, noTime: on ? undefined : true })
+      return true
+    },
     /** Chỉ xoá được sự kiện tự tạo và đã hết ảnh. */
     removeEvent(id) {
       const e = readEvent(id)
@@ -507,7 +538,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (!e || e.gone) return null
       const items = sorted(e)
       const at = items.map((x) => x.at)
-      return { id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, count: items.length, first: at.length ? at.reduce((a, b) => Math.min(a, b)) : 0, last: at.reduce((a, b) => Math.max(a, b), 0), ...(e.up ? { lock: e.off ? 'off' : !e.dl || e.dflt ? 'default' : 'own' } : {}), createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
+      return { id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, time: !e.noTime, count: items.length, first: at.length ? at.reduce((a, b) => Math.min(a, b)) : 0, last: at.reduce((a, b) => Math.max(a, b), 0), ...(e.up ? { lock: e.off ? 'off' : !e.dl || e.dflt ? 'default' : 'own' } : {}), createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
     },
     /** Các lượt chụp, mới nhất trước; `day` dạng 2026-12-26 (giờ Việt Nam) để lọc theo ngày. */
     async shots(id, { day = '', skip = 0 } = {}) {
@@ -779,27 +810,33 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (e?.gone) return sendHtml(res, 410, () => messagePage('Link album đã đổi', 'Hãy hỏi lại người tổ chức để lấy link mới.'))
       if (!e) return sendHtml(res, 404, (nonce) => messagePage('Album chưa có ảnh', 'Ảnh sẽ có ở đây sau khi booth đưa lên. Hãy mở lại sau ít phút, hoặc quét lại mã QR nếu link bị sai.', ID_RE.test(id) && extra === undefined ? waitScript(id, nonce) : ''))
       const items = sorted(e)
-      const pages = Math.max(1, Math.ceil(items.length / PER_PAGE))
-      const page = Math.min(pages, Math.max(1, Math.floor(Number(url.searchParams.get('p'))) || 1))
-      return sendHtml(res, 200, (nonce) => eventPage({ id, up: e.up === true, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, faces: e.faces?.until > now() && items.length > 0, items: items.slice((page - 1) * PER_PAGE, page * PER_PAGE), total: items.length, page, pages, mark: markOf(items) }, nonce))
+      // Link cũ có ?p=2: hiện từ đầu tới hết trang đó.
+      const q = (k) => Math.floor(Number(url.searchParams.get(k))) || 0
+      const some = items.slice(0, Math.max(PER_PAGE, q('n'), q('p') * PER_PAGE))
+      return sendHtml(res, 200, (nonce) => eventPage({ id, up: e.up === true, title: e.title, accent: e.accent, download: Boolean(e.dl) && items.length > 0, faces: e.faces?.until > now() && items.length > 0, items: shape(id, some), time: !e.noTime, total: items.length, step: PER_PAGE, shown: markOf(some), mark: markOf(items) }, nonce))
     },
 
     /**
-     * GET /e/<mã>/moi: trang album đang mở hỏi có ảnh mới không. `v` là dấu của lần trước, không đổi thì trả lời trống.
-     * Album booth có ảnh mới ở đầu: `n` là số lượt trang đầu đang hiện, `t` là tổng lúc đó, để trang dài thêm chứ không mất lượt cũ.
+     * GET /e/<mã>/moi: trang album đang mở hỏi có ảnh mới không, hoặc xin phần tiếp theo khi khách cuộn xuống.
+     * `v` là dấu của cả album lần trước, không đổi thì trả lời trống. `n` là số ảnh đang hiện, `s` là dấu của phần đó: còn khớp
+     * thì chỉ gửi phần thêm (`from` > 0). `t` là tổng lần trước, `more` là số ảnh xin thêm ở cuối.
      */
     eventNews(id, url, res) {
       const e = guarded(id)
       const items = e && !e.gone ? sorted(e) : []
       const v = markOf(items)
       const q = (k) => Math.max(0, Math.floor(Number(url.searchParams.get(k))) || 0)
-      const same = e && !e.gone && url.searchParams.get('v') === v
-      res.writeHead(e?.gone ? 410 : !e ? 404 : same ? 204 : 200, { ...head, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-      if (!e || e.gone || same) return res.end()
-      const page = Math.max(1, q('p'))
-      const from = (page - 1) * PER_PAGE
-      const size = e.up || page > 1 ? PER_PAGE : Math.min(LIST_MAX, Math.max(PER_PAGE, q('n') + Math.max(0, items.length - q('t'))))
-      res.end(JSON.stringify({ v, total: items.length, pages: Math.max(1, Math.ceil(items.length / PER_PAGE)), items: items.slice(from, from + size).map(({ id: i, pic, at }) => ({ id: i, pic, at })) }))
+      const same = e && !e.gone && !q('more') && url.searchParams.get('v') === v
+      // `p` là trang mở từ bản còn chia trang: có ảnh mới thì cho tải lại.
+      const gone = e?.gone || (q('p') > 1 && !same)
+      res.writeHead(gone ? 410 : !e ? 404 : same ? 204 : 200, { ...head, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      if (!e || gone || same) return res.end()
+      const n = Math.min(items.length, q('n'))
+      // Ảnh mới của booth nằm ở đầu nên phần đang hiện dài thêm; album tải lên thì chỉ khi khách đã xem tới cuối.
+      const added = !e.up || q('n') >= q('t') ? Math.max(0, items.length - q('t')) : 0
+      const some = items.slice(0, n + added + q('more'))
+      const from = n && markOf(items.slice(0, n)) === url.searchParams.get('s') ? n : 0
+      res.end(JSON.stringify({ v, total: items.length, shown: markOf(some), from, items: shape(id, some.slice(from)) }))
     },
 
     /** GET /a/<mã> và /a/<mã>/<tên ảnh>. */

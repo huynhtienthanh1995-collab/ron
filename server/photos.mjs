@@ -174,6 +174,10 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
     /** Sự kiện không có booth: tạo, đổi tên, xoá khi đã hết ảnh. */
     async 'POST event'(b, who) {
       if (who.limited) return LIMITED
+      if (b.action === 'time') {
+        const id = open(who, b.event)
+        return id && albums.showTime(id, b.on === true) ? [200, { ok: true }] : NO_EVENT
+      }
       const title = cleanTitle(b.title)
       if (b.action !== 'remove' && !title) return [400, { error: 'Hãy đặt tên sự kiện.' }]
       if (b.action === 'create') return [200, { id: albums.createEvent(title) }]
