@@ -345,7 +345,9 @@ public class MainActivity extends Activity {
     open(EVENTS);
     add(page, text("Sự kiện", 26, INK, true), 8);
     add(page, text("Chọn sự kiện để chụp vào.", 15, SOFT, false), 4);
-    add(page, button("Tạo sự kiện mới", true, new Runnable() { @Override public void run() { create(); } }), 16);
+    // Freelancer chỉ chụp vào sự kiện được giao, máy chủ không cho tạo sự kiện.
+    final Button add = add(page, button("Tạo sự kiện mới", true, new Runnable() { @Override public void run() { create(); } }), 16);
+    add.setVisibility(prefs().getBoolean("limited", false) ? View.GONE : View.VISIBLE);
     final LinearLayout list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
     final TextView say = text("Đang tải…", 15, SOFT, false);
@@ -380,14 +382,16 @@ public class MainActivity extends Activity {
           say.setText("Tài khoản khách chỉ xem được ảnh. Hãy đăng nhập bằng tài khoản chính hoặc nhân viên.");
           return;
         }
-        prefs().edit().putBoolean("owner", j.optBoolean("owner")).apply();
+        boolean limited = j.optBoolean("limited");
+        prefs().edit().putBoolean("owner", j.optBoolean("owner")).putBoolean("limited", limited).apply();
+        add.setVisibility(limited ? View.GONE : View.VISIBLE);
         JSONArray all = j.getJSONArray("events");
         int n = 0;
         for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).optBoolean("up")) {
           row(list, all.getJSONObject(i));
           n++;
         }
-        say.setText(n > 0 ? "" : "Chưa có sự kiện nào. Bấm Tạo sự kiện mới.");
+        say.setText(n > 0 ? "" : limited ? "Bạn chưa được giao sự kiện nào." : "Chưa có sự kiện nào. Bấm Tạo sự kiện mới.");
         say.setVisibility(n > 0 ? View.GONE : View.VISIBLE);
       }
     });
@@ -1031,7 +1035,7 @@ public class MainActivity extends Activity {
     ShootService.stopShooting();
     final Api a = ShootService.api(this);
     event = null;
-    prefs().edit().remove("token").remove("last").apply();
+    prefs().edit().remove("token").remove("last").remove("limited").apply();
     new Thread() {
       @Override public void run() {
         try {
