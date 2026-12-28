@@ -102,29 +102,77 @@ struct Api {
     return j
   }
 
-  /// Gửi và canh: không đẩy thêm được byte nào, cũng không có trả lời, thì coi như kết nối đã chết.
+  /// Gửi và canh. Gần như không nhúc nhích (dưới crawl byte mỗi giây) thì gửi thêm một bản trên kết nối mới, bên nào xong trước thì lấy: có khi chỉ kết nối cũ bị nghẽn chứ mạng vẫn tốt.
+  /// Máy chủ nhận trùng một đoạn thì bỏ qua. Không đẩy thêm được byte nào, cũng không có trả lời, thì coi như kết nối đã chết.
   private static func watched(_ r: URLRequest, _ body: Data, _ patience: Double) async throws -> (Data, URLResponse) {
-    let session = sends.now, pulse = Pulse()
-    return try await withThrowingTaskGroup(of: (Data, URLResponse)?.self) { g in
+    let session = sends.now, pulse = Pulse(), name = r.url?.lastPathComponent ?? ""
+    enum Out { case first(Data, URLResponse), second(Data, URLResponse), dead, skip }
+    return try await withThrowingTaskGroup(of: Out.self) { g in
       defer { g.cancelAll() }
-      g.addTask { try await session.upload(for: r, from: body, delegate: pulse) }
+      g.addTask {
+        let (d, a) = try await session.upload(for: r, from: body, delegate: pulse)
+        return .first(d, a)
+      }
       g.addTask {
         while pulse.idle < patience { try await Task.sleep(for: .milliseconds(300)) }
-        return nil
+        return .dead
       }
-      if let first = try await g.next(), let x = first { return x }
-      Diary.shared.add("mạng đứng \(r.url?.lastPathComponent ?? ""): \(Int(pulse.idle)) giây không nhúc nhích, nối lại")
-      sends.renew(session, cancel: false)
+      g.addTask {
+        try await Task.sleep(for: .seconds(5))
+        while pulse.rate > crawl { try await Task.sleep(for: .seconds(1)) }
+        // Mạng yếu thật thì gửi hai bản chỉ làm chậm thêm: lần trước không ăn thua thì nghỉ một phút.
+        if !Hedge.shared.free { return .skip }
+        pulse.split()
+        Diary.shared.add("gửi chậm \(name), \(pulse.told), thử thêm kết nối mới")
+        sends.renew(session, cancel: false)
+        let (d, a) = try await sends.now.upload(for: r, from: body, delegate: pulse)
+        return .second(d, a)
+      }
+      while let x = try await g.next() {
+        switch x {
+        case .skip: continue
+        case let .first(d, a):
+          if pulse.both { Hedge.shared.rest() }
+          return (d, a)
+        case let .second(d, a):
+          Diary.shared.add("kết nối mới xong trước \(name), \(pulse.told)")
+          return (d, a)
+        case .dead:
+          Diary.shared.add("mạng đứng \(name): \(Int(pulse.idle)) giây không nhúc nhích, \(pulse.told), nối lại")
+          sends.renew(session, cancel: false)
+          throw URLError(.timedOut)
+        }
+      }
       throw URLError(.timedOut)
     }
   }
 
-  /// Lần cuối còn thấy byte đi ra.
-  private final class Pulse: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  private static let crawl = 30_000.0
+
+  private final class Hedge: @unchecked Sendable {
+    static let shared = Hedge()
     private let lock = NSLock()
-    private var last = Date()
+    private var until = Date.distantPast
+    var free: Bool { lock.withLock { until.timeIntervalSinceNow < 0 } }
+    func rest() { lock.withLock { until = Date() + 60 } }
+  }
+
+  /// Theo dõi byte đi ra: lần cuối còn thấy, và đã đi được bao nhiêu.
+  private final class Pulse: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock(), start = Date()
+    private var last = Date(), most: Int64 = 0, twice = false
+    var rate: Double { lock.withLock { Double(most) / max(0.1, age) } }
+    var both: Bool { lock.withLock { twice } }
+    func split() { lock.withLock { twice = true } }
     var idle: Double { lock.withLock { -last.timeIntervalSinceNow } }
-    func urlSession(_ s: URLSession, task: URLSessionTask, didSendBodyData n: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) { lock.withLock { last = Date() } }
+    var age: Double { -start.timeIntervalSinceNow }
+    var told: String { lock.withLock { "\(most / 1024) KB sau \(String(format: "%.1f", age)) giây" } }
+    func urlSession(_ s: URLSession, task: URLSessionTask, didSendBodyData n: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+      lock.withLock {
+        last = Date()
+        most = max(most, totalBytesSent)
+      }
+    }
   }
 
   /// Một nhóm kết nối thay mới được.

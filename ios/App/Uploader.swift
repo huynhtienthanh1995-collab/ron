@@ -22,8 +22,8 @@ actor Uploader {
 
   /// Máy chủ nhận mỗi đoạn tối đa 9 MB.
   private static let most = 4 << 20, least = 256 << 10
-  /// Cỡ đoạn đang dùng: hỏng thì nhỏ lại để mất ít khi đứt giữa chừng, gửi nhanh thì lớn dần.
-  private var chunk = Uploader.most
+  /// Cỡ đoạn đang dùng: chừng 3 giây gửi, để ảnh gốc nhường đường kịp cho bản xem của ảnh vừa chụp, và mất ít khi đứt giữa chừng.
+  private var chunk = 1 << 20
   private let store: Store
   private let watch: @MainActor (News) -> Void
   private let log = Diary.shared
@@ -36,6 +36,10 @@ actor Uploader {
   private var login = false, stopped = false
   /// Lần gửi gần nhất bị lỗi mạng.
   private var slow = false
+  /// Tốc độ gửi đo được, byte mỗi giây; nil khi chưa biết.
+  private var rate: Double?
+  /// Đường lên hẹp: bản xem nhẹ hơn và gửi từng tấm, ảnh gốc chờ hết bản xem.
+  private var narrow: Bool { rate.map { $0 < 400_000 } ?? false }
   /// Đứng im chừng này giây là nối lại. Mạng quá yếu thì chờ lâu dần, kẻo bỏ dở mãi.
   private let calm: Double
   private var patience: Double
@@ -75,6 +79,7 @@ actor Uploader {
   func moved() {
     era += 1
     slow = false
+    rate = nil
     patience = calm
     chunk = 1 << 20
     Api.moved()
@@ -119,7 +124,7 @@ actor Uploader {
       if !login {
         let all = store.all()
         // Mạng yếu: dồn cả đường truyền cho một bản xem, thay vì chia ba rồi cùng quá giờ.
-        if !quick && slow && all.contains(where: { plans[$0.key] == nil && bad[$0.key] == nil }) {
+        if !quick && (slow || narrow) && all.contains(where: { plans[$0.key] == nil && bad[$0.key] == nil }) {
           await rest(5)
           continue
         }
@@ -167,6 +172,7 @@ actor Uploader {
         trouble = Uploader.why(error)
         slow = true
         chunk = max(Uploader.least, chunk / 4)
+        rate = rate.map { $0 / 4 }
         if (error as? URLError)?.code == .timedOut { patience = min(60, patience * 2) }
         fails += 1
         pause = min(15, 1.5 * pow(2, Double(min(fails, 4))))
@@ -203,7 +209,14 @@ actor Uploader {
     let from = Date()
     let r = try await api.send(event: s.event, id: id, file: file, at: at, data: data, patience: patience)
     flow.append((from, Date(), data.count))
-    if from.timeIntervalSinceNow > -4 { patience = calm }
+    let took = -from.timeIntervalSinceNow
+    if took < 4 { patience = calm }
+    if data.count > 100_000 {
+      let now = Double(data.count) / max(0.01, took), was = narrow
+      rate = rate.map { ($0 + now) / 2 } ?? now
+      chunk = min(Uploader.most, max(Uploader.least, Int(min(rate!, 1e8) * 3)))
+      if narrow != was { log.add("đường lên \(narrow ? "hẹp" : "thoáng"), \(Int(rate! / 1024)) KB mỗi giây") }
+    }
     return r
   }
 
@@ -243,7 +256,8 @@ actor Uploader {
     var small: (view: Data, thumb: Data)?
     // Gửi lại sau khi rớt mạng, máy chủ đã có bản xem: khỏi mở ảnh lần nữa.
     if !told.contains(s.key) || (fresh && !ready) {
-      small = try await Images.work { Images.small(s.file) }
+      let light = narrow
+      small = try await Images.work { Images.small(s.file, light: light) }
       if small == nil { throw Trouble("Không đọc được ảnh này.") }
     }
     if !fresh {
@@ -270,14 +284,13 @@ actor Uploader {
     defer { try? f.close() }
     var have = p.have, end = false
     while !end {
-      for _ in 0..<40 where p.early && rush > 0 && !stopped { try? await Task.sleep(for: .milliseconds(200)) }
+      for _ in 0..<150 where p.early && rush > 0 && !stopped { try? await Task.sleep(for: .milliseconds(200)) }
       if stopped { throw CancellationError() }
       try f.seek(toOffset: UInt64(have))
-      let b = try f.read(upToCount: chunk) ?? Data(), started = Date()
+      let b = try f.read(upToCount: chunk) ?? Data()
       let r = try await send(s, p.id, p.file, have, b)
       guard let now = r["have"] as? Int else { throw URLError(.cannotParseResponse) }
       have = now
-      if started.timeIntervalSinceNow > -4 { chunk = min(Uploader.most, chunk * 2) }
       end = r["done"] as? Bool ?? false
       if !end && have >= size { throw URLError(.cannotParseResponse) }
     }

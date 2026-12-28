@@ -47,6 +47,9 @@ final class UploadTests: XCTestCase {
     let small = try XCTUnwrap(Images.small(f))
     XCTAssertEqual(size(small.view), [1365, 2048])
     XCTAssertEqual(size(small.thumb), [320, 480])
+    let light = try XCTUnwrap(Images.small(f, light: true))
+    XCTAssertEqual(size(light.view), [1067, 1600])
+    XCTAssertEqual(size(light.thumb), [320, 480])
     try Images.fit(f, 2400)
     XCTAssertEqual(size(try Data(contentsOf: f)), [1600, 2400])
     XCTAssertEqual(Images.takenAt(f), at)
@@ -160,8 +163,11 @@ final class UploadTests: XCTestCase {
   /// Đứng giữa app và máy chủ. Kết nối mở lúc dead thì nuốt hết, không bao giờ trả lời, như Wi-Fi vừa mất sóng.
   final class Relay: @unchecked Sendable {
     let door: NWListener, to: NWEndpoint.Port, queue = DispatchQueue(label: "relay")
-    private var dead = true, held: [NWConnection] = [], count = 0
-    init(_ port: Int) throws {
+    private var dead: Bool, slow = 0, held: [NWConnection] = [], count = 0, free = Date()
+    /// rate: byte mỗi giây cho cả chiều gửi lên, 0 là không hãm.
+    init(_ port: Int, dead: Bool = true, rate: Int = 0) throws {
+      self.dead = dead
+      slow = rate
       to = NWEndpoint.Port(rawValue: UInt16(port))!
       door = try NWListener(using: .tcp)
       door.newConnectionHandler = { [weak self] c in
@@ -175,17 +181,21 @@ final class UploadTests: XCTestCase {
         let far = NWConnection(host: "localhost", port: to, using: .tcp)
         held.append(far)
         far.start(queue: queue)
-        pipe(c, far)
+        pipe(c, far, slow)
         pipe(far, c)
       }
       door.start(queue: queue)
     }
     var stuck: Int { queue.sync { count } }
     func heal() { queue.sync { dead = false } }
-    private func pipe(_ a: NWConnection, _ b: NWConnection) {
-      a.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { d, _, end, e in
+    private func pipe(_ a: NWConnection, _ b: NWConnection, _ rate: Int = 0) {
+      a.receive(minimumIncompleteLength: 1, maximumLength: rate > 0 ? 1 << 14 : 1 << 16) { d, _, end, e in
         if let d { b.send(content: d, completion: .contentProcessed { _ in }) }
-        if end || e != nil { b.send(content: nil, isComplete: true, completion: .contentProcessed { _ in }) } else { self.pipe(a, b) }
+        if end || e != nil { b.send(content: nil, isComplete: true, completion: .contentProcessed { _ in }) } else if rate > 0, let d {
+          // Mọi kết nối chung một đường hẹp.
+          self.free = max(self.free, Date()) + Double(d.count) / Double(rate)
+          self.queue.asyncAfter(deadline: .now() + self.free.timeIntervalSinceNow) { self.pipe(a, b, rate) }
+        } else { self.pipe(a, b, rate) }
       }
     }
   }
@@ -217,6 +227,33 @@ final class UploadTests: XCTestCase {
       XCTAssertEqual(h.sent.count, 4)
       XCTAssertEqual(h.bad, [:])
     }
+  }
+
+  /// Mạng hẹp 200 KB mỗi giây: ảnh vừa chụp phải lên trước ảnh gốc đang gửi dở.
+  @MainActor func testNarrow() async throws {
+    try XCTSkipIf(base.isEmpty, "cần máy chủ thử")
+    let token = try await Api(base: base, token: nil).post("login", ["name": "admin", "password": "admin12345", "keep": true])["token"] as! String
+    let event = try await Api(base: base, token: token).post("event", ["action": "create", "title": "Thử mạng hẹp"])["id"] as! String
+    let relay = try Relay(URL(string: base)!.port!, dead: false, rate: 200_000)
+    defer { relay.door.cancel() }
+    try await until("mở cổng") { (relay.door.port?.rawValue ?? 0) != 0 }
+    let store = Store(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    try store.keep(picture(1000, 700) + bytes(4_000_000), event: event, name: "NANG.JPG")
+    let h = Heard()
+    let up = Uploader(store: store, api: Api(base: "http://localhost:\(relay.door.port!.rawValue)", token: token), side: 0) { h.hear($0) }
+    await up.start()
+    try await until("bản xem đầu") { h.sent == ["NANG.JPG"] }
+    // Đợi đoạn đầu của ảnh gốc xong để app biết mạng hẹp.
+    try await Task.sleep(for: .seconds(8))
+    let from = Date()
+    try store.keep(picture(1000, 701), event: event, name: "MOI.JPG")
+    await up.wake()
+    try await until("ảnh mới") { h.sent.contains("MOI.JPG") }
+    print("MANG HEP ảnh mới lên sau \(Int(-from.timeIntervalSinceNow * 1000)) ms")
+    XCTAssertLessThan(-from.timeIntervalSinceNow, 8)
+    XCTAssertTrue(store.all().contains { $0.name == "NANG.JPG" }, "ảnh gốc nặng phải còn đang gửi")
+    await up.stop()
+    XCTAssertEqual(h.bad, [:])
   }
 
   @MainActor func testAddress() {

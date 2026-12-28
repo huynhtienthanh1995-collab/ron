@@ -16,10 +16,10 @@ enum Images {
     }
   }
 
-  /// Bản xem (cạnh dài 2048) và ảnh nhỏ (480), nil khi không đọc được ảnh.
-  static func small(_ f: URL) -> (view: Data, thumb: Data)? {
-    guard let s = CGImageSourceCreateWithURL(f as CFURL, nil), let big = open(s, view), let little = scale(big, thumb),
-          let a = jpeg(big, 0.85), let b = jpeg(little, 0.8) else { return nil }
+  /// Bản xem (cạnh dài 2048) và ảnh nhỏ (480), nil khi không đọc được ảnh. light: bản xem chỉ 1600 và nén hơn, nhẹ chừng một nửa, cho lúc mạng chậm.
+  static func small(_ f: URL, light: Bool = false) -> (view: Data, thumb: Data)? {
+    guard let s = CGImageSourceCreateWithURL(f as CFURL, nil), let big = open(s, light ? 1600 : view), let little = scale(big, thumb),
+          let a = jpeg(big, light ? 0.75 : 0.85), let b = jpeg(little, 0.8) else { return nil }
     return (a, b)
   }
 
