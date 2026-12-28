@@ -305,10 +305,104 @@ public final class Check {
     up.stop();
   }
 
+  static void put(Store s, String name, byte[] b) throws IOException {
+    File t = s.temp("sukien");
+    Files.write(t.toPath(), b);
+    s.keep(t, name);
+  }
+
+  static void desk() throws Exception {
+    File root = dir();
+    Desk d = new Desk(root);
+    is("tắt thì gửi thẳng", d.intake(Desk.OFF) == d.out, true);
+    is("tự chỉnh", d.intake(Desk.AUTO) == d.auto, true);
+    is("từng tấm", d.intake(Desk.EACH) == d.wait, true);
+
+    put(d.wait, "A.JPG", bytes(100));
+    is("chờ chỉnh thì chưa lên web", d.out.all().size() + d.auto.all().size(), 0);
+    d.send(d.wait.all().get(0), "{\"light\":20,\"skip\":[0.5,0.25]}");
+    Store.Shot s = d.auto.all().get(0);
+    is("mức riêng", Tune.read(d.tune(s)).light, 20);
+    is("người bỏ trang điểm", Arrays.toString(Tune.read(d.tune(s)).skip), "[0.5, 0.25]");
+    is("đọc trùng", d.has("sukien", "A.JPG", s.at, 100), true);
+
+    File part = new File(s.file.getParentFile(), "chinh.part");
+    Files.write(part.toPath(), bytes(50));
+    d.done(s, part);
+    is("chỉnh xong thì vào hàng gửi", d.out.all().size() + "/" + d.out.all().get(0).file.length() + "/" + d.auto.all().size(), "1/50/0");
+    is("dọn mức riêng", d.tune(s), null);
+
+    // Tắt app ngay khi bản đã chỉnh vừa ghi xong, ảnh cũ chưa kịp xoá.
+    put(d.auto, "B.png", bytes(200));
+    s = d.auto.all().get(0);
+    Files.write(new File(s.file.getParentFile(), "ra-" + s.file.getName()).toPath(), bytes(60));
+    d = new Desk(root);
+    d.recover();
+    is("làm nốt, không chỉnh lần hai", d.auto.all().size() + "/" + d.out.all().size(), "0/2");
+    is("bản đã chỉnh là JPG", d.out.all().get(1).name + d.out.all().get(1).file.length(), "B.jpg60");
+
+    // Tắt app khi đang ghi dở: ảnh gốc còn nguyên để chỉnh lại.
+    put(d.auto, "C.JPG", bytes(300));
+    Files.write(new File(d.auto.all().get(0).file.getParentFile(), "chinh.part").toPath(), bytes(10));
+    d.recover();
+    is("ghi dở thì chỉnh lại", d.auto.all().size() + "/" + d.auto.all().get(0).file.length(), "1/300");
+    d.pass(d.auto.all().get(0));
+    is("không chỉnh được thì gửi nguyên", d.auto.all().size() + "/" + d.out.all().get(2).file.length(), "0/300");
+  }
+
+  static void retouch(JSONObject win) throws Exception {
+    for (int i = 0; i < win.getJSONArray("tone").length(); i++) {
+      JSONObject w = win.getJSONArray("tone").getJSONObject(i);
+      int[][] mine = Retouch.tables(Tune.read(w.toString()));
+      int worst = 0;
+      for (int c = 0; c < 3; c++) for (int v = 0; v < 256; v++) worst = Math.max(worst, Math.abs(mine[c][v] - w.getJSONArray("tables").getJSONArray(c).getInt(v)));
+      is("sáng và màu như Windows " + w.getInt("light") + "/" + w.getInt("warm"), worst, 0);
+    }
+    for (int i = 0; i < win.getJSONArray("tint").length(); i++) {
+      JSONObject w = win.getJSONArray("tint").getJSONObject(i);
+      int shade = Arrays.asList(Tune.SHADES).indexOf(w.getString("shade")), worst = 0;
+      int color = (w.getBoolean("blush") ? Tune.BLUSH : Tune.LIP)[shade];
+      if (!w.getBoolean("blush")) is("độ đậm son", Tune.DEPTH[shade], w.getDouble("depth"));
+      for (int k = 0; k < w.getJSONArray("from").length(); k++) {
+        org.json.JSONArray f = w.getJSONArray("from").getJSONArray(k);
+        int got = Retouch.tint(0xff000000 | f.getInt(0) << 16 | f.getInt(1) << 8 | f.getInt(2), 0.6f, color, (float) w.getDouble("depth"));
+        for (int c = 0; c < 3; c++) worst = Math.max(worst, Math.abs((got >> 16 - 8 * c & 255) - w.getJSONArray("to").getInt(k * 4 + c)));
+      }
+      is("màu trang điểm như Windows " + w.getString("shade"), worst <= 1, true);
+    }
+
+    // Mịn da: nhiễu trên màu da giảm, nền xanh không đổi.
+    int w = 600, h = 400;
+    int[] d = new int[w * h];
+    Random r = new Random(1);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+      int n = r.nextInt(17) - 8;
+      d[y * w + x] = 0xff000000 | (x < 300 ? (205 + n) << 16 | (160 + n) << 8 | (140 + n) : (40 + n) << 16 | (90 + n) << 8 | (200 + n));
+    }
+    Retouch.Memory m = new Retouch.Memory(d.clone(), w, h);
+    Retouch.apply(m, Tune.read("{\"smooth\":10}"), new ArrayList<Face>());
+    double before = 0, after = 0;
+    boolean same = true;
+    for (int y = 50; y < 350; y++) {
+      for (int x = 50; x < 250; x++) {
+        before += Math.pow((d[y * w + x] >> 8 & 255) - 160, 2);
+        after += Math.pow((m.data[y * w + x] >> 8 & 255) - 160, 2);
+      }
+      for (int x = 350; x < 600; x++) same &= d[y * w + x] == m.data[y * w + x];
+    }
+    is("da mịn hơn", after < before / 4, true);
+    is("nền giữ nguyên", same, true);
+    m = new Retouch.Memory(d.clone(), w, h);
+    Retouch.apply(m, new Tune(), new ArrayList<Face>());
+    is("mức 0 không đổi gì", Arrays.equals(m.data, d), true);
+  }
+
   public static void main(String[] a) throws Exception {
     try {
       camera();
       cards();
+      desk();
+      retouch(new JSONObject(new String(Files.readAllBytes(new File(a[2]).toPath()), "UTF-8")));
       upload(a[0], a[1]);
       System.out.println("Đạt " + passed + " phép thử");
       System.exit(0);

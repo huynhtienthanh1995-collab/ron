@@ -23,7 +23,7 @@ final class Store {
     }
   }
 
-  private final File dir;
+  final File dir;
   private long lastAt;
 
   Store(File dir) { this.dir = dir; }

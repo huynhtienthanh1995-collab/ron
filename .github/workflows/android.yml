@@ -2,7 +2,7 @@
 name: Android
 on:
   pull_request:
-    paths: ['android/**', 'server/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'server/**', 'src/shared/tone.ts', 'src/shared/makeup.ts', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,7 @@ jobs:
         api: [28, 34]
     env:
       KEYPASS: chi-de-thu
+      ABIS: x86_64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
