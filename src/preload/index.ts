@@ -98,6 +98,15 @@ const api: RonBoothApi = {
     },
     onChange: (cb) => on(IPC.uploadChange, cb)
   },
+  phoneAlbum: {
+    status: () => inv(IPC.phoneStatus),
+    login: (name, password) => inv(IPC.phoneLogin, name, password),
+    logout: () => inv(IPC.phoneLogout),
+    events: () => inv(IPC.phoneEvents),
+    choose: (event) => inv(IPC.phoneChoose, event),
+    shots: (event, want) => inv(IPC.phoneShots, event, want),
+    image: (id, size) => inv(IPC.phoneImage, id, size)
+  },
   ai: {
     status: () => inv(IPC.aiStatus),
     draw: (photo, wish) => inv(IPC.aiDraw, photo, wish),

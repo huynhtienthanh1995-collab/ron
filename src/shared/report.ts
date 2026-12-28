@@ -69,7 +69,7 @@ export function buildReport(ev: BoothEvent, sessions: SessionRecord[], templates
     firstAt: times.length ? Math.min(...times) : undefined,
     lastAt: times.length ? Math.max(...times) : undefined,
     byTemplate: [...byTpl.entries()]
-      .map(([id, v]) => ({ templateId: id, name: tplMap.get(id)?.name ?? 'Khung đã xoá', paper: tplMap.get(id)?.paper ?? '', ...v }))
+      .map(([id, v]) => ({ templateId: id, name: tplMap.get(id)?.name ?? (id ? 'Khung đã xoá' : 'Không khung'), paper: tplMap.get(id)?.paper ?? '', ...v }))
       .sort((a, b) => b.sessions - a.sessions),
     byHour,
     byDay: [...byDay.entries()].map(([day, v]) => ({ day, ...v })).sort((a, b) => a.day.localeCompare(b.day))

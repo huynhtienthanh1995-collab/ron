@@ -53,6 +53,7 @@ export default function Admin(): React.JSX.Element {
         <NavLink to="/admin/system">Hệ thống</NavLink>
         {manager && <NavLink to="/admin/manager">Quản lý</NavLink>}
         <div className="spacer" />
+        <button onClick={() => nav('/print')}>In ảnh từ app điện thoại</button>
         <button className="primary" onClick={() => nav('/')}>
           Vào chế độ chụp
         </button>

@@ -201,7 +201,9 @@ export class Store {
       source: input.source === 'phone' ? 'phone' : 'booth',
       kind: motion ? input.kind : 'photo',
       ...(input.gifPending && !motion ? { gifPending: true } : {}),
-      ...(/^[\w-]{22}$/.test(input.webId ?? '') ? { webId: input.webId } : {})
+      ...(/^[\w-]{22}$/.test(input.webId ?? '') ? { webId: input.webId } : {}),
+      ...(input.phoneShots?.length ? { phoneShots: input.phoneShots } : {}),
+      ...(input.plain ? { plain: input.plain } : {})
     }
     fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(rec, null, 2))
     this.onSession?.(rec)

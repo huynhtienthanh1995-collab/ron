@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, session, shell, ShareMenu, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, type Rectangle, safeStorage, session, shell, ShareMenu, type WebContents } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { AiWish, AlbumStatus, BoothEvent, Settings, Template, UploadLink } from '@shared/types'
 import { paperInches, paperOf, validateSlots } from '@shared/layout'
@@ -12,6 +12,7 @@ import { CameraManager, helperPath } from './camera/manager'
 import { listUsbCameras, pickDriver } from './camera/detect'
 import { installSonyDriver } from './camera/sony-driver'
 import type { CameraPropKey } from '@shared/camera-props'
+import { PhoneAlbum, SignedOut } from './phone-album'
 import { ManagerView } from './manager-view'
 import { isKioskKey } from './kiosk-key'
 import { LiveStream } from './live-stream'
@@ -21,7 +22,7 @@ import { EventCounter } from './event-counter'
 import { removeSessions, type Removed } from './remove-sessions'
 import { RemoteClient } from './remote'
 import { noteError, printerTarget, RemoteRunner } from './remote-run'
-import { issueKey, License, ownerKeyFile } from './license'
+import { DEFAULT_SERVER, issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
 import { winDriverSetup } from './print-win'
@@ -285,6 +286,18 @@ const web: WebAlbum = new WebAlbum({
 })
 
 const inbox = new WebInbox(web, (jpeg) => !nativeImage.createFromBuffer(jpeg).isEmpty())
+const phoneAlbum = new PhoneAlbum({
+  dataDir: store.dataDir,
+  server: () => license.status().server ?? DEFAULT_SERVER,
+  lock: (text) => safeStorage.encryptString(text).toString('base64'),
+  unlock: (text) => safeStorage.decryptString(Buffer.from(text, 'base64'))
+})
+/** Hết phiên đăng nhập là chuyện thường, giao diện nhận null để hiện lại ô đăng nhập. */
+const orSignedOut = <T>(p: Promise<T>): Promise<T | null> =>
+  p.catch((e) => {
+    if (e instanceof SignedOut) return null
+    throw e
+  })
 const ai = new AiBooth(web, (image) => !nativeImage.createFromBuffer(image).isEmpty())
 
 async function adoptWeb(): Promise<void> {
@@ -581,7 +594,7 @@ function registerIpc(): void {
     try {
       const r = await printImage({
         imageFile: adjustedFile(rec.compositeFile, paper === '2x6', paperInches(paper)[0], s.printer.adjust?.[paper]),
-        orientation: tpl?.orientation ?? 'portrait',
+        orientation: tpl?.orientation ?? rec.plain ?? 'portrait',
         copies,
         printerName: ownPrinter || dest.name,
         cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.cupsPageSize),
@@ -688,6 +701,21 @@ function registerIpc(): void {
   ipcMain.handle(IPC.uploadStop, () => {
     share.closeInbox()
     inbox.close()
+  })
+
+  // In ảnh từ app điện thoại
+  ipcMain.handle(IPC.phoneStatus, () => phoneAlbum.status())
+  ipcMain.handle(IPC.phoneLogin, (_e, name: string, password: string) => phoneAlbum.login(String(name), String(password)))
+  ipcMain.handle(IPC.phoneLogout, () => phoneAlbum.logout())
+  ipcMain.handle(IPC.phoneEvents, () => orSignedOut(phoneAlbum.events()))
+  ipcMain.handle(IPC.phoneChoose, (_e, event: string) => phoneAlbum.choose(String(event)))
+  ipcMain.handle(IPC.phoneShots, (_e, event: string, want: number) => orSignedOut(phoneAlbum.shots(String(event), Math.max(1, Math.min(5000, Number(want) || 1)))))
+  ipcMain.handle(IPC.phoneImage, async (_e, id: string, size: 'thumb' | 'view' | 'full') => {
+    let image = await phoneAlbum.image(String(id), size)
+    // Lượt chụp lưu ảnh lẻ dạng JPEG.
+    if (image[0] === 0x89) image = nativeImage.createFromBuffer(image).toJPEG(95)
+    if (image[0] !== 0xff || image[1] !== 0xd8) throw new Error('Không đọc được ảnh này.')
+    return `data:image/jpeg;base64,${image.toString('base64')}`
   })
 
   // Hoá trang AI
