@@ -1,0 +1,76 @@
+package vn.ron.mayanh;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Gọi máy chủ ảnh sự kiện, cùng các đường dẫn với trang /anh. */
+final class Api {
+  static final class Refused extends IOException {
+    final int status;
+    Refused(int status, String text) {
+      super(text);
+      this.status = status;
+    }
+  }
+
+  private final String base;
+  private final String token;
+
+  Api(String base, String token) {
+    this.base = base;
+    this.token = token;
+  }
+
+  JSONObject get(String name) throws IOException { return call("GET", name, null, null, 0, 0); }
+
+  JSONObject post(String name, JSONObject body) throws IOException {
+    byte[] b = body.toString().getBytes("UTF-8");
+    return call("POST", name, "application/json", b, 0, b.length);
+  }
+
+  JSONObject send(String event, String id, String file, long at, byte[] data, int length) throws IOException {
+    return call("POST", "upload?event=" + event + "&id=" + id + "&file=" + file + "&at=" + at, "application/octet-stream", data, 0, length);
+  }
+
+  private JSONObject call(String method, String name, String type, byte[] body, int from, int length) throws IOException {
+    HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/photos/" + name).openConnection();
+    try {
+      c.setRequestMethod(method);
+      c.setConnectTimeout(15000);
+      c.setReadTimeout(60000);
+      // Không đi theo chuyển hướng: mã đăng nhập chỉ được gửi tới đúng máy chủ này.
+      c.setInstanceFollowRedirects(false);
+      if (token != null) c.setRequestProperty("authorization", "Photos " + token);
+      if (body != null) {
+        c.setDoOutput(true);
+        c.setRequestProperty("content-type", type);
+        // Không dùng setFixedLengthStreamingMode: máy chủ trả 401 thì Java ném lỗi mạng thay vì cho đọc câu trả lời.
+        OutputStream o = c.getOutputStream();
+        o.write(body, from, length);
+        o.close();
+      }
+      int status = c.getResponseCode();
+      InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+      ByteArrayOutputStream all = new ByteArrayOutputStream();
+      byte[] b = new byte[16384];
+      for (int n; in != null && (n = in.read(b)) > 0; ) all.write(b, 0, n);
+      JSONObject j;
+      try {
+        j = new JSONObject(all.toString("UTF-8"));
+      } catch (JSONException e) {
+        // Trang đăng nhập của Wi-Fi công cộng, lỗi của proxy: coi như mạng lỗi để còn thử lại.
+        throw new IOException("Máy chủ trả lời lạ (" + status + ").");
+      }
+      if (status != 200) throw new Refused(status, j.optString("error", "Có lỗi, hãy thử lại."));
+      return j;
+    } finally {
+      c.disconnect();
+    }
+  }
+}

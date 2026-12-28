@@ -1,0 +1,53 @@
+# Thử app Android "RonBooth Máy ảnh" (thư mục android/). Bản đóng gói ở đây ký bằng khoá tạm, chỉ để kiểm tra.
+name: Android
+on:
+  pull_request:
+    paths: ['android/**', 'server/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 34]
+    env:
+      KEYPASS: chi-de-thu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends aapt apksigner zipalign dalvik-exchange imagemagick
+      - name: Tìm android.jar
+        run: |
+          jar=$ANDROID_HOME/platforms/android-34/android.jar
+          [ -f "$jar" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' > /dev/null
+          echo "ANDROID_JAR=$jar" >> "$GITHUB_ENV"
+      - name: Thử phần đọc máy ảnh và tải ảnh (máy ảnh giả lập)
+        run: |
+          curl -sSfo "$RUNNER_TEMP/json.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          JSON_JAR=$RUNNER_TEMP/json.jar node android/test/run.mjs
+      - name: Đóng gói bản thử
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/thu.jks" -storepass "$KEYPASS" -alias thu -keyalg RSA -validity 30 -dname CN=thu
+          sed -i 's/<application /<application android:debuggable="true" android:usesCleartextTraffic="true" /' android/AndroidManifest.xml
+          KEYSTORE=$RUNNER_TEMP/thu.jks android/build.sh "$RUNNER_TEMP/thu.apk"
+          convert -size 7008x4672 plasma:orange-navy -quality 90 "$RUNNER_TEMP/anh.jpg"
+      - name: Bật KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: node android/test/emulator.mjs "$RUNNER_TEMP/thu.apk" "$RUNNER_TEMP/anh.jpg"
