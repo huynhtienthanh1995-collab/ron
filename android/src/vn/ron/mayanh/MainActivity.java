@@ -435,9 +435,9 @@ public class MainActivity extends Activity {
     final Button phoneOff = button("Ngừng lấy ảnh điện thoại", false, new Runnable() { @Override public void run() { ShootService.stopPhone(); } });
     pair(phone, button("Chọn ảnh có sẵn", false, new Runnable() { @Override public void run() { choose(); } }));
     add(page, phoneOff, 10);
-    final boolean linked = e.optString("link").contains("/e/");
+    final boolean linked = link(e).contains("/e/");
     if (linked) pair(button("Mã QR sự kiện", false, new Runnable() {
-      @Override public void run() { qr(title, "Quét mã để xem tất cả ảnh", e.optString("link"), null); }
+      @Override public void run() { qr(title, "Quét mã để xem tất cả ảnh", link(e), null); }
     }), button("Ảnh và mã QR từng ảnh", false, new Runnable() { @Override public void run() { albumView(e); } }));
     final GridLayout grid = new GridLayout(this);
     grid.setColumnCount(3);
@@ -687,7 +687,13 @@ public class MainActivity extends Activity {
     });
   }
 
-  private void photoQr(JSONObject e, String id, Bitmap image) { qr(e.optString("title"), "Quét mã để tải ảnh này", Qr.photoLink(e.optString("link"), id), image); }
+  /** Máy chủ chưa đặt tên miền riêng cho khách thì trả về link không kèm tên miền: dùng địa chỉ trang ảnh. */
+  private String link(JSONObject e) {
+    String l = e.optString("link");
+    return l.startsWith("/") ? prefs().getString("server", SERVER) + l : l;
+  }
+
+  private void photoQr(JSONObject e, String id, Bitmap image) { qr(e.optString("title"), "Quét mã để tải ảnh này", Qr.photoLink(link(e), id), image); }
 
   /** Màn hình trắng, sáng hết cỡ để khách quét. */
   private void qr(final String title, String how, final String link, Bitmap image) {
@@ -704,11 +710,11 @@ public class MainActivity extends Activity {
       ImageView v = new ImageView(this);
       v.setImageBitmap(image);
       v.setAdjustViewBounds(true);
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, high / 4);
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, high / 5);
       p.topMargin = dp(12);
       all.addView(v, p);
     }
-    int side = Math.min(wide - dp(40), high / 2);
+    int side = Math.min(wide - dp(40), high * 2 / 5);
     ImageView code = new ImageView(this);
     code.setImageBitmap(Qr.draw(link, side));
     code.setContentDescription("Mã QR: " + link);
@@ -755,7 +761,7 @@ public class MainActivity extends Activity {
       + "1. Cắm cáp vào điện thoại, chọn PC(Tether) trên màn hình máy ảnh.\n"
       + "2. Để chất lượng ảnh là JPEG cho nhanh. RAW+JPEG cũng được, app chỉ gửi JPEG.\n\n"
       + "Leica SL3-S\n"
-      + "1. MENU → USB Mode chọn PTP, không chọn Apple MFi.\n"
+      + "1. MENU → USB Mode chọn PTP, không chọn Apple MFi. Tắt sạc qua USB nếu có mục này.\n"
       + "2. Lắp thẻ nhớ, đặt ảnh JPG hoặc DNG+JPG, rồi cắm cáp.\n\n"
       + "Canon 70D, M50\n"
       + "1. Tắt Wi-Fi trên máy ảnh, vì đang bật Wi-Fi thì cổng USB không chạy.\n"

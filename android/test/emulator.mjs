@@ -101,7 +101,8 @@ try {
     if (!want(got)) throw new Error(`mã QR sai: ${got}`)
     await tap('Đóng')
   }
-  const link = (await api('events', null, token)).events.find((e) => e.id === id).link
+  // Máy chủ thử không có tên miền riêng nên trả về link thiếu tên miền; mã QR phải có đủ.
+  const link = `http://10.0.2.2:${port}` + (await api('events', null, token)).events.find((e) => e.id === id).link
   await tap('Mã QR sự kiện')
   await scan('qr-su-kien', (x) => x === link)
   await tap('Ảnh và mã QR')
