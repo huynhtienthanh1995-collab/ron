@@ -186,12 +186,6 @@ enum Retouch {
     return soft(cb, 77, 127) * soft(cr, 133, 175)
   }
 
-  /// Môi có màu, răng thì gần như không: chỗ nhạt màu không tô son. Khoảng miệng hở mà Vision báo hẹp hơn nụ cười thật nên chỉ trừ khoảng đó là chưa đủ.
-  private static let lively = cube { r, g, b in
-    let top = max(r, g, b), low = min(r, g, b)
-    return top < 1 ? 0 : min(1, max(0, ((top - low) / top - 0.3) / 0.14))
-  }
-
   /// Trộn với bản làm mờ, chỉ ở vùng có màu da và không phải đường viền: mắt, tóc, mép môi vẫn nét.
   private static func smooth(_ i: CIImage, _ strength: Double) -> CIImage {
     let s = min(10, max(0, strength)), all = i.extent
@@ -233,6 +227,36 @@ enum Retouch {
 
   // MARK: Trang điểm
 
+  /// Mức được tô son của từng điểm quanh miệng, để son không lem lên răng: khoảng miệng hở mà Vision báo hẹp hơn nụ cười thật nên chỉ trừ khoảng đó là chưa đủ.
+  /// So độ đỏ (đỏ trên xanh lá) với chính môi trong ảnh như bản Windows, vì dưới đèn vàng thì răng cũng đậm màu. `lips` theo điểm ảnh, gốc ở góc dưới bên trái.
+  private static func spareTeeth(_ i: CIImage, _ lips: [CGPoint]) -> CIImage? {
+    guard lips.count > 2 else { return nil }
+    let xs = lips.map(\.x), ys = lips.map(\.y), wide = xs.max()! - xs.min()!
+    let box = CGRect(x: xs.min()!, y: ys.min()!, width: wide, height: ys.max()! - ys.min()!).insetBy(dx: -wide * 0.1, dy: -wide * 0.1).integral.intersection(i.extent)
+    guard box.width >= 4, box.height >= 4 else { return nil }
+    let k = min(1, 400 / max(box.width, box.height)), w = Int((box.width * k).rounded(.up)), h = Int((box.height * k).rounded(.up))
+    let small = i.clampedToExtent().transformed(by: CGAffineTransform(translationX: -box.minX, y: -box.minY).concatenating(CGAffineTransform(scaleX: k, y: k)))
+    var px = [UInt8](repeating: 0, count: w * h * 4), inside = [UInt8](repeating: 0, count: w * h)
+    context.render(small, toBitmap: &px, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: srgb)
+    let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
+    inside.withUnsafeMutableBytes { m in
+      guard let c = CGContext(data: m.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: gray, bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+      c.setFillColor(gray: 1, alpha: 1)
+      c.addLines(between: lips.map { CGPoint(x: ($0.x - box.minX) * k, y: ($0.y - box.minY) * k) })
+      c.closePath()
+      c.fillPath()
+    }
+    func red(_ n: Int) -> Double { (Double(px[n * 4]) + 1) / (Double(px[n * 4 + 1]) + 1) }
+    let all = inside.indices.filter { inside[$0] > 200 }.map(red).sorted()
+    // Lấy mức ở ba phần tư chứ không ở giữa: khi cười rộng, răng chiếm nhiều chỗ trong vùng này.
+    guard !all.isEmpty else { return nil }
+    let usual = all[all.count * 3 / 4]
+    let out = inside.indices.map { UInt8(min(1, max(0, (red($0) / usual - 0.73) / 0.08)) * 255) }
+    guard let d = CGDataProvider(data: Data(out) as CFData),
+          let g = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: gray, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: d, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+    return CIImage(cgImage: g, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(scaleX: 1 / k, y: 1 / k).concatenating(CGAffineTransform(translationX: box.minX, y: box.minY)))
+  }
+
   private static func paint(_ i: CIImage, _ f: Face, _ t: Tone, from plain: CIImage) -> CIImage {
     let all = i.extent, w = all.width, h = all.height
     // Mặt quay nghiêng thì bề ngang hẹp lại, lấy thêm theo bề cao để má hồng không teo mất.
@@ -244,7 +268,7 @@ enum Retouch {
     func at(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x * w - area.minX) * k, y: ((1 - p.y) * h - area.minY) * k) }
     let unit = size * k
     var o = i
-    func tint(_ amount: Double, _ color: UInt32, _ depth: Double, _ soft: Double, _ gate: Data? = nil, _ draw: (CGContext) -> Void) {
+    func tint(_ amount: Double, _ color: UInt32, _ depth: Double, _ soft: Double, _ gate: CIImage? = nil, _ draw: (CGContext) -> Void) {
       guard amount > 0, let c = CGContext(data: nil, width: max(1, Int(area.width * k)), height: max(1, Int(area.height * k)), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
       draw(c)
       guard let g = c.makeImage() else { return }
@@ -252,8 +276,7 @@ enum Retouch {
       let m = CIImage(cgImage: g, options: [.colorSpace: NSNull()]).applyingGaussianBlur(sigma: soft)
         .transformed(by: CGAffineTransform(scaleX: area.width / CGFloat(g.width), y: area.height / CGFloat(g.height)).concatenating(CGAffineTransform(translationX: area.minX, y: area.minY)))
       var mask = matrix(m, [amount, 0, 0], [amount, 0, 0], [amount, 0, 0]).composited(over: CIImage(color: .black)).cropped(to: all)
-      // Xét trên màu chưa chỉnh, để kéo ấm lên thì răng không bị coi là môi.
-      if let gate { mask = times(mask, level(plain, gate)) }
+      if let gate { mask = times(mask, gate.composited(over: CIImage(color: .black)).cropped(to: all)) }
       // Chỉ mượn sắc của màu son, độ sáng lấy theo chính vùng đó: giữ được bóng, nếp môi, hợp cả da sáng lẫn da ngăm.
       let v = [Double(color >> 16 & 255), Double(color >> 8 & 255), Double(color & 255)]
       let luma = 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]
@@ -277,7 +300,9 @@ enum Retouch {
       let g = CGGradient(colorSpace: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, colorComponents: [1, 1, 1, 0.72, 1, 0.2, 1, 0], locations: [0, 0.35, 0.7, 1], count: 4)!
       for p in f.cheeks { c.drawRadialGradient(g, startCenter: at(p), startRadius: 0, endCenter: at(p), endRadius: unit * 0.24, options: []) }
     }
-    tint(min(100, t.lips) / 100 * 0.8, shade.lip, shade.depth, max(0.5, unit * 0.008), lively) { c in
+    // Xét răng trên màu chưa chỉnh.
+    let gate = t.lips > 0 ? spareTeeth(plain, f.lips.map { CGPoint(x: $0.x * w, y: (1 - $0.y) * h) }) : nil
+    tint(min(100, t.lips) / 100 * 0.8, shade.lip, shade.depth, max(0.5, unit * 0.008), gate) { c in
       fill(c, f.lips, 1)
       fill(c, f.mouth, 0)
     }

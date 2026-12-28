@@ -111,6 +111,11 @@ final class RetouchTests: XCTestCase {
     XCTAssertGreaterThan(red(i, lip), red(b, lip) + 20, "môi")
     let teeth = [CGPoint(x: 519.0 / 1024, y: 343.0 / 683), CGPoint(x: 507.0 / 1024, y: 342.0 / 683), CGPoint(x: 531.0 / 1024, y: 342.0 / 683)]
     for p in teeth { XCTAssertEqual(red(i, p), red(b, p), accuracy: 5, "răng") }
+    // Chụp dưới đèn vàng: răng ngả vàng, đậm màu gần bằng môi, vẫn không được dính son.
+    let amber = try XCTUnwrap(Retouch.apply(b, Tone(warm: 100))), made = try XCTUnwrap(Retouch.apply(amber, t))
+    show(made, "chinh-9-den-vang")
+    for p in teeth { XCTAssertEqual(red(made, p), red(amber, p), accuracy: 6, "răng dưới đèn vàng") }
+    XCTAssertGreaterThan(red(made, lip), red(amber, lip) + 10, "môi dưới đèn vàng")
     for p in faces[0].cheeks + faces[2].cheeks + [CGPoint(x: 0.5, y: 0.1)] {
       for (x, y) in zip(mean(i, p), mean(b, p)) { XCTAssertEqual(x, y, accuracy: 1.5) }
     }
