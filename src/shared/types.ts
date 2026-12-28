@@ -169,6 +169,9 @@ export interface RemoteSettings {
   refused?: RemoteWhat[]
 }
 
+/** Góc xoay theo chiều kim đồng hồ. */
+export type Turn = 0 | 90 | 180 | 270
+
 export interface Settings {
   adminPin: string
   currentEventId: string | null
@@ -178,7 +181,9 @@ export interface Settings {
     webcamDeviceId?: string
     mirrorLiveView: boolean
     /** Xoay hình máy ảnh (máy gắn dọc): áp cho cả hình xem trước và ảnh chụp. */
-    rotate?: 0 | 90 | 180 | 270
+    rotate?: Turn
+    /** Góc xoay thêm cho riêng hình xem trước, app tự nhận từ thẻ xoay của ảnh vừa chụp (máy ảnh rời gắn dọc). */
+    previewTurn?: Turn
     /** Tự dò máy ảnh cắm qua USB, chọn đúng cách kết nối và kết nối luôn (mặc định bật). */
     autoDetect?: boolean
   }

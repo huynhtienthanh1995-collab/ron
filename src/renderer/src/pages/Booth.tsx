@@ -15,6 +15,7 @@ import { gifQr, sessionQr } from '../lib/qr'
 import { rotateDataUrl } from '../lib/rotate'
 import { friendlyError } from '../lib/errors'
 import { designSize, photoRect } from '@shared/layout'
+import { liveTurn } from '@shared/turn'
 import type { KeyOptions } from '@shared/chroma'
 import { FILTERS, filterCss, startFilter } from '@shared/filters'
 import { NO_TONE, type Tone } from '@shared/tone'
@@ -189,7 +190,8 @@ export default function Booth(): React.JSX.Element {
     const slot = tpl?.slots[curSlot]
     if (!frameImg || !tpl || !slot) return null
     const d = designSize(tpl.paper, tpl.orientation)
-    return { img: frameImg, ...d, rect: photoRect(slot, d.width, d.height, true) }
+    // Khung một ảnh hiện trọn cả tờ như lúc in; khung nhiều ảnh thì phóng to ô đang chụp cho khách dễ canh.
+    return { img: frameImg, ...d, rect: photoRect(slot, d.width, d.height, true), page: tpl.slots.length === 1 ? tpl.background : undefined }
   }, [frameImg, tpl, curSlot])
 
   // Chụp lần lượt từng ô: đếm ngược, chớp sáng, chụp, nghỉ ngắn.
@@ -314,7 +316,7 @@ export default function Booth(): React.JSX.Element {
       }
       setMotionMsg('Đang tạo ảnh động…')
       const overlay = ev?.motionOverlayPath ? await window.ronbooth.templates.readOverlay(ev.motionOverlayPath) : null
-      const rot = settings?.camera.rotate ?? 0
+      const rot = settings ? liveTurn(settings.camera) : 0
       const gif = await buildGif({
         frames: rot ? await Promise.all(frames.map((f) => rotateDataUrl(f, rot))) : frames,
         kind: motion,
@@ -614,7 +616,7 @@ export default function Booth(): React.JSX.Element {
                     <img
                       src={photos[i]}
                       alt=""
-                      style={{ filter: filterCss(filter), transform: motion && settings.camera.rotate ? `rotate(${settings.camera.rotate}deg)` : undefined }}
+                      style={{ filter: filterCss(filter), transform: motion && liveTurn(settings.camera) ? `rotate(${liveTurn(settings.camera)}deg)` : undefined }}
                     />
                   ) : (
                     i + 1

@@ -419,20 +419,23 @@ function same(a: Job, b: Job): boolean {
 }
 
 /** Ảnh có thẻ xoay EXIF: thu nhỏ sẽ mất thẻ và ảnh bị nằm ngang, nên phải gửi nguyên bản. */
-export function hasExifRotation(jpeg: Buffer): boolean {
+export const hasExifRotation = (jpeg: Buffer): boolean => exifOrientation(jpeg) > 1
+
+/** Thẻ xoay EXIF của ảnh JPEG (1 đến 8), không có thẻ thì là 1. */
+export function exifOrientation(jpeg: Buffer): number {
   let i = 2
   while (i + 4 < jpeg.length && jpeg[i] === 0xff && jpeg[i + 1] !== 0xda) {
     const len = jpeg.readUInt16BE(i + 2)
     if (jpeg[i + 1] === 0xe1 && jpeg.toString('latin1', i + 4, i + 8) === 'Exif') {
       const t = i + 10
-      if (t + 8 > jpeg.length) return false
+      if (t + 8 > jpeg.length) return 1
       const le = jpeg.toString('latin1', t, t + 2) === 'II'
       const u16 = (o: number): number => (o + 2 > jpeg.length ? 0 : le ? jpeg.readUInt16LE(o) : jpeg.readUInt16BE(o))
       const ifd = t + (le ? jpeg.readUInt32LE(t + 4) : jpeg.readUInt32BE(t + 4))
-      for (let k = 0, n = u16(ifd); k < n; k++) if (u16(ifd + 2 + k * 12) === 0x0112) return u16(ifd + 2 + k * 12 + 8) > 1
-      return false
+      for (let k = 0, n = u16(ifd); k < n; k++) if (u16(ifd + 2 + k * 12) === 0x0112) return u16(ifd + 2 + k * 12 + 8)
+      return 1
     }
     i += 2 + len
   }
-  return false
+  return 1
 }

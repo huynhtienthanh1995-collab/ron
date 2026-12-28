@@ -29,6 +29,8 @@ import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
 import { dataUrlToBuffer, Store } from './store'
+import { liveTurn } from '@shared/turn'
+import { previewTurn } from './camera/turn'
 import { hasExifRotation, keepQrChoice, WebAlbum } from './web-album'
 import { WebInbox } from './web-inbox'
 
@@ -195,6 +197,16 @@ async function applySettings(patch: Partial<Settings>): Promise<void> {
   if (patch.kiosk !== undefined) mainWindow?.setKiosk(patch.kiosk)
 }
 
+/** Máy ảnh gắn dọc: nhớ góc xoay của ảnh chụp để hình xem trước đứng đúng theo, kể cả sau khi mở lại app. */
+function learnTurn(photo: Buffer): void {
+  const live = camera.lastFrame
+  const turn = previewTurn(photo, live && { jpeg: live, ...nativeImage.createFromBuffer(live).getSize() })
+  const cur = store.getSettings().camera
+  if (turn === (cur.previewTurn ?? 0)) return
+  store.setSettings({ camera: { ...cur, previewTurn: turn } })
+  mainWindow?.webContents.send(IPC.settingsChanged)
+}
+
 async function setKiosk(on: boolean): Promise<void> {
   await applySettings({ kiosk: on })
   mainWindow?.webContents.send(IPC.settingsChanged)
@@ -229,7 +241,7 @@ const live: LiveStream = new LiveStream({
   allowed: () => allow().live,
   busy: () => runner.busy(),
   native: () => camera.status().driver !== 'webcam',
-  rotate: () => store.getSettings().camera.rotate ?? 0,
+  rotate: () => liveTurn(store.getSettings().camera),
   watch: (cb) => camera.watch(cb),
   unwatch: () => camera.unwatch(),
   webcam: async () => dataUrlToBuffer(await runner.draw<string>({ kind: 'live' })),
@@ -472,7 +484,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cameraCapture, async () => {
     requireLicense()
     try {
-      return `data:image/jpeg;base64,${(await camera.capture()).toString('base64')}`
+      const jpeg = await camera.capture()
+      learnTurn(jpeg)
+      return `data:image/jpeg;base64,${jpeg.toString('base64')}`
     } catch (e) {
       noteError(`Chụp lỗi: ${(e as Error).message}`)
       throw e

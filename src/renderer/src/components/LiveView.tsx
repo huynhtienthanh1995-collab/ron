@@ -7,6 +7,7 @@ import { rotateDataUrl } from '../lib/rotate'
 import { keyCanvas } from '../lib/chroma'
 import { coverCrop, type Rect } from '@shared/layout'
 import type { KeyOptions } from '@shared/chroma'
+import { liveTurn } from '@shared/turn'
 
 export interface LiveViewHandle {
   /** Chụp một tấm, trả về JPEG data URL. */
@@ -36,6 +37,8 @@ export interface FrameOverlay {
   width: number
   height: number
   rect: Rect
+  /** Có giá trị (màu nền của khung) thì hiện trọn cả tờ, hình xem trước nằm trong ô; không có thì chỉ hiện vùng của ô. */
+  page?: string
 }
 
 /**
@@ -50,7 +53,22 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
   const [error, setError] = useState<string | null>(null)
   const driver = settings.camera.driver
   const mirror = settings.camera.mirrorLiveView
+  // Ảnh chụp chỉ xoay theo góc cài tay (thẻ EXIF lo phần còn lại), hình xem trước cộng thêm góc tự nhận.
   const rotate = settings.camera.rotate ?? 0
+  const [camera, setCamera] = useState(settings.camera)
+  useEffect(() => setCamera(settings.camera), [settings.camera])
+  // Màn chụp đọc cài đặt một lần lúc mở, còn góc tự nhận có thể đổi ngay sau tấm đầu: tự đọc bản mới nhất.
+  useEffect(() => {
+    let alive = true
+    const load = (): void => void window.ronbooth.settings.get().then((s) => alive && setCamera(s.camera))
+    load()
+    const off = window.ronbooth.settings.onChanged(load)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+  const turn = liveTurn({ ...camera, driver })
   const boxRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -119,11 +137,25 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
   )
 
   // Khung hiển thị: cả vùng, hoặc hình chữ nhật đúng tỉ lệ `aspect` nằm giữa.
-  let fw = box.w
-  let fh = box.h
-  if (aspect && box.w && box.h) {
-    if (box.w / box.h > aspect) fw = box.h * aspect
-    else fh = box.w / aspect
+  const page = frameOverlay?.page !== undefined ? frameOverlay : null
+  const ratio = page ? page.width / page.height : aspect
+  let pw = box.w
+  let ph = box.h
+  if (ratio && box.w && box.h) {
+    if (box.w / box.h > ratio) pw = box.h * ratio
+    else ph = box.w / ratio
+  }
+  // Hiện trọn tờ khung: hình xem trước thu vào đúng ô ảnh, tờ lật gương thì ô cũng đổi bên.
+  let fw = pw
+  let fh = ph
+  let at = 'translate(-50%, -50%)'
+  if (page) {
+    const { rect: r, width, height } = page
+    const k = pw / width
+    fw = r.w * k
+    fh = r.h * k
+    const dx = (r.x + r.w / 2 - width / 2) * k * (mirror ? -1 : 1)
+    at += ` translate(${dx}px, ${(r.y + r.h / 2 - height / 2) * k}px)`
   }
   frameSize.current = { w: fw, h: fh }
 
@@ -147,7 +179,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
       if (!sw || !sh || !fw0 || !fh0) return
       const W = Math.min(720, Math.round(fw0))
       const H = Math.round((W * fh0) / fw0)
-      const sw2 = rotate === 90 || rotate === 270
+      const sw2 = turn === 90 || turn === 270
       const rw = sw2 ? sh : sw
       const rh = sw2 ? sw : sh
       const k = Math.max(W / rw, H / rh)
@@ -157,7 +189,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
       t2.save()
       t2.translate(tmp.width / 2, tmp.height / 2)
       if (mirror) t2.scale(-1, 1)
-      t2.rotate((rotate * Math.PI) / 180)
+      t2.rotate((turn * Math.PI) / 180)
       t2.drawImage(src, (-sw * k) / 2, (-sh * k) / 2, sw * k, sh * k)
       t2.restore()
       work.width = W
@@ -179,34 +211,36 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [chroma, driver, rotate, mirror])
+  }, [chroma, driver, turn, mirror])
 
   // Cắt sẵn phần khung của ô đang chụp, chỉ vẽ lại khi đổi ô nên không làm chậm hình trực tiếp.
   const showOverlay = !!frameOverlay && !hidden
   useLayoutEffect(() => {
     const c = overlayRef.current
     if (!c || !frameOverlay) return
-    const { img, width, height, rect } = frameOverlay
+    const { img, width, height } = frameOverlay
+    const rect = frameOverlay.page !== undefined ? { x: 0, y: 0, w: width, h: height } : frameOverlay.rect
     c.width = rect.w
     c.height = rect.h
     c.getContext('2d')!.drawImage(img, -rect.x, -rect.y, width, height)
   }, [frameOverlay, showOverlay])
 
-  const swap = rotate === 90 || rotate === 270
+  const swap = turn === 90 || turn === 270
   const style: React.CSSProperties = {
     position: 'absolute',
     left: '50%',
     top: '50%',
     width: swap ? fh : fw,
     height: swap ? fw : fh,
-    transform: `translate(-50%, -50%)${mirror ? ' scaleX(-1)' : ''} rotate(${rotate}deg)`,
+    transform: `${at}${mirror ? ' scaleX(-1)' : ''} rotate(${turn}deg)`,
     objectFit: 'cover'
   }
   if (filter && filter !== 'none') style.filter = filter
   if (hidden || chroma) style.visibility = 'hidden'
   return (
     <div ref={boxRef} className={`liveview ${className ?? ''}`}>
-      <div className="lv-frame" style={{ width: fw, height: fh }} />
+      <div className="lv-frame" style={{ width: pw, height: ph }} />
+      {page && !hidden && <div className="lv-page" style={{ width: pw, height: ph, background: page.page }} />}
       {driver === 'webcam' ? (
         <video ref={videoRef} muted playsInline style={style} />
       ) : frame ? (
@@ -223,7 +257,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
             top: '50%',
             width: fw,
             height: fh,
-            transform: 'translate(-50%, -50%)',
+            transform: at,
             filter: filter && filter !== 'none' ? filter : undefined
           }}
         />
@@ -233,7 +267,7 @@ const LiveView = forwardRef<LiveViewHandle, Props>(function LiveView({ settings,
         <canvas
           ref={overlayRef}
           className="lv-overlay"
-          style={{ width: fw, height: fh, transform: `translate(-50%, -50%)${mirror ? ' scaleX(-1)' : ''}` }}
+          style={{ width: pw, height: ph, transform: `translate(-50%, -50%)${mirror ? ' scaleX(-1)' : ''}` }}
         />
       )}
       {error && <div className="lv-error">{error}</div>}
