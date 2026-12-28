@@ -106,6 +106,16 @@ describe('trang quản lý ảnh sự kiện', () => {
     expect((await owner('shots', { event: wed })).j.total).toBe(2)
   })
 
+  it('app Android tải được bản mới, đúng file đã ghi trong bản kê', async () => {
+    const info = (await call('GET', '/anh/app.json')).j
+    const r = await fetch(base + '/anh/app.apk')
+    const apk = Buffer.from(await r.arrayBuffer())
+    expect(r.headers.get('content-type')).toBe('application/vnd.android.package-archive')
+    expect([info.size, info.sha256]).toEqual([apk.length, crypto.createHash('sha256').update(apk).digest('hex')])
+    // App đọc số này để biết có bản mới, nên phải khớp với mã nguồn đang phát hành.
+    expect(fs.readFileSync('android/AndroidManifest.xml', 'utf8')).toContain(`versionCode="${info.code}" android:versionName="${info.version}"`)
+  })
+
   it('phiên ở trang ảnh không vào được trang quản lý, chưa đăng nhập thì không xem được gì', async () => {
     const { token } = (await login('admin', 'admin12345')).j
     for (const a of [`Photos ${token}`, `Bearer ${token}`, `Company ${token}`]) expect((await call('GET', '/api/admin/customers', undefined, { authorization: a })).status).toBe(401)

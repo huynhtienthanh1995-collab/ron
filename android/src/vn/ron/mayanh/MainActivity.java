@@ -44,7 +44,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Bốn màn hình: đăng nhập, chọn sự kiện, chụp, ảnh trong album. */
+/** Màn đăng nhập, rồi bốn tab: Chụp, Ảnh, Sự kiện, Cài đặt. Thêm tính năng thì đặt vào tab hợp với nó. */
 public class MainActivity extends Activity {
   static final String SERVER = "https://photo.ronentertainment.com";
   private static final int BG = 0xff131211, CARD = 0xff1e1c1b, LINE = 0xff4a4541, INK = 0xfff6f3f0, SOFT = 0xffb3aca6, ACC = 0xffff6a1a, BAD = 0xffff9d8f, GOOD = 0xff5ccf8a;
@@ -56,7 +56,13 @@ public class MainActivity extends Activity {
   private int turn;
   private Runnable draw;
   private boolean asked;
-  private boolean album;
+  /** Thùng rác là màn con của tab Ảnh. */
+  private boolean trash;
+  private static final int SHOOT = 0, PHOTOS = 1, EVENTS = 2, SETTINGS = 3;
+  private static final String[] TABS = {"Chụp", "Ảnh", "Sự kiện", "Cài đặt"};
+  private static final int[] ICONS = {R.drawable.tab_chup, R.drawable.tab_anh, R.drawable.tab_su_kien, R.drawable.tab_cai_dat};
+  private int tab = -1;
+  private LinearLayout bar, foot;
   private static final int ASK_NOTE = 1, ASK_PHOTOS = 2, PICK = 3;
   private final ExecutorService loader = Executors.newFixedThreadPool(3);
 
@@ -67,7 +73,10 @@ public class MainActivity extends Activity {
     scroll = new ScrollView(this);
     scroll.setBackgroundColor(BG);
     scroll.setFillViewport(true);
-    scroll.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setBackgroundColor(BG);
+    root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
       @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets i) {
         int foot = i.getSystemWindowInsetBottom();
         v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), foot);
@@ -78,7 +87,26 @@ public class MainActivity extends Activity {
     page.setOrientation(LinearLayout.VERTICAL);
     page.setPadding(dp(20), dp(20), dp(20), dp(40));
     scroll.addView(page);
-    setContentView(scroll);
+    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    foot = new LinearLayout(this);
+    foot.setPadding(dp(16), dp(8), dp(16), dp(8));
+    root.addView(foot, new LinearLayout.LayoutParams(-1, -2));
+    bar = new LinearLayout(this);
+    bar.setBackgroundColor(CARD);
+    for (int i = 0; i < TABS.length; i++) {
+      final int to = i;
+      TextView t = text(TABS[i], 13, SOFT, false);
+      t.setGravity(Gravity.CENTER);
+      t.setMinHeight(dp(60));
+      t.setPadding(0, dp(8), 0, dp(6));
+      t.setCompoundDrawablePadding(dp(2));
+      t.setCompoundDrawablesWithIntrinsicBounds(0, ICONS[i], 0, 0);
+      t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x40ffffff), null, new android.graphics.drawable.ColorDrawable(Color.WHITE)));
+      t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go(to); } });
+      bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+    root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+    setContentView(root);
     if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 0) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTE);
     if (prefs().getString("token", null) == null) loginView("");
     else if (ShootService.isShooting()) shootAgain();
@@ -87,8 +115,14 @@ public class MainActivity extends Activity {
 
   @Override protected void onStart() {
     super.onStart();
-    ShootService.screen = new Runnable() { @Override public void run() { if (draw != null) draw.run(); } };
+    ShootService.screen = new Runnable() { 
+      @Override public void run() {
+        paintBar();
+        if (draw != null) draw.run();
+      }
+    };
     ShootService.screen.run();
+    if (prefs().getString("token", null) != null) Updater.maybe(this);
     if (!ShootService.isShooting() && prefs().getString("token", null) != null && !ShootService.store(this).all().isEmpty()) ShootService.start(this, null, null);
   }
 
@@ -108,9 +142,40 @@ public class MainActivity extends Activity {
   }
 
   @Override public void onBackPressed() {
-    if (event == null) super.onBackPressed();
-    else if (album) shootView(event);
-    else eventsView();
+    if (trash) go(PHOTOS);
+    else if (tab == EVENTS || tab < 0) super.onBackPressed();
+    else go(EVENTS);
+  }
+
+  // ---------- Các tab ----------
+  private void go(int to) {
+    JSONObject e = here();
+    if (to == EVENTS) eventsView();
+    else if (to == SETTINGS) settingsView();
+    else if (e == null || e.optString("id").isEmpty()) {
+      eventsView();
+      toast("Hãy chọn hoặc tạo sự kiện trước.");
+    } else if (to == PHOTOS) albumView(e);
+    else shootView(e, false);
+  }
+
+  /** Dọn màn hình để vẽ một tab; tab -1 là màn đăng nhập, không có thanh tab. */
+  private void open(int to) {
+    clear();
+    tab = to;
+    paintBar();
+  }
+
+  private void paintBar() {
+    bar.setVisibility(tab < 0 ? View.GONE : View.VISIBLE);
+    for (int i = 0; i < TABS.length; i++) {
+      TextView t = (TextView) bar.getChildAt(i);
+      boolean on = i == tab, news = i == SETTINGS && Updater.fresh != null;
+      t.setSelected(on);
+      t.setText(news ? "Có bản mới" : TABS[i]);
+      t.setTextColor(on || news ? ACC : SOFT);
+      t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(on || news ? ACC : SOFT));
+    }
   }
 
   private SharedPreferences prefs() { return ShootService.prefs(this); }
@@ -188,8 +253,9 @@ public class MainActivity extends Activity {
   private void clear() {
     turn++;
     draw = null;
-    event = null;
-    album = false;
+    trash = false;
+    foot.removeAllViews();
+    foot.setVisibility(View.GONE);
     page.removeAllViews();
     scroll.scrollTo(0, 0);
   }
@@ -234,7 +300,7 @@ public class MainActivity extends Activity {
 
   // ---------- Đăng nhập ----------
   private void loginView(String error) {
-    clear();
+    open(-1);
     add(page, text("Chụp máy ảnh, ảnh tự lên web", 26, INK, true), 40);
     add(page, text("Đăng nhập bằng tài khoản của trang ảnh sự kiện (tài khoản chính hoặc nhân viên).", 15, SOFT, false), 8);
     final EditText name = field("Tên đăng nhập", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
@@ -276,8 +342,9 @@ public class MainActivity extends Activity {
 
   // ---------- Chọn sự kiện ----------
   private void eventsView() {
-    clear();
-    add(page, text("Chọn sự kiện để chụp", 26, INK, true), 8);
+    open(EVENTS);
+    add(page, text("Sự kiện", 26, INK, true), 8);
+    add(page, text("Chọn sự kiện để chụp vào.", 15, SOFT, false), 4);
     add(page, button("Tạo sự kiện mới", true, new Runnable() { @Override public void run() { create(); } }), 16);
     final LinearLayout list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
@@ -286,25 +353,7 @@ public class MainActivity extends Activity {
     add(page, list, 0);
     final TextView left = text("", 15, SOFT, false);
     add(page, left, 12);
-    final Button again = button("Tải lại danh sách", false, new Runnable() { @Override public void run() { eventsView(); } });
-    add(page, again, 20);
-    add(page, button("Đăng xuất", false, new Runnable() {
-      @Override public void run() {
-        ShootService.stopShooting();
-        final Api a = ShootService.api(MainActivity.this);
-        prefs().edit().remove("token").apply();
-        new Thread() {
-          @Override public void run() {
-            try {
-              a.post("logout", new JSONObject());
-            } catch (Exception e) {
-              // phiên tự hết hạn sau 30 ngày
-            }
-          }
-        }.start();
-        loginView("");
-      }
-    }), 10);
+    add(page, button("Tải lại danh sách", false, new Runnable() { @Override public void run() { eventsView(); } }), 20);
     draw = new Runnable() {
       @Override public void run() {
         int n = ShootService.store(MainActivity.this).all().size();
@@ -346,7 +395,8 @@ public class MainActivity extends Activity {
 
   private void row(LinearLayout list, final JSONObject e) {
     String name = e.optString("title", "Sự kiện chưa đặt tên");
-    Button b = button(name + "\n" + e.optInt("count") + " ảnh", false, new Runnable() { @Override public void run() { shootView(e); } });
+    boolean on = ShootService.isShooting() && e.optString("id").equals(ShootService.event);
+    Button b = button(name + "\n" + e.optInt("count") + " ảnh" + (on ? ", đang chụp" : ""), false, new Runnable() { @Override public void run() { shootView(e, true); } });
     b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     add(list, b, 10);
   }
@@ -381,7 +431,7 @@ public class MainActivity extends Activity {
           @Override public void run(JSONObject j, String bad, int status) {
             if (bad != null) toast(bad);
             else {
-              shootView(j);
+              shootView(j, true);
               // Hộp hỏi khách đã đồng ý chưa hiện sau khi tạo xong.
               if (face.isChecked()) facesOff(j.optString("id"));
             }
@@ -394,13 +444,14 @@ public class MainActivity extends Activity {
   // ---------- Chụp ----------
   private void shootAgain() {
     try {
-      shootView(new JSONObject(prefs().getString("last", "{}")));
+      shootView(new JSONObject(prefs().getString("last", "{}")), false);
     } catch (JSONException e) {
       eventsView();
     }
   }
 
-  private void shootView(final JSONObject e) {
+  /** `start`: vừa chọn sự kiện nên bắt đầu luôn. Chuyển qua lại giữa các tab thì không tự chụp lại sau khi đã dừng. */
+  private void shootView(final JSONObject e, boolean start) {
     final String id = e.optString("id"), title = e.optString("title");
     if (ShootService.isShooting() && !id.equals(ShootService.event)) {
       new AlertDialog.Builder(this).setTitle("Đang chụp vào sự kiện khác").setMessage(ShootService.title + "\n\nBấm Dừng chụp ở sự kiện đó trước khi chuyển.").setPositiveButton("Mở sự kiện đó", new DialogInterface.OnClickListener() {
@@ -408,7 +459,7 @@ public class MainActivity extends Activity {
       }).setNegativeButton("Huỷ", null).show();
       return;
     }
-    clear();
+    open(SHOOT);
     event = e;
     asked = false;
     prefs().edit().putString("last", e.toString()).apply();
@@ -441,25 +492,18 @@ public class MainActivity extends Activity {
     }), 12);
     final Button retry = add(page, button("Thử lại ảnh lỗi", false, new Runnable() { @Override public void run() { ShootService.retry(); } }), 10);
     final Button relog = add(page, button("Đăng nhập lại", true, new Runnable() { @Override public void run() { loginView(""); } }), 10);
-    final Button face = button("Tìm theo khuôn mặt", false, new Runnable() { @Override public void run() { faces(e); } });
-    final Button size = button("", false, new Runnable() { @Override public void run() { sizes(); } });
     final Button phone = button("Chụp bằng điện thoại", false, new Runnable() { @Override public void run() { phoneShoot(); } });
     final Button phoneOff = button("Ngừng lấy ảnh điện thoại", false, new Runnable() { @Override public void run() { ShootService.stopPhone(); } });
     pair(phone, button("Chọn ảnh có sẵn", false, new Runnable() { @Override public void run() { choose(); } }));
     add(page, phoneOff, 10);
     final boolean linked = link(e).contains("/e/");
-    if (linked) pair(button("Mã QR sự kiện", false, new Runnable() {
-      @Override public void run() { qr(title, "Quét mã để xem tất cả ảnh", link(e), null); }
-    }), button("Ảnh và mã QR từng ảnh", false, new Runnable() { @Override public void run() { albumView(e); } }));
-    pair(size, face);
+    final Button stop = button("Dừng chụp", false, new Runnable() { @Override public void run() { ShootService.stopShooting(); } });
+    Button code = button("Mã QR sự kiện", false, new Runnable() { @Override public void run() { eventQr(e); } });
+    code.setVisibility(linked ? View.VISIBLE : View.GONE);
+    pair(code, stop);
     final GridLayout grid = new GridLayout(this);
     grid.setColumnCount(3);
     add(page, grid, 12);
-    final Button stop = button("Dừng chụp", false, new Runnable() { @Override public void run() { ShootService.stopShooting(); } });
-    pair(button("Cách đặt máy ảnh", false, new Runnable() { @Override public void run() { help(); } }), stop);
-    pair(button("Sự kiện khác", false, new Runnable() { @Override public void run() { eventsView(); } }), button("Gửi nhật ký lỗi", false, new Runnable() {
-      @Override public void run() { share("Nhật ký RonBooth Máy ảnh", Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\n" + ShootService.log.text()); }
-    }));
 
     draw = new Runnable() {
       private ShootService.Pic top;
@@ -501,7 +545,7 @@ public class MainActivity extends Activity {
                 break;
               }
               head.setText("Đang chờ máy ảnh");
-              say.setText("Cắm cáp Type-C từ máy ảnh vào điện thoại. Lần đầu thì xem Cách đặt máy ảnh ở dưới. Ảnh chụp lúc chưa nối chỉ nằm trên thẻ nhớ.");
+              say.setText("Cắm cáp Type-C từ máy ảnh vào điện thoại. Lần đầu thì xem Cách đặt máy ảnh trong tab Cài đặt. Ảnh chụp lúc chưa nối chỉ nằm trên thẻ nhớ.");
               break;
             default:
               head.setText("Chưa bắt đầu");
@@ -522,14 +566,13 @@ public class MainActivity extends Activity {
           long speed = wait > 0 ? ShootService.speed() : 0;
           pace.setVisibility(wait > 0 ? View.VISIBLE : View.GONE);
           pace.setText(speed > 0 ? "Mạng đang gửi khoảng " + String.format(java.util.Locale.ROOT, "%.1f", speed / 1e6).replace('.', ',') + " MB mỗi giây." : "Đang gửi ảnh…");
-          size.setText("Cỡ ảnh: " + sizeName(prefs().getInt("side", 0)));
           Map<String, String> bad = ShootService.bad();
           List<String> say = new ArrayList<String>();
           if (s == ShootService.State.READY && !ShootService.message.isEmpty()) say.add(ShootService.message);
           if (same && s != ShootService.State.WAITING && ShootService.phone) say.add("Đang lấy cả ảnh chụp bằng điện thoại.");
           if (ShootService.picking > 0) say.add("Đang chép " + ShootService.picking + " ảnh từ điện thoại…");
           if (ShootService.pickFailed > 0) say.add(ShootService.pickFailed + " ảnh trong điện thoại không lấy được: " + ShootService.pickError);
-          if (same && ShootService.trashed > 0) say.add(ShootService.trashed + " ảnh đã bị xoá khỏi album trước đó nên không lên lại. Lấy lại ở Thùng rác trên trang ảnh.");
+          if (same && ShootService.trashed > 0) say.add(ShootService.trashed + " ảnh đã bị xoá khỏi album trước đó nên không lên lại. Tài khoản chính lấy lại được trong Thùng rác, ở tab Ảnh.");
           if (ShootService.login) say.add("Phiên đăng nhập đã hết. Ảnh vẫn được giữ trong điện thoại, đăng nhập lại thì tự lên tiếp.");
           else if (wait > 0 && ShootService.trouble != null) say.add(ShootService.trouble);
           if (!bad.isEmpty()) say.add(bad.size() + " ảnh không lên được: " + bad.values().iterator().next());
@@ -549,14 +592,14 @@ public class MainActivity extends Activity {
             ImageView v = tile(grid, side, x.name);
             v.setImageBitmap(x.image);
             if (linked) v.setOnClickListener(new View.OnClickListener() {
-              @Override public void onClick(View w) { photoQr(e, x.id, x.image); }
+              @Override public void onClick(View w) { photo(e, x.id, x.image, null); }
             });
           }
         }
       }
     };
     draw.run();
-    if (!ShootService.isShooting()) ShootService.start(this, id, title);
+    if (start && !ShootService.isShooting()) ShootService.start(this, id, title);
   }
 
   // ---------- Cỡ ảnh gửi lên ----------
@@ -571,7 +614,7 @@ public class MainActivity extends Activity {
     new AlertDialog.Builder(this).setTitle("Cỡ ảnh gửi lên web").setSingleChoiceItems(names, at, new DialogInterface.OnClickListener() {
       @Override public void onClick(DialogInterface d, int i) {
         ShootService.side(MainActivity.this, SIDES[i]);
-        if (draw != null) draw.run();
+        settingsView();
         d.dismiss();
         toast(i == 0 ? "Gửi ảnh gốc." : "Từ giờ ảnh gửi lên có cạnh dài " + SIDES[i] + ". Ảnh trên máy vẫn giữ nguyên.");
       }
@@ -605,7 +648,7 @@ public class MainActivity extends Activity {
     AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Tìm ảnh theo khuôn mặt đang bật")
       .setMessage((done < total ? "Đã quét " + done + "/" + total + " ảnh, tự chạy tiếp." : "Đã quét xong " + total + " ảnh. Có ảnh mới thì tự quét thêm.") + " Khách quét mã, gửi một ảnh selfie là thấy các ảnh có mặt mình.\n\nDữ liệu khuôn mặt tự xoá ngày " + until + "." + (owner && !trouble.isEmpty() ? "\n\n" + trouble : ""))
       .setPositiveButton("Mã QR tìm ảnh", new DialogInterface.OnClickListener() {
-        @Override public void onClick(DialogInterface d, int w) { qr(e.optString("title"), "Quét mã, gửi selfie để tìm ảnh của bạn", link(e) + "#mat", null); }
+        @Override public void onClick(DialogInterface d, int w) { qr(e.optString("title"), "Quét mã, gửi selfie để tìm ảnh của bạn", link(e) + "#mat", null, null); }
       }).setNeutralButton("Đóng", null);
     if (owner) b.setNegativeButton("Tắt", new DialogInterface.OnClickListener() {
       @Override public void onClick(DialogInterface d, int w) {
@@ -718,61 +761,315 @@ public class MainActivity extends Activity {
     }).show();
   }
 
-  // ---------- Album và mã QR ----------
-  private void albumView(final JSONObject e) {
-    clear();
-    event = e;
-    album = true;
-    add(page, text(e.optString("title"), 24, INK, true), 8);
-    final TextView say = add(page, text("Đang tải…", 15, SOFT, false), 6);
-    final GridLayout grid = new GridLayout(this);
-    grid.setColumnCount(3);
-    add(page, grid, 12);
-    final Button more = button("Xem thêm ảnh", false, new Runnable() { @Override public void run() { load(e, grid, say); } });
-    more.setTag("more");
-    more.setVisibility(View.GONE);
-    add(page, more, 12);
-    add(page, button("Quay lại", false, new Runnable() { @Override public void run() { shootView(e); } }), 10);
-    load(e, grid, say);
+  // ---------- Ảnh trong album ----------
+  private static final class Album {
+    JSONObject event;
+    GridLayout grid;
+    TextView say;
+    Button more;
+    int total;
+    final java.util.Set<String> shown = new java.util.HashSet<String>();
+    /** Ảnh đang chọn để xoá, theo mã ảnh; null khi không ở chế độ chọn. */
+    Map<String, ImageView> chosen;
   }
 
-  private void load(final JSONObject e, final GridLayout grid, final TextView say) {
-    final int from = grid.getChildCount();
-    final View more = page.findViewWithTag("more");
-    more.setEnabled(false);
+  private void albumView(final JSONObject e) {
+    open(PHOTOS);
+    event = e;
+    final Album a = new Album();
+    a.event = e;
+    add(page, text(e.optString("title"), 24, INK, true), 8);
+    a.say = add(page, text("Đang tải…", 15, SOFT, false), 6);
+    Button code = button("Mã QR sự kiện", false, new Runnable() { @Override public void run() { eventQr(e); } });
+    code.setVisibility(link(e).contains("/e/") ? View.VISIBLE : View.GONE);
+    pair(code, button("Tìm theo khuôn mặt", false, new Runnable() { @Override public void run() { faces(e); } }));
+    Button bin = button("Thùng rác", false, new Runnable() { @Override public void run() { trashView(e); } });
+    // Máy chủ chỉ cho tài khoản chính xem Thùng rác.
+    bin.setVisibility(prefs().getBoolean("owner", true) ? View.VISIBLE : View.GONE);
+    pair(button("Chọn ảnh để xoá", false, new Runnable() {
+      @Override public void run() {
+        if (a.chosen == null) a.chosen = new java.util.LinkedHashMap<String, ImageView>();
+        paintChosen(a);
+      }
+    }), bin);
+    a.grid = new GridLayout(this);
+    a.grid.setColumnCount(3);
+    add(page, a.grid, 12);
+    a.more = button("Xem thêm ảnh", false, new Runnable() { @Override public void run() { load(a); } });
+    a.more.setVisibility(View.GONE);
+    add(page, a.more, 12);
+    load(a);
+  }
+
+  private void load(final Album a) {
+    // Ảnh mới lên trong lúc xem đẩy ảnh cũ lùi lại: hỏi theo số ảnh đang có rồi bỏ ảnh trùng.
+    final int from = a.shown.size();
+    a.more.setEnabled(false);
     call(new Ask() {
-      @Override public JSONObject run() throws Exception { return ShootService.api(MainActivity.this).post("shots", new JSONObject().put("event", e.optString("id")).put("skip", from)); }
+      @Override public JSONObject run() throws Exception { return ShootService.api(MainActivity.this).post("shots", new JSONObject().put("event", a.event.optString("id")).put("skip", from)); }
     }, new Answer() {
       @Override public void run(JSONObject j, String bad, int status) throws JSONException {
-        more.setEnabled(true);
+        a.more.setEnabled(true);
         if (bad != null) {
-          say.setText(bad);
-          more.setVisibility(View.VISIBLE);
+          a.say.setText(bad);
+          a.more.setVisibility(View.VISIBLE);
           return;
         }
         JSONArray all = j.getJSONArray("items");
-        int total = j.getInt("total"), side = (getResources().getDisplayMetrics().widthPixels - dp(40)) / 3;
+        a.total = j.getInt("total");
         for (int i = 0; i < all.length(); i++) {
           final String id = all.getJSONObject(i).getString("id");
-          final ImageView v = tile(grid, side, all.getJSONObject(i).optString("name", "Ảnh"));
-          picture(v, "/a/" + id + "/" + all.getJSONObject(i).getString("pic"));
+          if (!a.shown.add(id)) continue;
+          final ImageView v = tile(a.grid, side(), all.getJSONObject(i).optString("name", "Ảnh"));
+          picture(v, "/a/" + id + "/" + all.getJSONObject(i).getString("pic"), false);
           v.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View w) { photoQr(e, id, (Bitmap) v.getTag()); }
+            @Override public void onClick(View w) {
+              if (a.chosen != null) choose(a, id, v);
+              else photo(a.event, id, (Bitmap) v.getTag(), new Runnable() { @Override public void run() { gone(a, id, v); } });
+            }
+          });
+          v.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View w) {
+              if (a.chosen == null) a.chosen = new java.util.LinkedHashMap<String, ImageView>();
+              choose(a, id, v);
+              return true;
+            }
           });
         }
-        say.setText(total == 0 ? "Chưa có ảnh nào." : total + " ảnh. Bấm vào ảnh để hiện mã QR của ảnh đó.");
-        more.setVisibility(grid.getChildCount() < total && all.length() > 0 ? View.VISIBLE : View.GONE);
+        count(a);
+        a.more.setVisibility(a.shown.size() < a.total && all.length() > 0 ? View.VISIBLE : View.GONE);
       }
     });
   }
 
-  private void picture(final ImageView to, final String path) {
+  private int side() { return (getResources().getDisplayMetrics().widthPixels - dp(40)) / 3; }
+
+  private void count(Album a) {
+    a.say.setText(a.total == 0 ? "Chưa có ảnh nào." : a.chosen != null ? "Bấm vào từng ảnh muốn xoá." : a.total + " ảnh. Bấm vào ảnh để hiện mã QR hoặc xoá. Bấm giữ để chọn nhiều ảnh.");
+  }
+
+  private void choose(Album a, String id, ImageView v) {
+    boolean on = a.chosen.remove(id) == null;
+    if (on) a.chosen.put(id, v);
+    mark(v, on);
+    paintChosen(a);
+  }
+
+  private void mark(ImageView v, boolean on) {
+    GradientDrawable g = new GradientDrawable();
+    g.setColor(0x66ff6a1a);
+    g.setStroke(dp(4), ACC);
+    v.setForeground(on ? g : null);
+    v.setSelected(on);
+  }
+
+  /** Thanh Huỷ và Xoá nằm cố định phía trên các tab, để cuộn tới đâu cũng bấm được. */
+  private void paintChosen(final Album a) {
+    count(a);
+    foot.removeAllViews();
+    foot.setVisibility(a.chosen == null ? View.GONE : View.VISIBLE);
+    if (a.chosen == null) return;
+    final int n = a.chosen.size();
+    Button no = button("Huỷ", false, new Runnable() {
+      @Override public void run() {
+        for (ImageView v : a.chosen.values()) mark(v, false);
+        a.chosen = null;
+        paintChosen(a);
+      }
+    });
+    Button yes = button(n == 0 ? "Chưa chọn ảnh" : "Xoá " + n + " ảnh", true, new Runnable() {
+      @Override public void run() {
+        final Map<String, ImageView> all = new java.util.LinkedHashMap<String, ImageView>(a.chosen);
+        toTrash(a.event, new ArrayList<String>(all.keySet()), new Runnable() {
+          @Override public void run() {
+            for (Map.Entry<String, ImageView> x : all.entrySet()) gone(a, x.getKey(), x.getValue());
+            a.chosen = null;
+            paintChosen(a);
+          }
+        });
+      }
+    });
+    yes.setEnabled(n > 0);
+    yes.setAlpha(n > 0 ? 1 : .5f);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+    p.rightMargin = dp(8);
+    foot.addView(no, p);
+    foot.addView(yes, new LinearLayout.LayoutParams(0, -2, 2));
+  }
+
+  private void gone(Album a, String id, ImageView v) {
+    if (!a.shown.remove(id)) return;
+    a.grid.removeView(v);
+    a.total--;
+    count(a);
+    if (a.shown.isEmpty() && a.total > 0) load(a);
+  }
+
+  /** Xoá như trên trang ảnh: ảnh vào Thùng rác, chưa mất hẳn. */
+  private void toTrash(final JSONObject e, final List<String> ids, final Runnable then) {
+    new AlertDialog.Builder(this).setTitle(ids.size() == 1 ? "Xoá ảnh này?" : "Xoá " + ids.size() + " ảnh?")
+      .setMessage("Khách sẽ không xem được nữa. Ảnh nằm trong Thùng rác 30 ngày, trong thời gian đó tài khoản chính lấy lại được. Ảnh trong máy ảnh và điện thoại không bị xoá.")
+      .setNegativeButton("Huỷ", null).setPositiveButton("Xoá", new DialogInterface.OnClickListener() {
+        @Override public void onClick(DialogInterface d, int w) {
+          call(new Ask() {
+            @Override public JSONObject run() throws Exception {
+              JSONObject j = ShootService.api(MainActivity.this).post("trash", new JSONObject().put("event", e.optString("id")).put("ids", new JSONArray(ids)));
+              ShootService.forget(ids);
+              return j;
+            }
+          }, new Answer() {
+            @Override public void run(JSONObject j, String bad, int status) {
+              if (bad != null) {
+                toast(bad);
+                return;
+              }
+              toast("Đã xoá " + ids.size() + " ảnh.");
+              then.run();
+              if (draw != null) draw.run();
+            }
+          });
+        }
+      }).show();
+  }
+
+  private void trashView(final JSONObject e) {
+    open(PHOTOS);
+    trash = true;
+    final String id = e.optString("id");
+    add(page, text("Thùng rác", 24, INK, true), 8);
+    add(page, text(e.optString("title"), 15, SOFT, false), 4);
+    final TextView say = add(page, text("Đang tải…", 15, SOFT, false), 6);
+    final GridLayout grid = new GridLayout(this);
+    grid.setColumnCount(3);
+    final List<String> ids = new ArrayList<String>();
+    final Button all = add(page, button("Lấy lại tất cả", true, new Runnable() { @Override public void run() { restore(e, ids); } }), 12);
+    all.setVisibility(View.GONE);
+    add(page, button("Quay lại", false, new Runnable() { @Override public void run() { go(PHOTOS); } }), 10);
+    add(page, grid, 12);
+    call(new Ask() {
+      @Override public JSONObject run() throws Exception { return ShootService.api(MainActivity.this).get("trash"); }
+    }, new Answer() {
+      @Override public void run(JSONObject j, String bad, int status) throws JSONException {
+        if (bad != null) {
+          say.setText(bad);
+          return;
+        }
+        JSONArray items = j.getJSONArray("items");
+        for (int i = 0; i < items.length(); i++) {
+          final String x = items.getJSONObject(i).getString("id");
+          if (!id.equals(items.getJSONObject(i).optString("event"))) continue;
+          ids.add(x);
+          // Nhiều quá thì chỉ hiện các ảnh vừa xoá gần đây.
+          if (ids.size() > 90) continue;
+          ImageView v = tile(grid, side(), "Ảnh đã xoá");
+          picture(v, x, true);
+          v.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View w) {
+              new AlertDialog.Builder(MainActivity.this).setTitle("Lấy lại ảnh này?").setNegativeButton("Huỷ", null).setPositiveButton("Lấy lại", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int b) { restore(e, java.util.Collections.singletonList(x)); }
+              }).show();
+            }
+          });
+        }
+        say.setText(ids.isEmpty() ? "Không có ảnh nào đã xoá." : ids.size() + " ảnh đã xoá. Bấm vào ảnh để lấy lại." + (ids.size() > 90 ? " Màn này chỉ hiện 90 ảnh gần nhất." : ""));
+        all.setVisibility(ids.size() > 1 ? View.VISIBLE : View.GONE);
+      }
+    });
+  }
+
+  private void restore(final JSONObject e, final List<String> ids) {
+    call(new Ask() {
+      @Override public JSONObject run() throws Exception { return ShootService.api(MainActivity.this).post("restore", new JSONObject().put("ids", new JSONArray(ids))); }
+    }, new Answer() {
+      @Override public void run(JSONObject j, String bad, int status) {
+        toast(bad != null ? bad : "Đã lấy lại " + j.optInt("count") + " ảnh.");
+        if (bad == null) trashView(e);
+      }
+    });
+  }
+
+  // ---------- Cài đặt ----------
+  private void settingsView() {
+    open(SETTINGS);
+    add(page, text("Cài đặt", 26, INK, true), 8);
+    add(page, text("Chụp và gửi ảnh", 15, SOFT, true), 20);
+    add(page, button("Cỡ ảnh: " + sizeName(prefs().getInt("side", 0)), false, new Runnable() { @Override public void run() { sizes(); } }), 8);
+    add(page, button("Cách đặt máy ảnh", false, new Runnable() { @Override public void run() { help(); } }), 10);
+
+    add(page, text("Cập nhật app", 15, SOFT, true), 24);
+    add(page, text("Đang dùng bản " + Updater.version(this) + ".", 16, INK, false), 6);
+    final TextView news = add(page, text("", 15, INK, false), 6);
+    final TextView say = add(page, text("", 15, SOFT, false), 6);
+    final Button get = add(page, button("", true, new Runnable() { @Override public void run() { update(); } }), 8);
+    final Button ask = add(page, button("Kiểm tra bản mới", false, new Runnable() { @Override public void run() { Updater.check(MainActivity.this, false); } }), 8);
+    add(page, button("Cài app cho điện thoại khác", false, new Runnable() {
+      @Override public void run() { qr("RonBooth Máy ảnh", "Quét bằng điện thoại Android để tải app", prefs().getString("server", SERVER) + "/anh/app.apk", null, null); }
+    }), 10);
+
+    add(page, text("Khác", 15, SOFT, true), 24);
+    add(page, button("Gửi nhật ký lỗi", false, new Runnable() {
+      @Override public void run() { share("Nhật ký RonBooth Máy ảnh", "Bản " + Updater.version(MainActivity.this) + ", " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\n" + ShootService.log.text()); }
+    }), 8);
+    add(page, button("Đăng xuất", false, new Runnable() { @Override public void run() { signOut(); } }), 10);
+    draw = new Runnable() {
+      @Override public void run() {
+        JSONObject f = Updater.fresh;
+        news.setVisibility(f == null ? View.GONE : View.VISIBLE);
+        if (f != null) news.setText("Có bản " + f.optString("version") + ": " + f.optString("notes"));
+        say.setText(Updater.say);
+        say.setVisibility(Updater.say.isEmpty() ? View.GONE : View.VISIBLE);
+        get.setVisibility(f == null ? View.GONE : View.VISIBLE);
+        if (f != null) get.setText("Cập nhật lên " + f.optString("version"));
+        get.setEnabled(!Updater.busy);
+        ask.setEnabled(!Updater.busy);
+      }
+    };
+    draw.run();
+  }
+
+  private void signOut() {
+    ShootService.stopShooting();
+    final Api a = ShootService.api(this);
+    event = null;
+    prefs().edit().remove("token").remove("last").apply();
+    new Thread() {
+      @Override public void run() {
+        try {
+          a.post("logout", new JSONObject());
+        } catch (Exception e) {
+          // phiên tự hết hạn sau 30 ngày
+        }
+      }
+    }.start();
+    loginView("");
+  }
+
+  private void update() {
+    // Cài bản mới làm app tắt hẳn, nên không làm khi đang chụp hoặc còn ảnh chưa lên.
+    int wait = ShootService.store(this).all().size();
+    if (ShootService.isShooting() || wait > 0) {
+      new AlertDialog.Builder(this).setTitle("Chưa cập nhật được lúc này").setMessage(ShootService.isShooting() ? "App đang chụp, cập nhật sẽ làm app tắt. Hãy bấm Dừng chụp ở tab Chụp rồi cập nhật." : "Còn " + wait + " ảnh chưa lên web. Hãy đợi ảnh lên hết rồi cập nhật.").setPositiveButton("Đóng", null).show();
+      return;
+    }
+    if (!getPackageManager().canRequestPackageInstalls()) {
+      new AlertDialog.Builder(this).setTitle("Cho phép app tự cài bản mới").setMessage("Ở màn hình tiếp theo, bật cho phép RonBooth Máy ảnh, rồi quay lại bấm Cập nhật lần nữa. Chỉ cần làm một lần.").setNegativeButton("Để sau", null).setPositiveButton("Mở cài đặt", new DialogInterface.OnClickListener() {
+        @Override public void onClick(DialogInterface d, int w) { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+      }).show();
+      return;
+    }
+    Updater.install(this);
+  }
+
+  // ---------- Mã QR ----------
+  /** `where`: đường dẫn ảnh, hoặc mã ảnh nếu ảnh nằm trong Thùng rác. */
+  private void picture(final ImageView to, final String where, final boolean bin) {
     final int mine = turn;
     loader.execute(new Runnable() {
       @Override public void run() {
         if (mine != turn) return;
         try {
-          byte[] b = ShootService.api(MainActivity.this).picture(path);
+          Api a = ShootService.api(MainActivity.this);
+          byte[] b = bin ? a.trashPicture(where) : a.picture(where);
           final Bitmap m = BitmapFactory.decodeByteArray(b, 0, b.length);
           runOnUiThread(new Runnable() {
             @Override public void run() {
@@ -794,10 +1091,19 @@ public class MainActivity extends Activity {
     return l.startsWith("/") ? prefs().getString("server", SERVER) + l : l;
   }
 
-  private void photoQr(JSONObject e, String id, Bitmap image) { qr(e.optString("title"), "Quét mã để tải ảnh này", Qr.photoLink(link(e), id), image); }
+  private void eventQr(JSONObject e) { qr(e.optString("title"), "Quét mã để xem tất cả ảnh", link(e), null, null); }
+
+  /** Mã QR của một ảnh, kèm nút xoá ảnh đó. `then` chạy sau khi đã xoá. */
+  private void photo(final JSONObject e, final String id, Bitmap image, final Runnable then) {
+    qr(e.optString("title"), "Quét mã để tải ảnh này", Qr.photoLink(link(e), id), image, new Runnable() {
+      @Override public void run() {
+        toTrash(e, java.util.Collections.singletonList(id), new Runnable() { @Override public void run() { if (then != null) then.run(); } });
+      }
+    });
+  }
 
   /** Màn hình trắng, sáng hết cỡ để khách quét. */
-  private void qr(final String title, String how, final String link, Bitmap image) {
+  private void qr(final String title, String how, final String link, Bitmap image, final Runnable delete) {
     final Dialog d = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
     LinearLayout all = new LinearLayout(this);
     all.setOrientation(LinearLayout.VERTICAL);
@@ -825,6 +1131,12 @@ public class MainActivity extends Activity {
     add(all, text(how, 18, 0xff1b1918, true), 4).setGravity(Gravity.CENTER);
     add(all, text(link, 13, 0xff5f5853, false), 4).setGravity(Gravity.CENTER);
     add(all, button("Gửi link", false, new Runnable() { @Override public void run() { share("Ảnh " + title, link); } }), 16);
+    if (delete != null) add(all, button("Xoá ảnh", false, new Runnable() {
+      @Override public void run() {
+        d.dismiss();
+        delete.run();
+      }
+    }), 10).setTextColor(BAD);
     add(all, button("Đóng", true, new Runnable() { @Override public void run() { d.dismiss(); } }), 10);
     ScrollView s = new ScrollView(this);
     s.setBackgroundColor(Color.WHITE);

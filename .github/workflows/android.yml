@@ -39,6 +39,9 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/thu.jks" -storepass "$KEYPASS" -alias thu -keyalg RSA -validity 30 -dname CN=thu
           sed -i 's/<application /<application android:debuggable="true" android:usesCleartextTraffic="true" /' android/AndroidManifest.xml
           KEYSTORE=$RUNNER_TEMP/thu.jks android/build.sh "$RUNNER_TEMP/thu.apk"
+          # Bản mới hơn để thử nút cập nhật trong app.
+          sed -i -E 's/versionCode="[0-9]+" android:versionName="[^"]+"/versionCode="9999" android:versionName="99.0"/' android/AndroidManifest.xml
+          KEYSTORE=$RUNNER_TEMP/thu.jks android/build.sh "$RUNNER_TEMP/moi.apk"
           convert -size 7008x4672 plasma:orange-navy -quality 90 "$RUNNER_TEMP/anh.jpg"
           convert -size 4000x3000 plasma:green-red -quality 90 "$RUNNER_TEMP/khac.jpg"
           if [ ${{ matrix.api }} -ge 33 ]; then heif-enc -q 80 "$RUNNER_TEMP/khac.jpg" -o "$RUNNER_TEMP/khac.heic"; else cwebp -quiet "$RUNNER_TEMP/khac.jpg" -o "$RUNNER_TEMP/khac.webp"; fi
@@ -52,4 +55,4 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: node android/test/emulator.mjs "$RUNNER_TEMP/thu.apk" "$RUNNER_TEMP/anh.jpg" "$RUNNER_TEMP/khac.${{ matrix.api >= 33 && 'heic' || 'webp' }}"
+          script: node android/test/emulator.mjs "$RUNNER_TEMP/thu.apk" "$RUNNER_TEMP/anh.jpg" "$RUNNER_TEMP/khac.${{ matrix.api >= 33 && 'heic' || 'webp' }}" "$RUNNER_TEMP/moi.apk"

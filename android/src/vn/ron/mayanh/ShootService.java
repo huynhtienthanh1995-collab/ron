@@ -115,6 +115,10 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     prefs(c).edit().putInt("side", side).apply();
     if (live != null) live.uploader.side = side;
   }
+  /** Bỏ ảnh vừa xoá khỏi hàng ảnh mới. */
+  static synchronized void forget(java.util.Collection<String> ids) {
+    for (int i = recent.size(); i-- > 0; ) if (ids.contains(recent.get(i).id)) recent.remove(i);
+  }
   static synchronized long speed() { return live == null ? 0 : live.uploader.speed(); }
   static synchronized void signedIn(Context c) {
     login = false;

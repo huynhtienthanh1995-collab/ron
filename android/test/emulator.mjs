@@ -1,5 +1,5 @@
 // Chạy app thật trên máy ảo Android: mở app, đưa ảnh chờ lên máy chủ tạm, chụp lại màn hình.
-// Máy ảo không cắm được máy ảnh; phần đọc máy ảnh do Check.java thử. Dùng: node android/test/emulator.mjs app-thu.apk anh.jpg anh.heic
+// Máy ảo không cắm được máy ảnh; phần đọc máy ảnh do Check.java thử. Dùng: node android/test/emulator.mjs app-thu.apk anh.jpg anh.heic app-moi.apk
 // Ảnh thứ ba là loại web không nhận (HEIC, WebP) để thử phần đổi sang JPG. Cần có zbarimg để đọc mã QR trên màn hình.
 // APK thử phải bật debuggable và usesCleartextTraffic (xem .github/workflows/android.yml).
 import { execFileSync } from 'node:child_process'
@@ -10,13 +10,18 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createApp, listen } from '../../server/app.mjs'
 
-const [apk, photo, odd] = process.argv.slice(2)
+const [apk, photo, odd, next] = process.argv.slice(2)
 const pkg = 'vn.ron.mayanh'
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1e9 })
 const inApp = (cmd, input) => execFileSync('adb', ['shell', `run-as ${pkg} sh -c '${cmd}'`], { input, encoding: 'utf8' })
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-'))
+// Máy chủ thử có sẵn một bản app mới hơn.
+const appDir = path.join(tmp, 'app')
+fs.mkdirSync(appDir)
+fs.copyFileSync(next, path.join(appDir, 'app-android.apk'))
+fs.writeFileSync(path.join(appDir, 'app-android.json'), JSON.stringify({ version: '99.0', code: 9999, sha256: crypto.createHash('sha256').update(fs.readFileSync(next)).digest('hex'), notes: 'Bản để thử cập nhật.' }))
 const { privateKey } = crypto.generateKeyPairSync('ed25519')
-const srv = await listen(createApp({ dataDir: path.join(tmp, 'data'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => 1e12, sendMail: async () => {} }), 0)
+const srv = await listen(createApp({ dataDir: path.join(tmp, 'data'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => 1e12, appDir, sendMail: async () => {} }), 0)
 const port = srv.address().port
 const api = async (name, body, token) => {
   const r = await fetch(`http://127.0.0.1:${port}/api/photos/${name}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(token && { authorization: `Photos ${token}` }) }, body: body && JSON.stringify(body) })
@@ -40,14 +45,15 @@ const see = async (text) => {
     let w = ''
     try { w = words() } catch { /* màn hình đang động */ }
     // Nút trong hộp thoại hiện chữ in hoa.
-    if (w.toLowerCase().includes(text.toLowerCase())) return w
+    if (text instanceof RegExp ? text.test(w) : w.toLowerCase().includes(text.toLowerCase())) return w
     if (i > 15) throw new Error(`không thấy "${text}" trên màn hình:\n${w}`)
     await sleep(1500)
   }
 }
-/** Bấm vào ô có chữ hoặc lời mô tả bắt đầu bằng `text`. */
+/** Bấm vào ô có chữ hoặc lời mô tả bắt đầu bằng `text` (mẫu regex); thêm dấu " ở cuối nếu phải đúng cả chữ. */
 const tap = async (text) => {
-  const m = (await see(`="${text}`)).match(new RegExp(`(?:text|content-desc)="${text}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i'))
+  const re = new RegExp(`(?:text|content-desc)="${text}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i')
+  const m = (await see(re)).match(re)
   adb('shell', 'input', 'tap', String((+m[1] + +m[3]) >> 1), String((+m[2] + +m[4]) >> 1))
 }
 const open = () => adb('shell', 'am', 'start', '-W', '-n', `${pkg}/.MainActivity`)
@@ -66,6 +72,8 @@ try {
   adb('shell', 'am', 'force-stop', pkg)
   inApp('mkdir -p shared_prefs && cat > shared_prefs/ron.xml', `<map><string name="server">http://10.0.2.2:${port}</string><string name="token">${token}</string></map>`)
   open()
+  await see('Cưới Lan Minh')
+  shot('su-kien')
   await tap('Cưới Lan Minh')
   await see('Đang chờ máy ảnh')
   shot('cho-may-anh')
@@ -106,13 +114,51 @@ try {
   const link = `http://10.0.2.2:${port}` + (await api('events', null, token)).events.find((e) => e.id === id).link
   await tap('Mã QR sự kiện')
   await scan('qr-su-kien', (x) => x === link)
-  await tap('Ảnh và mã QR')
+  await tap('Ảnh"')
   await see('Bấm vào ảnh')
   await sleep(1500)
   shot('album')
   await tap('DSC00001.JPG')
   const { items } = await api('shots', { event: id }, token)
   await scan('qr-anh', (x) => x === link.replace(/\/e\/.*/, '/a/') + items.find((i) => i.name === 'DSC00001.JPG').id)
+
+  // Xoá một ảnh từ màn mã QR, rồi lấy lại từ Thùng rác.
+  const count = async () => (await api('shots', { event: id }, token)).total
+  await tap('DSC00001.JPG')
+  await tap('Xoá ảnh')
+  await see('Xoá ảnh này?')
+  await sleep(500)
+  shot('hoi-xoa')
+  await tap('Xoá"')
+  await see('1 ảnh. Bấm vào')
+  if ((await count()) !== 1) throw new Error('chưa xoá được ảnh')
+  await tap('Thùng rác')
+  await see('1 ảnh đã xoá')
+  await sleep(1500)
+  shot('thung-rac')
+  await tap('Ảnh đã xoá')
+  await tap('Lấy lại"')
+  await see('Không có ảnh nào đã xoá')
+  if ((await count()) !== 2) throw new Error('chưa lấy lại được ảnh')
+  await tap('Quay lại')
+
+  // Chọn nhiều ảnh để xoá, rồi lấy lại tất cả.
+  await see('DSC00001.JPG')
+  await tap('Chọn ảnh để xoá')
+  await tap('DSC00001.JPG')
+  await tap('DSC00002.JPG')
+  await see('Xoá 2 ảnh')
+  await sleep(500)
+  shot('chon-xoa')
+  await tap('Xoá 2 ảnh')
+  await see('Xoá 2 ảnh?')
+  await tap('Xoá"')
+  await see('Chưa có ảnh nào')
+  if ((await count()) !== 0) throw new Error('chưa xoá được 2 ảnh')
+  await tap('Thùng rác')
+  await tap('Lấy lại tất cả')
+  await see('Không có ảnh nào đã xoá')
+  if ((await count()) !== 2) throw new Error('chưa lấy lại được 2 ảnh')
   await tap('Quay lại')
 
   // Bật tìm theo khuôn mặt: phải xác nhận khách đồng ý mới bật được.
@@ -141,6 +187,7 @@ try {
   gallery(photo, `${dcim}/IMG_CU.jpg`)
   await sleep(2000)
   adb('shell', 'pm', 'grant', pkg, `android.permission.${sdk >= 33 ? 'READ_MEDIA_IMAGES' : 'READ_EXTERNAL_STORAGE'}`)
+  await tap('Chụp"')
   await tap('Chụp bằng điện thoại')
   await sleep(4000)
   shot('camera')
@@ -173,6 +220,9 @@ try {
   shot('sau-khi-chon')
 
   // Ảnh từ đây được thu nhỏ còn cạnh dài 3000.
+  await tap('C(?:ài đặt|ó bản mới)"')
+  await see('Cập nhật lên 99.0')
+  shot('cai-dat')
   await tap('Cỡ ảnh: Gốc')
   await sleep(500)
   shot('co-anh')
@@ -193,6 +243,40 @@ try {
   if (dim !== '3000x2000') throw new Error(`ảnh thu nhỏ sai cỡ: ${dim}`)
   const left = inApp(`ls files/hang/${id}`).trim()
   if (left) throw new Error(`còn sót: ${left}`)
+
+  // Cập nhật ngay trong app: đang chụp thì không cho, dừng rồi mới cài.
+  const update = async () => {
+    await tap('C(?:ài đặt|ó bản mới)"')
+    await tap('Cập nhật lên 99.0')
+  }
+  await tap('Cưới Lan Minh')
+  await see('Đang chờ máy ảnh')
+  await update()
+  await see('Chưa cập nhật được')
+  await tap('Đóng')
+  await tap('Chụp"')
+  await tap('Dừng chụp')
+  await see('Chưa bắt đầu')
+  await update()
+  await see('Cho phép app tự cài')
+  shot('xin-cai')
+  await tap('Để sau')
+  adb('shell', 'appops', 'set', pkg, 'REQUEST_INSTALL_PACKAGES', 'allow')
+  await sleep(1000)
+  open()
+  await update()
+  await see(sdk >= 30 ? '="Update"' : '="Install"')
+  shot('cap-nhat')
+  await tap(sdk >= 30 ? 'Update"' : 'Install"')
+  for (let i = 0; !adb('shell', 'dumpsys', 'package', pkg).includes('versionCode=9999'); i++) {
+    if (i > 20) throw new Error('chưa cài được bản mới')
+    await sleep(1500)
+  }
+  await sleep(2000)
+  open()
+  await tap('Cài đặt"')
+  await see('Đang dùng bản 99.0')
+  shot('da-cap-nhat')
   const crash = adb('logcat', '-d', '-b', 'crash')
   if (crash.includes(pkg)) throw new Error(crash)
   console.log('Đạt: ảnh lên khi tắt màn hình và sau khi app bị tắt, mã QR quét được, lấy được ảnh chụp và ảnh chọn trong điện thoại')

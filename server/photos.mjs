@@ -3,6 +3,7 @@
 // Đăng nhập ở đây chỉ có quyền với ảnh, không vào được trang quản lý /admin hay các booth.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { messagePage } from './album-page.mjs'
 import { sendHtml } from './albums.mjs'
 import { photosPage } from './photos-page.mjs'
@@ -30,7 +31,7 @@ const cleanName = (v) => String(v ?? '').trim().toLowerCase().slice(0, 60)
  * opts: db, now(), albums, hashPw(), pwOk(), readBody(), ownerOk(mật khẩu), ownerMark() đổi khi mật khẩu quản lý đổi,
  * hidden(email) tài khoản booth không hiện ở đây, boothName(email, machine), guestUrl().
  */
-export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl }) {
+export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl, appDir = import.meta.dirname }) {
   const data = (db.data.photos ??= { accounts: {}, owner: [] })
   const { accounts } = data
   const account = (name) => (Object.hasOwn(accounts, name) ? accounts[name] : null)
@@ -215,10 +216,18 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
   }
 
   return {
-    owns: (p) => p === '/anh' || p === '/anh/zip' || p.startsWith('/api/photos/'),
+    owns: (p) => p === '/anh' || p === '/anh/zip' || p === '/anh/app.json' || p === '/anh/app.apk' || p.startsWith('/api/photos/'),
     async handle(req, res, url, send) {
       res.setHeader('cache-control', 'no-store')
       if (url.pathname === '/anh') return req.method === 'GET' ? sendHtml(res, 200, photosPage) : send(405, { error: 'Không dùng được.' })
+      // App Android tự hỏi bản mới và tải ở đây. Điện thoại chỉ nhận bản ký cùng khoá với bản đang cài.
+      if (url.pathname.startsWith('/anh/app.')) {
+        const json = url.pathname.endsWith('.json')
+        const body = await fs.promises.readFile(path.join(appDir, json ? 'app-android.json' : 'app-android.apk')).catch(() => null)
+        if (req.method !== 'GET' || !body) return send(404, { error: 'Chưa có bản app nào.' })
+        res.writeHead(200, { 'content-type': json ? 'application/json' : 'application/vnd.android.package-archive', 'content-length': body.length, 'x-content-type-options': 'nosniff', ...(!json && { 'content-disposition': 'attachment; filename="RonBooth-May-Anh.apk"' }) })
+        return res.end(body)
+      }
       if (url.pathname === '/anh/zip') {
         const say = (status, title, text) => sendHtml(res, status, () => messagePage(title, text))
         const z = zips.get(url.searchParams.get('k') ?? '')

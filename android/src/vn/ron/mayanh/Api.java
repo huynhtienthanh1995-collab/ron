@@ -39,12 +39,20 @@ final class Api {
   }
 
   /** Tải một ảnh nhỏ của album. Đường dẫn này công khai nên không gửi mã đăng nhập. */
-  byte[] picture(String path) throws IOException {
+  byte[] picture(String path) throws IOException { return fetch(path, false); }
+
+  /** Ảnh nhỏ trong Thùng rác: chỉ tài khoản chính xem được. */
+  byte[] trashPicture(String id) throws IOException { return fetch("/api/photos/trash-pic?id=" + id, true); }
+
+  byte[] fetch(String path, boolean signed) throws IOException {
     HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
     try {
       c.setConnectTimeout(15000);
       c.setReadTimeout(30000);
-      if (c.getResponseCode() != 200) throw new IOException("ảnh " + c.getResponseCode());
+      c.setInstanceFollowRedirects(false);
+      if (signed) c.setRequestProperty("authorization", "Photos " + token);
+      int status = c.getResponseCode();
+      if (status != 200) throw new Refused(status, "Máy chủ trả lời " + status + ".");
       InputStream in = c.getInputStream();
       ByteArrayOutputStream all = new ByteArrayOutputStream();
       byte[] b = new byte[16384];
