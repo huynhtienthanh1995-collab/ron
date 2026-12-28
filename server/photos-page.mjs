@@ -1,5 +1,7 @@
 // Giao diện trang quản lý ảnh sự kiện (/anh), dùng được trên điện thoại lẫn máy tính.
 // Mọi chữ lấy từ máy chủ (tên sự kiện, tên booth...) đều đưa vào bằng textContent, không ghép vào HTML.
+import { cameraKit } from './camera-client.mjs'
+
 const CSS = `:root{--bg:#131211;--card:#1e1c1b;--line:#383432;--ink:#f6f3f0;--soft:#b3aca6;--acc:#ff6a1a;--on:#1a0d04;--bad:#ff9d8f}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
@@ -48,17 +50,22 @@ dialog{color:inherit;background:var(--card);border:1px solid var(--line);border-
 .up{position:fixed;right:16px;bottom:16px;z-index:2;width:min(420px,calc(100vw - 32px));max-height:60vh;overflow:auto;display:grid;gap:8px;padding:16px;border:1px solid var(--line);border-radius:14px;background:#262322;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .up ul{margin:0;padding-left:18px;overflow-wrap:anywhere}.meter{height:8px;border-radius:9px;background:#0c0b0b;overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--acc)}
 body:has(.up) main{padding-bottom:260px}body:has(.up) .bar:not([hidden]){z-index:3}
+.wide img{aspect-ratio:3/2}
 .shots .pic span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cam{display:grid;gap:14px;justify-items:center;text-align:center;padding:28px 18px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+.cam>b{font-size:clamp(20px,5vw,26px);line-height:1.25}.cam.on{border-color:#3fa66a}.cam.off{border-color:var(--bad)}.cam button{min-height:56px;font-size:18px;padding:10px 28px}
+.nums{display:flex;justify-content:center;gap:10px 36px;flex-wrap:wrap}.nums strong{display:block;font-size:44px;line-height:1.05;font-variant-numeric:tabular-nums}
+.how{max-width:760px}.how summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:650}.how ol{margin:4px 0 14px;padding-left:22px;display:grid;gap:6px}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:3;max-width:calc(100vw - 32px);padding:10px 18px;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:600}`
 
 export const photosPage = (nonce) => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#131211">
 <title>Ảnh sự kiện</title><style>${CSS}</style></head><body><div id="app"></div><div id="toast" role="status" hidden></div>
-<script nonce="${nonce}">(${client})()</script></body></html>`
+<script nonce="${nonce}">(${client})(${cameraKit})</script></body></html>`
 
 /** Chạy trong trình duyệt. */
-function client() {
+function client(cameraKit) {
   const KEY = 'anh'
   const store = (s) => {
     try {
@@ -196,6 +203,7 @@ function client() {
     me = { owner: r.owner, edit: r.owner || r.staff, name: r.name }
     room = r.room
     events = r.events
+    if (up) up.again()
     if (!me.edit && events.length === 1 && !location.hash) history.replaceState(null, '', '#e=' + events[0].id)
     route()
   }
@@ -208,7 +216,7 @@ function client() {
     app.replaceChildren(
       h('header', {}, h('b', {}, 'Ảnh ', h('i', {}, 'sự kiện')),
         many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác')),
-        h('button', { class: 'out', onclick: async () => { if (up) up.close(); await call('logout', {}).catch(() => {}); forget(); history.replaceState(null, '', location.pathname); login() } }, 'Đăng xuất')),
+        h('button', { class: 'out', onclick: async () => { if (cam) await cam.stop(); if (up) up.close(); await call('logout', {}).catch(() => {}); forget(); history.replaceState(null, '', location.pathname); login() } }, 'Đăng xuất')),
       main
     )
     scrollTo(0, 0)
@@ -219,7 +227,9 @@ function client() {
     turn++
     document.querySelectorAll('dialog').forEach((d) => d.close())
     const hash = location.hash.slice(1)
+    if (up) up.draw()
     if (hash.startsWith('e=')) return eventView(hash.slice(2))
+    if (hash.startsWith('may=') && me.edit) return cameraView(hash.slice(4))
     if (hash === 'khach' && me.owner) return accountsView()
     if (hash === 'rac' && me.owner) return trashView()
     return listView()
@@ -232,7 +242,7 @@ function client() {
   let up = null
   let uploaded = () => {}
   addEventListener('beforeunload', (e) => {
-    if (up && up.left()) e.preventDefault()
+    if (cam || (up && up.left())) e.preventDefault()
   })
   /** Giờ chụp ghi trong ảnh JPEG (giờ trên máy ảnh, coi là giờ Việt Nam); 0 nếu không có. */
   async function takenAt(file) {
@@ -292,12 +302,18 @@ function client() {
     const speed = []
     let stopped = false
     let busy = 0
+    let turnOf = Promise.resolve()
     let dead = ''
     const text = h('strong', { role: 'status' })
     const more = h('span', { class: 'soft small' })
     const fill = h('i')
     const list = h('ul', { class: 'small bad', hidden: true })
-    const retry = h('button', { hidden: true, onclick: () => { dead = ''; jobs.forEach((j) => j.state === 'bad' && Object.assign(j, { state: 'wait', tries: 0, sent: 0 })); pump() } }, 'Thử lại ảnh lỗi')
+    const again = () => {
+      dead = ''
+      jobs.forEach((j) => j.state === 'bad' && Object.assign(j, { state: 'wait', tries: 0, sent: 0 }))
+      pump()
+    }
+    const retry = h('button', { hidden: true, onclick: again }, 'Thử lại ảnh lỗi')
     const close = () => {
       stopped = true
       jobs.forEach((j) => j.abort && j.abort.abort())
@@ -322,6 +338,8 @@ function client() {
       text.textContent = left() ? 'Đang tải lên ' + (ok + old + trash + bad) + '/' + jobs.length + ' ảnh' : bad ? 'Còn ' + bad + ' ảnh chưa tải lên được' : 'Đã tải lên xong ' + ok + ' ảnh'
       more.textContent = [title, left() && size(sent) + ' / ' + size(total), left() && wait > 0 && 'còn khoảng ' + Math.max(1, Math.ceil(wait / 60)) + ' phút', left() && 'đừng đóng trang này', old && old + ' ảnh đã có từ trước', trash && trash + ' ảnh đang nằm trong Thùng rác'].filter(Boolean).join(' · ')
       retry.hidden = !bad || left()
+      // Màn chụp từ máy ảnh có số đếm riêng, chỉ hiện ô này khi có ảnh lỗi.
+      box.hidden = location.hash.startsWith('#may=') && !bad
       stop.textContent = left() ? 'Dừng' : 'Đóng'
       list.hidden = !bad
       list.replaceChildren(...jobs.filter((j) => j.state === 'bad').slice(0, 5).map((j) => h('li', {}, j.file.name + ': ' + j.error)), ...(bad > 5 ? [h('li', {}, 'và ' + (bad - 5) + ' ảnh khác')] : []))
@@ -343,8 +361,11 @@ function client() {
     async function one(j) {
       const f = j.file
       const s = await call('upload-start', { event, name: f.name, size: f.size, modified: f.lastModified, at: (await takenAt(f)) || f.lastModified })
+      j.id = s.id
       if (s.state !== 'new') return void (j.state = s.state === 'trash' ? 'trash' : j.tries ? 'done' : 'old')
-      if (!s.small) for (const [name, blob] of Object.entries(await shrink(f))) await send(j, s.id, name, 0, blob)
+      // Ảnh từ máy ảnh: điện thoại ít bộ nhớ nên mỗi lúc chỉ mở một ảnh lớn.
+      if (j.live) j.sizes = j.sizes || (await (turnOf = turnOf.catch(() => {}).then(() => shrink(f))))
+      if (!s.small) for (const [name, blob] of Object.entries(j.sizes || (await shrink(f)))) await send(j, s.id, name, 0, blob)
       j.sent = s.have
       for (;;) {
         if (stopped) return
@@ -359,12 +380,18 @@ function client() {
       busy++
       try {
         await one(j)
+        if (j.live && ['done', 'old', 'trash'].includes(j.state)) {
+          // Thả ảnh ra khỏi bộ nhớ, chỉ giữ tên và cỡ để đếm.
+          Object.assign(j, { file: { name: j.file.name, size: j.file.size }, sizes: null })
+          await j.live(j)
+        }
       } catch (e) {
         if (stopped) return
         if (e.all) dead = e.message
-        if (dead || e.stop || ++j.tries >= 6) Object.assign(j, { state: 'bad', error: e instanceof TypeError || e.name === 'AbortError' ? 'mạng yếu' : e.message })
+        // Ảnh từ máy ảnh thì gửi lại mãi khi mất mạng, người chụp không phải canh điện thoại.
+        if (dead || e.stop || (++j.tries >= 6 && !j.live)) Object.assign(j, { state: 'bad', error: e instanceof TypeError || e.name === 'AbortError' ? 'mạng yếu' : e.message })
         else {
-          await new Promise((r) => setTimeout(r, Math.min(20000, 1500 * 2 ** j.tries)))
+          await new Promise((r) => setTimeout(r, Math.min(j.live ? 10000 : 20000, 1500 * 2 ** j.tries)))
           j.state = 'wait'
         }
       } finally {
@@ -375,7 +402,7 @@ function client() {
     let shown = 0
     function pump() {
       if (dead) jobs.forEach((j) => j.state === 'wait' && Object.assign(j, { state: 'bad', error: dead }))
-      while (busy < 3) {
+      while (busy < (jobs.some((x) => x.live) ? 2 : 3)) {
         const j = jobs.find((x) => x.state === 'wait')
         if (!j) break
         void work(j)
@@ -389,6 +416,17 @@ function client() {
     return {
       event,
       left,
+      draw,
+      again,
+      /** Ảnh từ máy ảnh, đã cất trong điện thoại. done(j) chạy khi ảnh lên xong. */
+      live(rows, done) {
+        for (const x of rows) {
+          if (seen.has('live|' + x.key)) continue
+          seen.add('live|' + x.key)
+          jobs.push({ file: x.file, state: 'wait', tries: 0, sent: 0, live: (j) => done(x, j) })
+        }
+        pump()
+      },
       add(files) {
         const skip = files.filter((f) => !/\.(jpe?g|png)$/i.test(f.name))
         for (const f of files) {
@@ -412,6 +450,189 @@ function client() {
     if (!up) up = uploader(ev.id, titleOf(ev))
     up.add(files)
   }
+  // ---- Chụp từ máy ảnh cắm vào điện thoại ----
+  /** Ảnh lấy từ máy ảnh nằm trong bộ nhớ trình duyệt cho tới khi lên web, nên rớt mạng hay lỡ đóng trang vẫn còn. */
+  const kept = (() => {
+    const spare = new Map()
+    let n = 0
+    let opening = null
+    const db = () => (opening = opening || new Promise((yes, no) => {
+      const q = indexedDB.open('anh-may-anh', 1)
+      q.onupgradeneeded = () => q.result.createObjectStore('cho', { keyPath: 'key', autoIncrement: true })
+      q.onsuccess = () => yes(q.result)
+      q.onerror = () => no(q.error)
+    }))
+    const act = async (mode, fn) => {
+      const t = (await db()).transaction('cho', mode)
+      const q = fn(t.objectStore('cho'))
+      return new Promise((yes, no) => {
+        t.oncomplete = () => yes(q.result)
+        t.onerror = t.onabort = () => no(t.error)
+      })
+    }
+    return {
+      /** Trả về false khi không cất được vào máy, ảnh chỉ còn trong trang đang mở. */
+      async add(x) {
+        try {
+          await act('readwrite', (s) => s.add(x))
+          return true
+        } catch (e) {
+          const key = 'tam' + ++n
+          spare.set(key, { ...x, key })
+          return false
+        }
+      },
+      all: async () => [...(await act('readonly', (s) => s.getAll()).catch(() => [])), ...spare.values()],
+      drop: async (key) => void (spare.delete(key) || (await act('readwrite', (s) => s.delete(key)).catch(() => {})))
+    }
+  })()
+  /** Lần chụp đang mở, sống qua lúc đổi màn hình trong trang. */
+  let cam = null
+  let drawCam = () => {}
+  /** Đưa ảnh đang cất của sự kiện vào hàng chờ tải lên. Gọi lại nhiều lần không sao. */
+  async function feed(id, title) {
+    const rows = (await kept.all()).filter((x) => x.event === id)
+    if (rows.length && up && up.event !== id) {
+      if (up.left()) return rows.length
+      up.close()
+    }
+    if (rows.length) {
+      if (!up) up = uploader(id, title)
+      up.live(rows, async (x, j) => {
+        await kept.drop(x.key)
+        if (cam && cam.event === id) {
+          cam.sent++
+          cam.recent = [{ id: j.id, name: x.file.name }, ...cam.recent].slice(0, 12)
+        }
+        drawCam()
+      })
+    }
+    return rows.length
+  }
+  function camera(ev) {
+    let lock = null
+    let timer = 0
+    const awake = async () => {
+      try {
+        if (document.visibilityState === 'visible' && cam === session) lock = await navigator.wakeLock.request('screen')
+      } catch (e) {
+        /* máy không cho giữ màn hình sáng */
+      }
+    }
+    const session = { event: ev.id, title: titleOf(ev), state: 'idle', text: '', hint: '', got: 0, sent: 0, raw: 0, unsafe: false, recent: [] }
+    const kit = cameraKit({
+      usb: navigator.usb,
+      onState(state, text, hint) {
+        Object.assign(session, { state, text, hint: hint || '' })
+        drawCam()
+      },
+      async onPhoto(file) {
+        if (!(await kept.add({ event: ev.id, title: session.title, file }))) session.unsafe = true
+        session.got++
+        drawCam()
+        feed(ev.id, session.title).catch(() => {})
+      },
+      onSkip() {
+        session.raw++
+        drawCam()
+      }
+    })
+    session.choose = () => kit.choose()
+    session.resume = () => kit.resume()
+    session.log = () => navigator.userAgent + '\n' + kit.log()
+    session.stop = async () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', awake)
+      cam = null
+      if (lock) lock.release().catch(() => {})
+      await kit.stop()
+    }
+    cam = session
+    // Hàng chờ có thể đang bận sự kiện khác lúc ảnh về: vài giây thử lại một lần.
+    timer = setInterval(() => feed(ev.id, session.title).then(drawCam, () => {}), 5000)
+    document.addEventListener('visibilitychange', awake)
+    void awake()
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {})
+    return session
+  }
+  async function cameraView(id) {
+    const mine = turn
+    const main = frame('')
+    const mineEvent = (e) => e.id === id && e.up
+    // Sự kiện vừa tạo chưa có trong danh sách đã tải.
+    if (!events.some(mineEvent)) {
+      try {
+        events = (await call('events')).events
+      } catch (e) {
+        toast(e.message)
+      }
+      if (mine !== turn) return
+    }
+    const ev = events.find(mineEvent)
+    if (!ev) return void main.append(h('h1', {}, 'Không mở được sự kiện'), h('p', { class: 'soft' }, 'Chỉ chụp thẳng từ máy ảnh vào sự kiện bạn tự tạo.'))
+    const back = h('button', { onclick: () => (location.hash = 'e=' + id) }, 'Xem ảnh của sự kiện')
+    main.append(h('div', {}, h('h1', {}, 'Chụp từ máy ảnh'), h('p', { class: 'soft' }, titleOf(ev))))
+    if (!navigator.usb) return void main.append(h('div', { class: 'cam off' }, h('b', {}, 'Trình duyệt này không đọc được máy ảnh'), h('p', {}, 'Hãy mở trang này bằng Chrome trên điện thoại Android. iPhone và iPad không cho trang web đọc máy ảnh cắm Type-C, kể cả khi dùng Chrome.')), h('div', { class: 'row' }, back))
+    if (cam && cam.event !== id) return void main.append(h('div', { class: 'cam' }, h('b', {}, 'Máy ảnh đang gửi ảnh vào sự kiện khác'), h('p', {}, cam.title), h('button', { class: 'pri', onclick: run(async () => { await cam.stop(); route() }) }, 'Chuyển sang sự kiện này')), h('div', { class: 'row' }, back))
+    const c = cam || camera(ev)
+    const head = h('b', { role: 'status' })
+    const say = h('p')
+    const go = h('button', { class: 'pri', onclick: run(async () => {
+      try {
+        await c.choose()
+      } catch (e) {
+        if (e.name !== 'NotFoundError') throw e
+        toast('Chưa chọn máy ảnh. Bảng chọn trống thì kiểm tra cáp và chế độ USB trên máy ảnh.')
+      }
+    }) }, 'Kết nối máy ảnh')
+    const got = h('strong')
+    const sent = h('strong')
+    const left = h('strong')
+    const box = h('div', { class: 'cam' }, head, say, go, h('div', { class: 'nums' }, h('div', {}, got, 'đã nhận'), h('div', {}, sent, 'đã lên web'), h('div', {}, left, 'đang chờ')))
+    const note = h('p', { class: 'bad', role: 'alert' })
+    const grid = h('ul', { class: 'shots wide' })
+    const step = (...all) => h('ol', {}, all.map((x) => h('li', {}, x)))
+    const how = h('details', { class: 'how', open: c.state === 'idle' }, h('summary', {}, 'Cài đặt trên máy ảnh'),
+      h('strong', {}, 'Sony A7 IV'),
+      step('MENU → Network → Cnct./Remote Sht. → Remote Shoot Function → Remote Shooting: On. Máy chưa lên phần mềm mới thì mục này tên là PC Remote.', 'Cũng trong Cnct./Remote Sht. → Remote Shoot Setting: Still Img. Save Dest. chọn Dest.+Camera, Save Image Size chọn Original.', 'Nếu chụp RAW+JPEG: RAW+J Save Image chọn JPEG Only cho nhanh.', 'Cắm cáp vào điện thoại, chọn Remote Shooting trên màn hình máy ảnh.'),
+      h('strong', {}, 'Panasonic Lumix (S5IIX)'),
+      step('Cắm cáp vào điện thoại, chọn PC(Tether) trên màn hình máy ảnh.', 'Để chất lượng ảnh là JPEG cho nhanh. RAW+JPEG cũng được, trang chỉ gửi JPEG.'))
+    const net = () => (navigator.onLine === false ? 'Điện thoại đang mất mạng. Cứ chụp tiếp, có mạng lại thì ảnh tự lên.' : '')
+    let shown = ''
+    drawCam = async () => {
+      if (mine !== turn) return
+      const wait = (await kept.all()).filter((x) => x.event === id).length
+      const [title, text, cls] = {
+        idle: ['Chưa kết nối máy ảnh', 'Cắm cáp Type-C từ máy ảnh vào điện thoại, rồi bấm nút dưới đây.', ''],
+        connecting: ['Đang kết nối ' + (c.text || 'máy ảnh') + '…', 'Điện thoại hỏi quyền dùng máy ảnh thì bấm Đồng ý.', ''],
+        ready: ['Đã nối ' + c.text, 'Cứ chụp trên máy ảnh, ảnh tự lên web. Giữ màn hình điện thoại sáng và mở trang này.', ' on'],
+        lost: ['Mất kết nối với máy ảnh', 'Cắm lại cáp, trang tự nối tiếp. Ảnh chụp trong lúc mất kết nối chỉ nằm trên thẻ nhớ.', ' off'],
+        error: ['Chưa nối được máy ảnh', c.text, ' off']
+      }[c.state]
+      head.textContent = title
+      say.textContent = text
+      box.className = 'cam' + cls
+      if (c.state === 'ready' && c.state !== shown) how.open = false
+      shown = c.state
+      go.hidden = c.state === 'ready' || c.state === 'connecting'
+      // Ảnh còn lại từ lần mở trước cũng tính là đã nhận.
+      got.textContent = Math.max(c.got, c.sent + wait)
+      sent.textContent = c.sent
+      left.textContent = wait
+      note.textContent = [net(), c.state === 'ready' && c.hint, c.raw > 0 && 'Đã bỏ qua ' + c.raw + ' file RAW hoặc HEIF. Trang chỉ gửi JPEG: hãy đặt máy ảnh chụp JPEG, hoặc chỉ gửi JPEG.', c.unsafe && wait > 0 && 'Trình duyệt không cất được ảnh vào điện thoại. Đừng đóng trang tới khi hết ảnh chờ.'].filter(Boolean).join(' ')
+      note.hidden = !note.textContent
+      grid.replaceChildren(...c.recent.map((x) => h('li', {}, h('div', { class: 'pic' }, h('img', { src: '/a/' + x.id + '/thumb.jpg', alt: x.name }), h('span', {}, x.name)))))
+    }
+    main.append(box, note, grid,
+      h('div', { class: 'row' }, back, h('button', { onclick: () => copyLink(ev) }, 'Chép link album'), h('button', { onclick: run(async () => { await c.stop(); location.hash = 'e=' + id }) }, 'Dừng chụp')),
+      how,
+      h('button', { onclick: () => copy(c.log(), 'Đã chép nhật ký, dán vào tin nhắn để gửi.') }, 'Chép nhật ký khi gặp lỗi'))
+    await drawCam()
+    if (c.state === 'idle') await c.resume().catch(() => {})
+    await feed(id, titleOf(ev))
+    await drawCam()
+  }
+
   /** Tạo sự kiện mới, hoặc đổi tên khi có `ev`. */
   function eventForm(ev, done) {
     const name = h('input', { id: 'et', maxlength: 150, required: true, value: ev ? ev.title : '', placeholder: 'Ví dụ: Cưới Lan & Minh 26/12' })
@@ -486,6 +707,14 @@ function client() {
     main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.edit && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), total, grid)
     booths()
     draw()
+    if (me.edit) kept.all().then((rows) => {
+      if (mine !== turn) return
+      for (const id of new Set(rows.map((x) => x.event))) {
+        const some = rows.filter((x) => x.event === id)
+        total.before(h('div', { class: 'item' }, h('div', {}, h('strong', {}, some.length + ' ảnh từ máy ảnh chưa lên web'), h('div', { class: 'soft small' }, some[0].title)), h('button', { class: 'pri', onclick: () => (location.hash = 'e=' + id) }, 'Mở để tải tiếp'),
+          h('button', { class: 'bad', onclick: run(async () => { if (!(await ask('Bỏ ' + some.length + ' ảnh này?', 'Ảnh sẽ bị xoá khỏi điện thoại và không lên web. Ảnh trên thẻ nhớ của máy ảnh vẫn còn.', 'Bỏ ảnh'))) return; for (const x of some) await kept.drop(x.key); route() }) }, 'Bỏ')))
+      }
+    })
     try {
       const r = await call('events')
       if (mine !== turn) return
@@ -567,7 +796,7 @@ function client() {
       own.hidden = lock.hidden = !(ev.up && me.edit)
       lock.textContent = ev.lock === 'off' ? 'Khách chỉ xem và lưu từng ảnh, chưa được tải tất cả hay xoá. Đặt mật khẩu để mở lại.' : 'Trong link album, khách nhập mật khẩu để tải tất cả hoặc xoá ảnh. ' + (ev.lock === 'default' ? 'Mật khẩu đang là 123456, ai có link cũng dễ đoán ra. Hãy đổi nếu link được gửi cho nhiều người.' : 'Mật khẩu đã được đổi, không còn là 123456.')
       if (own.hidden || own.childElementCount) return
-      own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
+      own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('button', { onclick: () => (location.hash = 'may=' + id) }, 'Chụp từ máy ảnh'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
         h('button', { onclick: () => lockForm(ev, () => load(true)) }, 'Mật khẩu cho khách'),
         h('button', { onclick: () => eventForm(ev, () => load(true)) }, 'Đổi tên'),
         h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện'))
@@ -674,6 +903,7 @@ function client() {
     acts.append(h('button', { onclick: () => ev && copyLink(ev) }, 'Chép link album'))
     try {
       await load(true)
+      if (ev && ev.up && me.edit) await feed(id, titleOf(ev))
     } catch (e) {
       if (mine !== turn) return
       title.textContent = 'Không mở được sự kiện'
