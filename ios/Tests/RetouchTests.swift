@@ -71,31 +71,49 @@ final class RetouchTests: XCTestCase {
     XCTAssertEqual(rough(i, shirt), rough(b, shirt), accuracy: 0.3)
   }
 
-  func testMakeup() throws {
+  /// Vùng môi đo trên máy Mac thật: bộ tìm mặt của máy ảo đặt mốc sai chỗ nên không dùng để kiểm phần tô.
+  func people() -> [Face] {
+    func p(_ s: String) -> [CGPoint] { s.split(separator: " ").map { let n = $0.split(separator: ",").map { Double($0)! }; return CGPoint(x: n[0] / 1024, y: n[1] / 683) } }
+    return [
+      Face(oval: p("262,200 268,260 290,300 325,320 360,305 395,255 402,200 370,150 300,145"), lips: p("315,262 324,262 333,264 339,266 346,267 352,269 357,273 361,277 354,285 344,290 333,289 321,284 311,275 306,263"), mouth: [], cheeks: p("290,240 372,262")),
+      Face(oval: p("462,280 465,330 485,368 519,385 552,368 573,330 577,280 550,235 490,235"), lips: p("498,333 506,332 513,331 519,332 525,331 533,332 540,334 547,337 540,347 531,354 519,357 507,354 497,347 491,336"), mouth: [], cheeks: p("479,312 558,312")),
+      Face(oval: p("642,200 650,250 675,290 715,312 755,285 778,235 778,180 740,135 670,140"), lips: p("683,256 690,253 697,251 704,251 710,249 720,249 729,250 737,252 731,264 720,272 708,276 696,276 686,270 679,261"), mouth: [], cheeks: p("661,236 745,222")),
+    ]
+  }
+
+  func testFind() throws {
     let (_, b) = try model()
     let faces = Retouch.find(b)
     XCTAssertEqual(faces.count, 3, "phải thấy ba khuôn mặt")
-    guard faces.count == 3 else { return }
-    var t = Tone(lips: 100, blush: 100, shade: "do", faces: faces)
+    for (f, x) in zip(faces, [0.33, 0.51, 0.70]) { XCTAssertEqual(f.box.midX, x, accuracy: 0.04) }
+  }
+
+  func testMakeup() throws {
+    let (_, b) = try model()
+    var t = Tone(lips: 100, blush: 100, shade: "do", faces: people())
     show(try XCTUnwrap(Retouch.apply(b, t)), "chinh-4-trang-diem-dam")
+    show(try XCTUnwrap(Retouch.apply(b, Tone(warm: 100, lips: 100, shade: "do", faces: people()))), "chinh-8-am-va-son")
     t.lips = 50
     t.blush = 50
     t.shade = "hong"
     t.smooth = 5
     show(try XCTUnwrap(Retouch.apply(b, t)), "chinh-5-trang-diem-vua")
-    // Chỉ người ở giữa: má và môi hồng lên, hai người bên cạnh và phông giữ nguyên.
-    t = Tone(lips: 100, blush: 100, faces: faces)
+    // Chỉ người ở giữa: má và môi hồng lên; răng, hai người bên cạnh và phông giữ nguyên.
+    t = Tone(lips: 100, blush: 100, faces: people())
     t.faces![0].off = true
     t.faces![2].off = true
     let i = try XCTUnwrap(Retouch.apply(b, t))
     show(i, "chinh-6-chi-nguoi-giua")
-    func red(_ i: CGImage, _ p: CGPoint) -> Double { let m = mean(i, p); return m[0] - m[1] }
-    for c in faces[1].cheeks { XCTAssertGreaterThan(red(i, c), red(b, c) + 6) }
+    func red(_ i: CGImage, _ p: CGPoint) -> Double { let m = mean(i, p, 1); return m[0] - m[1] }
+    let faces = people()
+    for c in faces[1].cheeks { XCTAssertGreaterThan(red(i, c), red(b, c) + 6, "má") }
+    let lip = CGPoint(x: 505.0 / 1024, y: 335.0 / 683)
+    XCTAssertGreaterThan(red(i, lip), red(b, lip) + 20, "môi")
+    let teeth = [CGPoint(x: 519.0 / 1024, y: 343.0 / 683), CGPoint(x: 507.0 / 1024, y: 342.0 / 683), CGPoint(x: 531.0 / 1024, y: 342.0 / 683)]
+    for p in teeth { XCTAssertEqual(red(i, p), red(b, p), accuracy: 5, "răng") }
     for p in faces[0].cheeks + faces[2].cheeks + [CGPoint(x: 0.5, y: 0.1)] {
       for (x, y) in zip(mean(i, p), mean(b, p)) { XCTAssertEqual(x, y, accuracy: 1.5) }
     }
-    // Mặt nằm đúng chỗ trong ảnh.
-    for (f, x) in zip(faces, [0.33, 0.51, 0.70]) { XCTAssertEqual(f.box.midX, x, accuracy: 0.04) }
   }
 
   func testFile() throws {

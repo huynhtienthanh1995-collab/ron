@@ -104,7 +104,7 @@ enum Retouch {
     var o = i
     if t.isColored { o = tone(o, t) }
     if t.smooth > 0 { o = smooth(o, t.smooth) }
-    if t.isMadeUp { for f in t.faces ?? [] where !f.off { o = paint(o, f, t) } }
+    if t.isMadeUp { for f in t.faces ?? [] where !f.off { o = paint(o, f, t, from: i) } }
     return o.cropped(to: i.extent)
   }
 
@@ -142,21 +142,14 @@ enum Retouch {
 
   // MARK: Mịn da
 
-  /// Mức giống da của từng màu theo YCbCr, biên mềm.
-  private static let skin: Data = {
-    func soft(_ v: Float, _ lo: Float, _ hi: Float) -> Float {
-      if v < lo - 8 || v > hi + 8 { return 0 }
-      return v < lo ? (v - lo + 8) / 8 : v > hi ? (hi + 8 - v) / 8 : 1
-    }
+  /// Bảng 64 mức mỗi kênh: màu (0...255) vào, mức áp (0...1) ra.
+  private static func cube(_ f: (Float, Float, Float) -> Float) -> Data {
     let n = 64, step = Float(255) / 63
     var out = [Float](repeating: 1, count: n * n * n * 4), at = 0
-    for bi in 0..<n {
-      for gi in 0..<n {
-        for ri in 0..<n {
-          let r = Float(ri) * step, g = Float(gi) * step, b = Float(bi) * step
-          let cb: Float = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
-          let cr: Float = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
-          let v = soft(cb, 77, 127) * soft(cr, 133, 175)
+    for b in 0..<n {
+      for g in 0..<n {
+        for r in 0..<n {
+          let v = f(Float(r) * step, Float(g) * step, Float(b) * step)
           out[at] = v
           out[at + 1] = v
           out[at + 2] = v
@@ -165,21 +158,49 @@ enum Retouch {
       }
     }
     return out.withUnsafeBufferPointer { Data(buffer: $0) }
-  }()
+  }
+
+  private static func level(_ i: CIImage, _ table: Data) -> CIImage {
+    let c = CIFilter.colorCube()
+    c.inputImage = i
+    c.cubeDimension = 64
+    c.cubeData = table
+    return c.outputImage ?? i
+  }
+
+  private static func times(_ a: CIImage, _ b: CIImage) -> CIImage {
+    let m = CIFilter.multiplyCompositing()
+    m.inputImage = a
+    m.backgroundImage = b
+    return m.outputImage ?? a
+  }
+
+  /// Mức giống da của từng màu theo YCbCr, biên mềm.
+  private static let skin = cube { r, g, b in
+    func soft(_ v: Float, _ lo: Float, _ hi: Float) -> Float {
+      if v < lo - 8 || v > hi + 8 { return 0 }
+      return v < lo ? (v - lo + 8) / 8 : v > hi ? (hi + 8 - v) / 8 : 1
+    }
+    let cb: Float = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
+    let cr: Float = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
+    return soft(cb, 77, 127) * soft(cr, 133, 175)
+  }
+
+  /// Môi có màu, răng thì gần như không: chỗ nhạt màu không tô son. Khoảng miệng hở mà Vision báo hẹp hơn nụ cười thật nên chỉ trừ khoảng đó là chưa đủ.
+  private static let lively = cube { r, g, b in
+    let top = max(r, g, b), low = min(r, g, b)
+    return top < 1 ? 0 : min(1, max(0, ((top - low) / top - 0.3) / 0.14))
+  }
 
   /// Trộn với bản làm mờ, chỉ ở vùng có màu da và không phải đường viền: mắt, tóc, mép môi vẫn nét.
   private static func smooth(_ i: CIImage, _ strength: Double) -> CIImage {
     let s = min(10, max(0, strength)), all = i.extent
     let radius = max(1, min(all.width, all.height) / 220 * (0.6 + s / 10))
     let blur = i.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: all)
-    let cube = CIFilter.colorCube()
-    cube.inputImage = i
-    cube.cubeDimension = 64
-    cube.cubeData = skin
     let apart = CIFilter.colorAbsoluteDifference()
     apart.inputImage = i
     apart.inputImage2 = blur
-    guard let color = cube.outputImage, let d = apart.outputImage else { return i }
+    guard let d = apart.outputImage else { return i }
     // Tổng độ lệch ba kênh, 1 ứng với 128 mức; lệch hơn thế thì đã coi là đường viền.
     let k = 255.0 / 128
     let sum = matrix(d, [k, k, k], [k, k, k], [k, k, k])
@@ -188,10 +209,7 @@ enum Retouch {
       let v = Float(exp(-x * x / (3 * 2 * 14 * 14)) * s / 10 * 0.9)
       return [v, v, v]
     }
-    let mask = CIFilter.multiplyCompositing()
-    mask.inputImage = color
-    mask.backgroundImage = curves(sum, keep)
-    return blend(blur, over: i, mask.outputImage)
+    return blend(blur, over: i, times(level(i, skin), curves(sum, keep)))
   }
 
   private static func matrix(_ i: CIImage, _ r: [Double], _ g: [Double], _ b: [Double]) -> CIImage {
@@ -215,7 +233,7 @@ enum Retouch {
 
   // MARK: Trang điểm
 
-  private static func paint(_ i: CIImage, _ f: Face, _ t: Tone) -> CIImage {
+  private static func paint(_ i: CIImage, _ f: Face, _ t: Tone, from plain: CIImage) -> CIImage {
     let all = i.extent, w = all.width, h = all.height
     // Mặt quay nghiêng thì bề ngang hẹp lại, lấy thêm theo bề cao để má hồng không teo mất.
     let size = max(f.box.width * w, f.box.height * h * 0.7)
@@ -226,14 +244,16 @@ enum Retouch {
     func at(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x * w - area.minX) * k, y: ((1 - p.y) * h - area.minY) * k) }
     let unit = size * k
     var o = i
-    func tint(_ amount: Double, _ color: UInt32, _ depth: Double, _ soft: Double, _ draw: (CGContext) -> Void) {
+    func tint(_ amount: Double, _ color: UInt32, _ depth: Double, _ soft: Double, _ gate: Data? = nil, _ draw: (CGContext) -> Void) {
       guard amount > 0, let c = CGContext(data: nil, width: max(1, Int(area.width * k)), height: max(1, Int(area.height * k)), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
       draw(c)
       guard let g = c.makeImage() else { return }
       // Không đổi hệ màu: giá trị trong mặt nạ là mức tô, không phải màu.
       let m = CIImage(cgImage: g, options: [.colorSpace: NSNull()]).applyingGaussianBlur(sigma: soft)
         .transformed(by: CGAffineTransform(scaleX: area.width / CGFloat(g.width), y: area.height / CGFloat(g.height)).concatenating(CGAffineTransform(translationX: area.minX, y: area.minY)))
-      let mask = matrix(m, [amount, 0, 0], [amount, 0, 0], [amount, 0, 0]).composited(over: CIImage(color: .black)).cropped(to: all)
+      var mask = matrix(m, [amount, 0, 0], [amount, 0, 0], [amount, 0, 0]).composited(over: CIImage(color: .black)).cropped(to: all)
+      // Xét trên màu chưa chỉnh, để kéo ấm lên thì răng không bị coi là môi.
+      if let gate { mask = times(mask, level(plain, gate)) }
       // Chỉ mượn sắc của màu son, độ sáng lấy theo chính vùng đó: giữ được bóng, nếp môi, hợp cả da sáng lẫn da ngăm.
       let v = [Double(color >> 16 & 255), Double(color >> 8 & 255), Double(color & 255)]
       let luma = 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]
@@ -257,7 +277,7 @@ enum Retouch {
       let g = CGGradient(colorSpace: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, colorComponents: [1, 1, 1, 0.72, 1, 0.2, 1, 0], locations: [0, 0.35, 0.7, 1], count: 4)!
       for p in f.cheeks { c.drawRadialGradient(g, startCenter: at(p), startRadius: 0, endCenter: at(p), endRadius: unit * 0.24, options: []) }
     }
-    tint(min(100, t.lips) / 100 * 0.8, shade.lip, shade.depth, max(0.5, unit * 0.008)) { c in
+    tint(min(100, t.lips) / 100 * 0.8, shade.lip, shade.depth, max(0.5, unit * 0.008), lively) { c in
       fill(c, f.lips, 1)
       fill(c, f.mouth, 0)
     }

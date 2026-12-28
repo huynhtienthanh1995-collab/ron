@@ -121,7 +121,7 @@ struct ShootView: View {
     if !notes.isEmpty { Text(notes.joined(separator: "\n")).font(.subheadline).foregroundStyle(Look.bad) }
     if model.login { Button("Đăng nhập lại") { login = true }.buttonStyle(Big(main: true)) }
     if !model.bad.isEmpty { Button("Thử lại ảnh lỗi") { model.retry() }.buttonStyle(Big()) }
-    Button("Chụp bằng \(device)") { camera = true }.buttonStyle(Big(main: true))
+    Button("Chụp bằng \(device)") { camera = true }.buttonStyle(Big(main: model.desk.isEmpty))
     HStack(spacing: 10) {
       Button("Chọn ảnh có sẵn") { picker = true }.buttonStyle(Big())
       if model.link(e).contains("/e/") { Button("Mã QR sự kiện") { code = .event(e, model) }.buttonStyle(Big()) }

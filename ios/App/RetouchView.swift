@@ -83,6 +83,8 @@ struct RetouchView: View {
       let faces = tone.faces ?? []
       // Đặt mức chung thì mặt được tìm riêng trong từng ảnh, nên không cần thấy mặt ở ảnh mẫu.
       let can = preset || !faces.isEmpty
+      if finding { Text("Đang tìm khuôn mặt…").font(.subheadline).foregroundStyle(Look.soft) }
+      else if base != nil && faces.isEmpty { Text(preset ? "Ảnh mẫu không có khuôn mặt nào nên chưa thấy son và má hồng." : "Không thấy khuôn mặt nào trong ảnh để trang điểm.").font(.subheadline).foregroundStyle(Look.soft) }
       slide("Mịn da", \.smooth, 0...10, 1)
       slide("Son môi", \.lips, 0...100, 10).disabled(!can)
       slide("Má hồng", \.blush, 0...100, 10).disabled(!can)
@@ -97,8 +99,7 @@ struct RetouchView: View {
           }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
         }
       }.disabled(!can)
-      if finding { Text("Đang tìm khuôn mặt…").font(.subheadline).foregroundStyle(Look.soft) }
-      else if base != nil && faces.isEmpty { Text(preset ? "Ảnh mẫu không có khuôn mặt nào nên chưa thấy son và má hồng." : "Không thấy khuôn mặt nào trong ảnh để trang điểm.").font(.subheadline).foregroundStyle(Look.soft) }
+      if preset { Text("Tự chỉnh thì mọi người trong ảnh đều được trang điểm. Muốn chọn từng người, dùng Xem và chỉnh từng tấm.").font(.footnote).foregroundStyle(Look.soft) }
       if !preset && faces.count > 1 {
         Text("Chạm vào người không muốn trang điểm").font(.subheadline).foregroundStyle(Look.soft)
         ScrollView(.horizontal, showsIndicators: false) {
