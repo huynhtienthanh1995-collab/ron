@@ -51,6 +51,9 @@ final class Model {
   @ObservationIgnored private var loop: Task<Void, Never>?
   @ObservationIgnored private var turn = 0
   @ObservationIgnored private let net = NWPathMonitor()
+  /// Đường mạng lần trước, chỉ đụng tới trong hàng `roads`.
+  nonisolated(unsafe) private static var road = ""
+  private static let roads = DispatchQueue(label: "duong-mang")
   @ObservationIgnored private var night = UIBackgroundTaskIdentifier.invalid
   @ObservationIgnored private let prefs = UserDefaults.standard
 
@@ -78,10 +81,14 @@ final class Model {
     if token != nil { Task { await up.start() } } else { Task { await up.signedOut(); await up.start() } }
     net.pathUpdateHandler = { p in
       // Tên cổng cho biết đang đi Wi-Fi (en), di động (pdp_ip) hay qua VPN (utun, ipsec).
-      Diary.shared.add("đường mạng: \(p.status), \(p.availableInterfaces.map(\.name).joined(separator: " ")), VPN \(p.usesInterfaceType(.other)), đắt \(p.isExpensive), hạn chế \(p.isConstrained)")
+      // iOS báo lại liên tục dù không có gì đổi: chỉ ghi và chỉ gửi lại khi đổi thật.
+      let now = "\(p.status), \(p.availableInterfaces.map(\.name).joined(separator: " ")), VPN \(p.usesInterfaceType(.other)), đắt \(p.isExpensive), hạn chế \(p.isConstrained)"
+      if now == Model.road { return }
+      Model.road = now
+      Diary.shared.add("đường mạng: " + now)
       if p.status == .satisfied { Task { await up.wake() } }
     }
-    net.start(queue: .global())
+    net.start(queue: Model.roads)
     count()
   }
 

@@ -82,7 +82,10 @@ struct Api {
     else { (d, a) = try await Api.session.data(for: r) }
     let status = (a as? HTTPURLResponse)?.statusCode ?? 0
     // Trang đăng nhập của Wi-Fi công cộng, lỗi của proxy: coi như mạng lỗi để còn thử lại.
-    guard let j = try? JSONSerialization.jsonObject(with: d) as? Json else { throw URLError(.cannotParseResponse) }
+    guard let j = try? JSONSerialization.jsonObject(with: d) as? Json else {
+      Diary.shared.add("trả lời lạ \(name.prefix { $0 != "?" }): \(status) \(a.mimeType ?? "") \(d.count) byte")
+      throw URLError(.cannotParseResponse)
+    }
     guard status == 200 else { throw Refused(status: status, text: j["error"] as? String ?? "Có lỗi, hãy thử lại.") }
     return j
   }
