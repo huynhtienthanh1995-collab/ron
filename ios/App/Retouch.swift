@@ -236,22 +236,37 @@ enum Retouch {
     guard box.width >= 4, box.height >= 4 else { return nil }
     let k = min(1, 400 / max(box.width, box.height)), w = Int((box.width * k).rounded(.up)), h = Int((box.height * k).rounded(.up))
     let small = i.clampedToExtent().transformed(by: CGAffineTransform(translationX: -box.minX, y: -box.minY).concatenating(CGAffineTransform(scaleX: k, y: k)))
-    var px = [UInt8](repeating: 0, count: w * h * 4), inside = [UInt8](repeating: 0, count: w * h)
+    var px = [UInt8](repeating: 0, count: w * h * 4), inside = [UInt8](repeating: 0, count: w * h), core = inside
     context.render(small, toBitmap: &px, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: srgb)
     let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
-    inside.withUnsafeMutableBytes { m in
+    // Sát viền ngoài của môi thì không có răng: core chừa chỗ đó ra, để môi trên nhạt màu vẫn được tô liền.
+    func mouth(_ to: inout [UInt8], rim: CGFloat) { to.withUnsafeMutableBytes { m in
       guard let c = CGContext(data: m.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: gray, bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
       c.setFillColor(gray: 1, alpha: 1)
-      c.addLines(between: lips.map { CGPoint(x: ($0.x - box.minX) * k, y: ($0.y - box.minY) * k) })
-      c.closePath()
+      let edge = CGMutablePath()
+      edge.addLines(between: lips.map { CGPoint(x: ($0.x - box.minX) * k, y: ($0.y - box.minY) * k) })
+      edge.closeSubpath()
+      c.addPath(edge)
       c.fillPath()
-    }
+      if rim > 0 {
+        c.setStrokeColor(gray: 0, alpha: 1)
+        c.setLineWidth(rim * 2)
+        c.setLineJoin(.round)
+        c.addPath(edge)
+        c.strokePath()
+      }
+    } }
+    mouth(&inside, rim: 0)
+    mouth(&core, rim: wide * k * 0.045)
     func red(_ n: Int) -> Double { (Double(px[n * 4]) + 1) / (Double(px[n * 4 + 1]) + 1) }
     let all = inside.indices.filter { inside[$0] > 200 }.map(red).sorted()
     // Lấy mức ở ba phần tư chứ không ở giữa: khi cười rộng, răng chiếm nhiều chỗ trong vùng này.
     guard !all.isEmpty else { return nil }
     let usual = all[all.count * 3 / 4]
-    let out = inside.indices.map { UInt8(min(1, max(0, (red($0) / usual - 0.73) / 0.08)) * 255) }
+    let out = core.indices.map { n -> UInt8 in
+      let lip = min(1, max(0, (red(n) / usual - 0.73) / 0.08))
+      return UInt8((1 - Double(core[n]) / 255 * (1 - lip)) * 255)
+    }
     guard let d = CGDataProvider(data: Data(out) as CFData),
           let g = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: gray, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: d, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
     return CIImage(cgImage: g, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(scaleX: 1 / k, y: 1 / k).concatenating(CGAffineTransform(translationX: box.minX, y: box.minY)))
