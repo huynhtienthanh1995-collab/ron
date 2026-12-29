@@ -44,7 +44,7 @@ afterEach(() => {
 })
 
 describe('sổ show', () => {
-  it('chỉ tài khoản chính mở được, nhân viên và người lạ thì không', async () => {
+  it('chỉ tài khoản chính mở được, tài khoản trang ảnh và người lạ thì không', async () => {
     await call(owner, '/api/photos/accounts', { action: 'create', name: 'nhanvien', password: 'matkhau123', staff: true })
     const staff = await login('nhanvien', 'matkhau123')
     expect(staff).toBeTruthy()
@@ -74,6 +74,41 @@ describe('sổ show', () => {
     await start()
     s = (await all()).shows
     expect(s.map((y: any) => [y.price, y.paid])).toEqual([[6000000, 6000000], [5000000, 5000000]])
+  })
+
+  it('nhân sự chỉ thấy lịch của mình, không có số tiền, và không gọi được việc khác', async () => {
+    const x = { date: '2026-12-21', start: '08:00', end: '12:00', title: 'Tiệc', type: 'Booth 360', place: 'Quận 1', contact: 'Chị Hoa', brief: 'Mang nilon', customer: 'BIMATKHACH', note: 'BIMATGHICHU', price: 7654321, paid: 1234567, staff: [{ name: 'Huy', pay: 765432 }, { name: 'An', pay: 654321 }], costs: [{ kind: 'BIMATCHI', amount: 543210 }] }
+    await show('show', x)
+    await show('show', { ...x, title: 'Của An', staff: [{ name: 'An' }] })
+    await show('show', { ...x, title: 'Đã huỷ', status: 'huy' })
+    expect((await show('crew', { action: 'create', login: 'admin', name: 'Huy', password: 'matkhau123' })).status).toBe(409)
+    expect((await show('crew', { action: 'create', login: 'huy', name: 'Huy', password: 'ngan' })).status).toBe(400)
+    expect((await show('crew', { action: 'create', login: 'huy', name: 'huy', password: 'matkhau123' })).status).toBe(200)
+    expect(JSON.stringify(await all())).not.toMatch(/"pw"|sessions/)
+    const crew = async (token: string, p: string, body?: object): Promise<{ status: number; text: string }> => {
+      const r = await fetch(`${base}/api/show/${p}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Crew ${token}` }, body: body && JSON.stringify(body) })
+      return { status: r.status, text: await r.text() }
+    }
+    const enter = (password: string): Promise<Res> => call('', '/api/show/login', { name: 'Huy', password })
+    expect((await enter('saimatkhau')).status).toBe(401)
+    const { token, owner: isOwner } = (await enter('matkhau123')).j
+    expect(isOwner).toBe(false)
+    const { text } = await crew(token, 'all')
+    expect(JSON.parse(text).shows.map((s: any) => s.title)).toEqual(['Tiệc'])
+    expect(Object.keys(JSON.parse(text).shows[0]).sort()).toEqual(['brief', 'contact', 'createdAt', 'date', 'end', 'id', 'place', 'staff', 'start', 'status', 'title', 'type'])
+    expect(text).not.toMatch(/BIMAT|7654321|1234567|765432|654321|543210|pay|price|paid|costs|goal/)
+    for (const p of ['show', 'collect', 'cost', 'goal', 'import', 'crew', 'mine']) expect((await crew(token, p, { name: 'An' })).status).toBe(403)
+    // Phiên nhân sự không dùng được ở trang ảnh, phiên trang ảnh giả làm nhân sự cũng không.
+    expect((await call(token, '/api/photos/events')).status).toBe(401)
+    expect((await call(token, '/api/show/all')).status).toBe(401)
+    expect((await crew(owner, 'all')).status).toBe(401)
+    await show('crew', { action: 'update', login: 'huy', password: 'matkhaumoi1' })
+    expect((await crew(token, 'all')).status).toBe(401)
+    const again = (await enter('matkhaumoi1')).j.token
+    expect((await crew(again, 'all')).status).toBe(200)
+    await show('crew', { action: 'remove', login: 'huy' })
+    expect((await crew(again, 'all')).status).toBe(401)
+    expect((await call('', '/api/show/login', { name: 'admin', password: 'admin12345' })).j.owner).toBe(true)
   })
 
   it('từ chối ngày sai, tiền sai và mã lạ', async () => {

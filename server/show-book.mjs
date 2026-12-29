@@ -1,14 +1,16 @@
 // Sổ show: lịch, tiền thu, tiền chi. Chỉ tính trên dữ liệu được đưa vào, không đụng tới file hay mạng.
 // Bản dùng thử chạy nguyên hàm này trong trình duyệt nên nó phải tự đủ, không import gì.
 
-/** data: { shows, costs, goal } bị sửa tại chỗ; save() gọi sau mỗi lần sửa; newId() trả về mã mới. */
-export function showBook({ data, now, newId, save }) {
+/** data: { shows, costs, goal, crew } bị sửa tại chỗ; save() gọi sau mỗi lần sửa; newId() trả về mã mới; hashPw() băm mật khẩu. */
+export function showBook({ data, now, newId, save, hashPw }) {
   const MONEY_MAX = 1e11
   const SHOWS_MAX = 20000
   const KEEP = 30 * 86400000
   data.shows ??= {}
   data.costs ??= {}
   data.goal ??= 0
+  /** Tài khoản nhân sự: { tên đăng nhập: { name: tên trong lịch, pw, sessions } }. */
+  data.crew ??= {}
   const fail = (error, status = 400) => [status, { error }]
   const line = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
   const has = (o, id) => typeof id === 'string' && Object.hasOwn(o, id)
@@ -47,15 +49,45 @@ export function showBook({ data, now, newId, save }) {
     return {
       date: b.date, start: time(b.start), end: time(b.end), title, type,
       status: ['giu', 'huy'].includes(b.status) ? b.status : 'chot',
-      place: line(b.place, 300), customer: line(b.customer), contact: line(b.contact), note: String(b.note ?? '').trim().slice(0, 2000),
+      place: line(b.place, 300), customer: line(b.customer), contact: line(b.contact), brief: String(b.brief ?? '').trim().slice(0, 2000), note: String(b.note ?? '').trim().slice(0, 2000),
       price: money(b.price), paid: money(b.paid) ?? 0,
       staff: staff.map((s) => ({ name: s.name, pay: money(s.pay) })),
       costs: costs.map((c) => ({ kind: line(c.kind, 80) || 'Khác', amount: money(c.amount) ?? 0, note: line(c.note) }))
     }
   }
+  const low = (v) => String(v ?? '').normalize('NFC').toLowerCase()
+  /** Lịch của một người. Chỉ chép đúng các mục được xem: không có tiền, khách hàng hay ghi chú riêng. */
+  function mine(name) {
+    const from = new Date(now() - 60 * 86400000).toISOString().slice(0, 10)
+    const shows = live(data.shows).filter((s) => s.status !== 'huy' && s.date >= from && s.staff.some((p) => low(p.name) === low(name)))
+    return { owner: false, name, shows: shows.map((s) => ({ id: s.id, date: s.date, start: s.start, end: s.end, title: s.title, type: s.type, status: s.status, place: s.place, contact: s.contact, brief: s.brief ?? '', createdAt: s.createdAt, staff: s.staff.map((p) => ({ name: p.name })) })) }
+  }
+  const crewList = () => Object.entries(data.crew).map(([login, a]) => ({ login, name: a.name, lastLogin: a.lastLogin ?? 0 })).sort((a, b) => a.name.localeCompare(b.name, 'vi'))
   const full = (n) => Object.keys(data.shows).length + n > SHOWS_MAX
   return {
-    'GET all': () => [200, { shows: live(data.shows), costs: live(data.costs), goal: data.goal }],
+    'GET all': () => [200, { owner: true, shows: live(data.shows), costs: live(data.costs), goal: data.goal, crew: crewList() }],
+    /** Chủ xem trước màn hình của một nhân sự. */
+    'POST mine': (b) => [200, mine(line(b.name, 60))],
+    'POST crew'(b) {
+      const login = String(b.login ?? '').trim().toLowerCase()
+      const old = has(data.crew, login) ? data.crew[login] : null
+      if (b.action !== 'create' && !old) return fail('Không có tài khoản này.', 404)
+      if (b.action === 'remove') {
+        delete data.crew[login]
+        save()
+        return [200, { ok: true }]
+      }
+      if (!old && !/^[a-z0-9][a-z0-9._-]{2,39}$/.test(login)) return fail('Tên đăng nhập cần 3 đến 40 ký tự: chữ không dấu, số, dấu chấm hoặc gạch nối.')
+      if (b.action === 'create' && (old || login === 'admin')) return fail('Tên đăng nhập này đã có, hãy chọn tên khác.', 409)
+      const name = line(b.name, 60) || old?.name
+      if (!name) return fail('Hãy chọn nhân sự.')
+      const password = String(b.password ?? '')
+      if ((!old || password) && (password.length < 8 || password.length > 100)) return fail('Mật khẩu cần ít nhất 8 ký tự.')
+      // Đổi mật khẩu thì mọi máy đang đăng nhập phải vào lại.
+      data.crew[login] = { ...(old ?? { createdAt: now() }), name, ...(password ? { pw: hashPw(password), sessions: [] } : {}) }
+      save()
+      return [200, { ok: true }]
+    },
     /** Tạo (kèm `days` để lặp nhiều ngày liền), sửa, xoá, lấy lại. */
     'POST show'(b) {
       if (b.action === 'remove' || b.action === 'restore') return mark(data.shows, b)

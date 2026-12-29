@@ -216,7 +216,7 @@ function client(cameraKit) {
     const main = h('main')
     app.replaceChildren(
       h('header', {}, h('b', {}, 'Ảnh ', h('i', {}, 'sự kiện')),
-        many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác'), me.owner && h('button', { onclick: () => (location.href = '/show') }, 'Lịch show')),
+        many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác'), me.owner && h('button', { onclick: () => (location.href = '/show') }, 'RonManager')),
         h('button', { class: 'out', onclick: async () => { if (cam) await cam.stop(); if (up) up.close(); await call('logout', {}).catch(() => {}); forget(); history.replaceState(null, '', location.pathname); login() } }, 'Đăng xuất')),
       main
     )
