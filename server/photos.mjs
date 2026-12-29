@@ -165,7 +165,7 @@ export function createPhotos({ db, now, albums, faces, drive, hashPw, pwOk, read
       const ids = who.owner || (who.staff && !who.limited) ? albums.events().filter((e) => (who.staff ? e.up : !hidden(e.email))).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
       const canDrive = who.owner || (who.staff && !who.limited)
       const events = ids.map((id) => ({ ...info(id, who), ...(canDrive ? { drive: drive.brief(id), faces: faces.ready(id) } : {}) })).sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
-      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}), ...(canDrive ? { driveReady: drive.ready() } : {}) }]
+      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}), ...(canDrive ? { driveReady: drive.ready(), driveKind: drive.kind() } : {}) }]
     },
     async 'POST shots'(b, who) {
       const id = open(who, b.event)

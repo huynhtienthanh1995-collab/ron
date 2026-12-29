@@ -75,6 +75,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
       return null
     }
   }
+  const kind = () => (key().startsWith('{') ? 'account' : 'key')
   let token = null
   /** Phần đăng nhập gửi kèm mỗi lần gọi. Service account đổi khoá lấy mã tạm dùng một giờ. */
   async function auth(using) {
@@ -116,6 +117,8 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         token = null
         continue
       }
+      // Riêng một ảnh hết lượt tải trong ngày: bỏ qua ảnh đó, không bắt cả hàng phải đợi.
+      if (/downloadQuotaExceeded/.test(text)) throw say('Ảnh này đã hết lượt tải trên Drive hôm nay.')
       const robot = /automated queries/i.test(text)
       const busy = r.status === 429 || r.status >= 500 || /rateLimitExceeded|QuotaExceeded/i.test(text)
       if (busy && !robot && i < TRIES) {
@@ -131,6 +134,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
   async function list(roots, job) {
     const files = []
     let skipped = 0
+    let videos = 0
     const folders = [...roots]
     const seen = new Set(roots.map((f) => f.id))
     for (let n = 0; n < folders.length; n++) {
@@ -150,6 +154,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
           const size = Number(f.size)
           if (!ext || !ID_RE.test(f.id) || !(size > 0 && size <= SIZE_MAX)) {
             skipped++
+            if (f.mimeType?.startsWith('video/')) videos++
             continue
           }
           files.push({ id: f.id, rk: f.resourceKey ?? '', name: ext.test(f.name) ? f.name : `${f.name}.${f.mimeType === 'image/png' ? 'png' : 'jpg'}`, size, modified: Date.parse(f.modifiedTime) || 0, at: takenAt(f) })
@@ -158,7 +163,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         page = j.nextPageToken ?? ''
       } while (page)
     }
-    return { files, skipped }
+    return { files, skipped, videos }
   }
 
   /** Tải một ảnh. Trả về 'added', 'old', 'trash'; lỗi có `stop` thì các ảnh sau cũng sẽ lỗi như thế. */
@@ -183,9 +188,10 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
     }
   }
 
-  /** Đợi, thức dậy sớm khi người dùng bấm Dừng. */
+  /** Đợi, thức dậy sớm khi người dùng bấm Dừng hoặc đổi khoá Google. */
   async function sleep(job, ms) {
-    for (const end = Date.now() + ms; !job.stopped && Date.now() < end; ) await new Promise((done) => setTimeout(done, Math.min(1000, end - Date.now())))
+    const old = key()
+    for (const end = Date.now() + ms; !job.stopped && key() === old && Date.now() < end; ) await new Promise((done) => setTimeout(done, Math.min(1000, end - Date.now())))
   }
   /** Làm một việc; Google tạm chặn hoặc mất mạng thì đợi rồi tự làm lại. */
   async function patient(job, what) {
@@ -194,11 +200,13 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         return await what()
       } catch (e) {
         if (!e.pause || n >= PAUSES_MAX) throw e
+        const old = key()
         const ms = wait * Math.min(1800, 150 * 2 ** n)
         Object.assign(job, { state: 'pause', until: now() + ms })
         await sleep(job, ms)
         if (job.stopped) return null
         Object.assign(job, { state: 'run', until: undefined })
+        if (key() !== old) n = -1
       }
     }
   }
@@ -217,7 +225,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         if (!e.say) console.error('[drive]', e?.message ?? e)
         job.failed++
         if (e.stop || ++bad >= FAILS_MAX) {
-          Object.assign(job, { state: 'error', error: e.say ? e.message : 'Nhiều ảnh tải lỗi liền nhau nên đã dừng. Hãy bấm Lấy lại sau ít phút.' })
+          Object.assign(job, { state: 'error', retry: Boolean(e.pause || e.key), error: e.say ? e.message : 'Nhiều ảnh tải lỗi liền nhau nên đã dừng. Hãy bấm Lấy lại sau ít phút.' })
           return
         }
       }
@@ -255,7 +263,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
     if (!roots.length) throw say(PRIVATE)
     const found = await list(roots, job)
     if (!found) return []
-    if (!found.files.length) throw say('Thư mục không có ảnh JPG hoặc PNG nào.')
+    if (!found.files.length) throw say(found.videos ? `Thư mục chỉ có video (${found.videos.toLocaleString('vi-VN')} file), không có ảnh JPG hoặc PNG.` : 'Thư mục không có ảnh JPG hoặc PNG nào.')
     const bytes = found.files.reduce((sum, f) => sum + (albums.uploadKnown(event, f) ? 0 : f.size), 0)
     if (bytes > albums.uploadRoom()) throw say(`Ảnh cần tải nặng ${gb(bytes)}, NAS chỉ còn chỗ cho ${gb(albums.uploadRoom())}. Hãy dọn bớt rồi thử lại.`)
     Object.assign(job, { name: names.length > 1 ? `${names[0]} và ${names.length - 1} thư mục khác` : names[0], total: found.files.length, skipped: found.skipped, unread })
@@ -277,7 +285,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         await work(event, job, files ?? (await patient(job, () => prepare(event, folders, job))) ?? [])
       } catch (e) {
         if (!e.say) console.error('[drive]', e?.message ?? e)
-        Object.assign(job, { state: 'error', error: e.say ? e.message : 'Có lỗi khi lấy ảnh. Hãy bấm Lấy lại.' })
+        Object.assign(job, { state: 'error', retry: Boolean(e.pause || e.key), error: e.say ? e.message : 'Có lỗi khi lấy ảnh. Hãy bấm Lấy lại.' })
       } finally {
         busy--
         if (job.stopped) job.state = 'stop'
@@ -288,6 +296,13 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         }
       }
     })
+  }
+
+  /** Xếp hàng lại mọi thư mục đã lưu của sự kiện. */
+  function again(event, name) {
+    const job = newJob(name)
+    jobs.set(event, job)
+    enqueue(event, job, saved(event), saved(event))
   }
 
   /** Đọc danh sách trước rồi mới trả lời, để link sai hay thiếu chỗ thì báo ngay. */
@@ -321,16 +336,17 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
 
   return {
     ready: () => Boolean(key()),
+    kind,
     /** Cho danh sách sự kiện: chỉ khi đang tải, đang chờ hoặc vừa lỗi. */
     brief(event) {
       const job = jobs.get(event)
-      return active(job) || job?.state === 'error' ? { state: job.state, done: job.done, total: job.total } : undefined
+      return active(job) || job?.state === 'error' ? { state: job.state, done: job.done, total: job.total, until: job.until, error: job.error } : undefined
     },
     info(event) {
       const job = jobs.get(event)
       const last = albums.drive(event)
-      const { stopped: _stopped, ...view } = job ?? (last ? { state: 'idle', name: last.name, total: 0, done: 0 } : {})
-      return { ready: Boolean(key()), kind: key().startsWith('{') ? 'account' : 'key', ...view }
+      const { stopped: _stopped, retry: _retry, ...view } = job ?? (last ? { state: 'idle', name: last.name, total: 0, done: 0 } : {})
+      return { ready: Boolean(key()), kind: kind(), ...view }
     },
     /** Lấy ảnh vào một sự kiện. Không có link thì lấy lại mọi thư mục đã dán. */
     async start(event, links) {
@@ -395,15 +411,14 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         if (!e.missing) return [400, { error: e.say ? e.message : 'Chưa kiểm tra được khoá, hãy thử lại.' }]
       }
       setKey(k)
+      // Sự kiện đang đợi tự thức dậy; sự kiện đã bỏ cuộc vì khoá cũ thì xếp hàng lại.
+      for (const [id, old] of [...jobs]) if (old.state === 'error' && old.retry && saved(id).length) again(id, old.name)
       return [200, { ok: true }]
     },
     resume() {
       for (const { id } of albums.events()) {
         const d = albums.drive(id)
-        if (!d?.running || !saved(id).length) continue
-        const job = newJob(d.name)
-        jobs.set(id, job)
-        enqueue(id, job, saved(id), saved(id))
+        if (d?.running && saved(id).length) again(id, d.name)
       }
     }
   }

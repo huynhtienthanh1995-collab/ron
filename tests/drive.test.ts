@@ -71,10 +71,10 @@ const call = async (name: string, body?: object, token = owner): Promise<{ statu
   const r = await fetch(`${base}/api/photos/${name}`, { method: body ? 'POST' : 'GET', headers: token ? { authorization: `Photos ${token}` } : {}, body: body && JSON.stringify(body) })
   return { status: r.status, j: await r.json() }
 }
-const start = async () => {
+const start = async (wait = 1) => {
   const app = createApp({
     dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => room, sendMail: async () => {},
-    faceRunner: { run: async () => ({ 'xem.jpg': jpeg(1), 'thumb.jpg': jpeg(2) }) }, driveApi: `http://127.0.0.1:${(google.address() as AddressInfo).port}/files`, driveToken: `http://127.0.0.1:${(google.address() as AddressInfo).port}/token`, driveWait: 1
+    faceRunner: { run: async () => ({ 'xem.jpg': jpeg(1), 'thumb.jpg': jpeg(2) }) }, driveApi: `http://127.0.0.1:${(google.address() as AddressInfo).port}/files`, driveToken: `http://127.0.0.1:${(google.address() as AddressInfo).port}/token`, driveWait: wait
   })
   srv = await listen(app, 0)
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
@@ -171,6 +171,34 @@ describe('lấy ảnh từ Google Drive', () => {
     expect(d.until).toBeGreaterThan(Date.now() - 5000)
     await call('drive', { event: id, action: 'stop' })
     expect((await settle(id)).state).toBe('stop')
+  })
+
+  it('đổi khoá thì sự kiện đang đợi tải tiếp ngay, cả hàng phía sau cũng chạy', async () => {
+    srv.closeAllConnections()
+    await new Promise((r) => srv.close(r))
+    await start(2000)
+    await call('drive-key', { key: KEY })
+    folders['thu-muc-hai-789'] = [photo('anh-nam-00005', 'e.jpg', 5)]
+    robots = 1
+    const { made } = (await call('drive-many', { links: `${link}\nhttps://drive.google.com/drive/folders/thu-muc-hai-789` })).j
+    let list: any[] = []
+    for (let i = 0; i < 200 && !list.some((e) => e.drive?.state === 'pause'); i++) list = (await call('events')).j.events
+    const of = (id: string) => list.find((e) => e.id === id).drive
+    expect(of(made[0].id)).toMatchObject({ state: 'pause', until: expect.any(Number) })
+    expect(of(made[0].id).until).toBeGreaterThan(Date.now() + 60000)
+    expect(of(made[1].id).state).toBe('wait')
+    await call('drive-key', { key: JSON.stringify({ client_email: 'nas@du-an.iam', private_key: sa.privateKey.export({ type: 'pkcs8', format: 'pem' }) }) })
+    for (let i = 0; i < 100 && (await info(made[1].id)).state !== 'done'; i++) await new Promise((r) => setTimeout(r, 100))
+    expect(await info(made[0].id)).toMatchObject({ state: 'done', added: 3, failed: 0, kind: 'account' })
+    expect(await info(made[1].id)).toMatchObject({ state: 'done', added: 1 })
+  }, 20000)
+
+  it('thư mục chỉ có video thì nói rõ ngay ở danh sách', async () => {
+    await call('drive-key', { key: KEY })
+    folders['thu-muc-hai-789'] = [{ id: 'phim-0000001', name: 'b.mp4', mimeType: 'video/mp4', size: '5' }]
+    const { made } = (await call('drive-many', { links: 'https://drive.google.com/drive/folders/thu-muc-hai-789' })).j
+    await settle(made[0].id)
+    expect((await call('events')).j.events.find((e: any) => e.id === made[0].id).drive).toMatchObject({ state: 'error', error: expect.stringContaining('chỉ có video (1 file)') })
   })
 
   it('nhận file JSON của service account, từ chối file sai, không lộ khoá', async () => {
