@@ -634,7 +634,12 @@ function client(cameraKit) {
     await drawCam()
   }
 
-  /** Tạo sự kiện mới, hoặc đổi tên khi có `ev`. */
+  /** Tốc độ tải và thời gian còn lại của một sự kiện đang lấy từ Drive. */
+  const paceOf = (d) => {
+    if (!d.rate) return ''
+    const min = Math.ceil(d.left / d.rate / 60)
+    return (d.rate / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' MB/giây, còn khoảng ' + (min < 60 ? min + ' phút' : Math.floor(min / 60) + ' giờ ' + (min % 60) + ' phút')
+  }
   /**
    * Dán link Google Drive. Có `event` thì mọi link vào sự kiện đó; không thì mỗi link một sự kiện, hoặc gộp vào một sự kiện mới.
    * `change`: chỉ thay khoá Google, không cần dán link.
@@ -799,7 +804,7 @@ function client(cameraKit) {
         const [a, b] = [e.first && dateOf(e.first), e.last && dateOf(e.last)]
         return h('div', { class: 'card' }, h('button', { class: 'event', onclick: () => (location.hash = 'e=' + e.id) },
           e.cover ? h('img', { src: '/a/' + e.cover.id + '/' + e.cover.pic, alt: '', loading: 'lazy' }) : h('span', { class: 'none' }, 'Chưa có ảnh'),
-          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth), e.drive && h('span', { class: 'small', style: 'color:var(--acc)' }, h('br'), 'Google Drive: ' + (e.drive.state === 'error' ? e.drive.error : e.drive.state === 'wait' ? 'đang chờ tới lượt' : e.drive.state === 'pause' ? 'tạm dừng, tải tiếp lúc ' + timeOf(e.drive.until) + (e.drive.total ? ' (' + e.drive.done + '/' + e.drive.total + ' ảnh)' : '') : e.drive.done + '/' + (e.drive.total || '…') + ' ảnh')))),
+          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth), e.drive && h('span', { class: 'small', style: 'color:var(--acc)' }, h('br'), 'Google Drive: ' + (e.drive.state === 'error' ? e.drive.error : e.drive.state === 'wait' ? 'đang chờ tới lượt' : e.drive.state === 'pause' ? 'tạm dừng, tải tiếp lúc ' + timeOf(e.drive.until) + (e.drive.total ? ' (' + e.drive.done + '/' + e.drive.total + ' ảnh)' : '') : e.drive.done + '/' + (e.drive.total || '…') + ' ảnh' + (e.drive.rate ? ', ' + paceOf(e.drive) : ''))))),
           h('button', { 'aria-label': 'Chép link album ' + titleOf(e), onclick: () => copyLink(e) }, 'Chép link album'))
       }
       // Mỗi khách hàng một nhóm, sự kiện không có khách hàng nằm sau cùng.
@@ -907,7 +912,7 @@ function client(cameraKit) {
       drv.hidden = !(d && d.state)
       if (drv.hidden) return
       const on = ['run', 'wait', 'pause'].includes(d.state)
-      const text = [d.state === 'pause' ? 'Đã tải ' + d.done + '/' + d.total + ' ảnh. Google đang tạm chặn lượt tải, NAS tự tải tiếp lúc ' + timeOf(d.until) + '. Bạn có thể đóng trang này.' + (d.kind === 'key' && me.owner ? ' Hay gặp thì đổi sang khoá service account trong hộp Lấy từ Google Drive.' : '') : d.state === 'wait' ? 'Đang chờ tới lượt. Bạn có thể đóng trang này.' : on && !d.total ? 'Đang đọc danh sách ảnh.' : on ? 'Đang tải về NAS ' + d.done + '/' + d.total + ' ảnh. Bạn có thể đóng trang này, NAS vẫn làm tiếp.' : d.state === 'done' ? 'Đã xong: thêm ' + d.added + ' ảnh mới.' : d.state === 'stop' || (d.state === 'error' && d.total) ? 'Đã dừng ở ' + d.done + '/' + d.total + ' ảnh.' : '',
+      const text = [d.state === 'pause' ? 'Đã tải ' + d.done + '/' + d.total + ' ảnh. Google đang tạm chặn lượt tải, NAS tự tải tiếp lúc ' + timeOf(d.until) + '. Bạn có thể đóng trang này.' + (d.kind === 'key' && me.owner ? ' Hay gặp thì đổi sang khoá service account trong hộp Lấy từ Google Drive.' : '') : d.state === 'wait' ? 'Đang chờ tới lượt. Bạn có thể đóng trang này.' : on && !d.total ? 'Đang đọc danh sách ảnh.' : on ? 'Đang tải về NAS ' + d.done + '/' + d.total + ' ảnh' + (d.rate ? ', ' + paceOf(d) : '') + '. Bạn có thể đóng trang này, NAS vẫn làm tiếp.' + (d.kind === 'key' && me.owner ? ' NAS đang dùng API key nên tải từng ảnh một. Đổi sang khoá JSON thì tải bốn ảnh cùng lúc.' : '') : d.state === 'done' ? 'Đã xong: thêm ' + d.added + ' ảnh mới.' : d.state === 'stop' || (d.state === 'error' && d.total) ? 'Đã dừng ở ' + d.done + '/' + d.total + ' ảnh.' : '',
         d.old && d.old + ' ảnh đã có từ trước.', d.trash && d.trash + ' ảnh đang nằm trong Thùng rác.', d.skipped && 'Bỏ qua ' + d.skipped + ' file không phải JPG, PNG hoặc quá lớn (ví dụ HEIC, RAW, video).', d.failed && d.failed + ' ảnh tải lỗi, bấm Lấy lại để thử tiếp.'].filter(Boolean).join(' ')
       drv.replaceChildren(h('div', {}, h('strong', {}, 'Google Drive: ' + d.name), h('p', { class: 'soft small', role: 'status' }, text), d.error && h('p', { class: 'bad small' }, d.error), (d.unread || []).length > 0 && h('p', { class: 'bad small' }, 'Không mở được: ' + d.unread.join(', ') + '. Hãy chia sẻ thư mục cho "Bất kỳ ai có đường liên kết" rồi bấm Lấy lại.')),
         on ? h('button', { onclick: run(async () => { await call('drive', { event: id, action: 'stop' }); await load(true) }) }, 'Dừng') : h('button', { onclick: run(async () => { await call('drive', { event: id }); await load(true) }) }, 'Lấy lại'))

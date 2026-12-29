@@ -26,8 +26,9 @@ const jobs = {
   },
   /** Ảnh vừa để xem và ảnh nhỏ cho lưới, như trình duyệt vẫn làm khi tải lên tay. */
   async shrink({ file }) {
-    const make = (side, quality) => sharp(file, { limitInputPixels: 200e6 }).rotate().resize(side, side, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality }).toBuffer()
-    return { 'xem.jpg': await make(2048, 85), 'thumb.jpg': await make(480, 80) }
+    const make = (from, side, quality) => sharp(from, { limitInputPixels: 200e6 }).rotate().resize(side, side, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality }).toBuffer()
+    const view = await make(file, 2048, 85)
+    return { 'xem.jpg': view, 'thumb.jpg': await make(view, 480, 80) }
   },
   /** So selfie với các lượt đã quét, trả về độ giống cao nhất của từng lượt từ `min` trở lên. */
   async search({ image, shots, min }) {

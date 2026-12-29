@@ -27,6 +27,10 @@ let broken = ''
 let denied = false
 /** Số lần tải nữa sẽ bị Google coi là máy tự động. */
 let robots = 0
+/** Số ảnh đang được tải cùng lúc, và mức cao nhất. */
+let now = 0
+let most = 0
+let slow = 0
 const sa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
 const photo = (id: string, name: string, n: number): File => ({ id, name, mimeType: 'image/jpeg', size: '1000', modifiedTime: '2026-12-20T01:00:00Z', body: jpeg(n), imageMediaMetadata: { time: '2026:12:20 18:30:00' } })
 const google = http.createServer(async (req, res) => {
@@ -54,7 +58,10 @@ const google = http.createServer(async (req, res) => {
       return res.writeHead(403, { 'content-type': 'text/html' }).end('<html><title>Sorry...</title>We\'re sorry... but your computer or network may be sending automated queries.</html>')
     }
     downloads.push(id)
+    most = Math.max(most, ++now)
+    if (slow) await new Promise((r) => setTimeout(r, slow))
     if (hold) await hold
+    now--
     const f = Object.values(folders).flat().find((x) => x.id === id)
     return res.writeHead(200).end(id === broken ? f!.body!.subarray(0, 500) : f!.body)
   }
@@ -96,7 +103,7 @@ beforeEach(async () => {
     [SUB]: [photo('anh-hai-00002', 'a.jpg', 2), photo('anh-ba-000003', 'khong-duoi', 3)]
   }
   folders[SUB][0].modifiedTime = '2026-12-20T02:00:00Z'
-  ;[downloads, hold, broken, denied, room, robots] = [[], null, '', false, 1e12, 0]
+  ;[downloads, hold, broken, denied, room, robots, now, most, slow] = [[], null, '', false, 1e12, 0, 0, 0, 0]
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-drive-'))
   if (!google.listening) await new Promise<void>((r) => google.listen(0, '127.0.0.1', r))
   await start()
@@ -192,6 +199,31 @@ describe('lấy ảnh từ Google Drive', () => {
     expect(await info(made[0].id)).toMatchObject({ state: 'done', added: 3, failed: 0, kind: 'account' })
     expect(await info(made[1].id)).toMatchObject({ state: 'done', added: 1 })
   }, 20000)
+
+  it('khoá JSON tải bốn ảnh cùng lúc, API key từng ảnh; bị chặn thì chậm lại mà không mất hay trùng ảnh', async () => {
+    const all = Array.from({ length: 24 }, (_, i) => photo(`anh-nhieu-000${i}`, `n${i}.jpg`, i))
+    // Hai file giống hệt tên, cỡ và ngày là một ảnh.
+    folders[ROOT] = [...all, { ...all[0], id: 'anh-trung-0001' }]
+    slow = 10
+    await call('drive-key', { key: KEY })
+    await call('drive', { event, link })
+    expect(await settle()).toMatchObject({ state: 'done', added: 24, old: 1, failed: 0, left: 0 })
+    expect(most).toBe(1)
+    await call('drive-key', { key: JSON.stringify({ client_email: 'nas@du-an.iam', private_key: sa.privateKey.export({ type: 'pkcs8', format: 'pem' }) }) })
+    const hai = (await call('event', { action: 'create', title: 'Hai' })).j.id
+    ;[most, downloads] = [0, []]
+    await call('drive', { event: hai, link })
+    expect(await settle(hai)).toMatchObject({ state: 'done', done: 25, added: 24, old: 1, failed: 0 })
+    expect(most).toBe(4)
+    const ba = (await call('event', { action: 'create', title: 'Ba' })).j.id
+    ;[most, downloads, robots] = [0, [], 6]
+    await call('drive', { event: ba, link })
+    const d = await settle(ba)
+    expect(d).toMatchObject({ state: 'done', done: 25, added: 24, old: 1, failed: 0 })
+    expect(most).toBe(1)
+    expect(Object.keys(d)).not.toContain('recent')
+    expect((await call('shots', { event: ba })).j.items).toHaveLength(24)
+  })
 
   it('thư mục chỉ có video thì nói rõ ngay ở danh sách', async () => {
     await call('drive-key', { key: KEY })

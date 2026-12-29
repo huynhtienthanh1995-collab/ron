@@ -1,6 +1,6 @@
 // Lấy ảnh từ link thư mục Google Drive vào sự kiện tự tạo ở trang /anh. Máy chủ tải ở nền, từng ảnh một, giữ file gốc.
 // Đọc bằng Google Drive API với một API key hoặc khoá service account; thư mục để quyền "Bất kỳ ai có đường liên kết".
-// Google hay tạm chặn API key tải nhiều file ("automated queries"): tải thưa, bị chặn thì đợi rồi tự tải tiếp.
+// Google hay tạm chặn API key tải nhiều file ("automated queries"): API key tải thưa, service account tải song song; bị chặn thì đợi rồi tự tải tiếp.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { Readable, Transform } from 'node:stream'
@@ -21,6 +21,9 @@ const FAILS_MAX = 5
 /** Bị chặn thì đợi 5 phút, lần sau gấp đôi, tối đa 1 giờ. Sau từng này lần liền không tải được ảnh nào thì thôi. */
 const PAUSES_MAX = 24
 export const LINKS_MAX = 50
+/** Service account tải bốn ảnh cùng lúc. Bị chặn thì về một ảnh một lượt, cứ STEP ảnh trót lọt lại thêm một. API key luôn tải từng ảnh. */
+const LANES = 4
+const STEP = 50
 const PRIVATE = 'Không mở được thư mục. Trên Drive, bấm Chia sẻ rồi chọn "Bất kỳ ai có đường liên kết".'
 const linkOf = (f) => `https://drive.google.com/drive/folders/${f.id}`
 const active = (job) => ['run', 'wait', 'pause'].includes(job?.state)
@@ -76,6 +79,9 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
     }
   }
   const kind = () => (key().startsWith('{') ? 'account' : 'key')
+  /** Số ảnh được tải cùng lúc ở thời điểm này. */
+  const most = () => (kind() === 'account' ? LANES : 1)
+  let speed = most()
   let token = null
   /** Phần đăng nhập gửi kèm mỗi lần gọi. Service account đổi khoá lấy mã tạm dùng một giờ. */
   async function auth(using) {
@@ -166,11 +172,15 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
     return { files, skipped, videos }
   }
 
+  const fetching = new Set()
   /** Tải một ảnh. Trả về 'added', 'old', 'trash'; lỗi có `stop` thì các ảnh sau cũng sẽ lỗi như thế. */
   async function one(event, f) {
     const [status, s] = albums.uploadStart(event, f)
     if (status !== 200) throw say(s.error, { stop: status !== 400 && status !== 413 })
     if (s.state !== 'new') return s.state === 'trash' ? 'trash' : 'old'
+    // Hai file giống hệt tên, cỡ, ngày thì là một ảnh.
+    if (fetching.has(s.id)) return 'old'
+    fetching.add(s.id)
     const tmp = albums.importFile(s.id)
     try {
       const r = await google(f.id, { alt: 'media' }, { rk: f.rk && `${f.id}/${f.rk}`, timeout: DOWNLOAD_MAX })
@@ -184,6 +194,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
       if (done !== 200) throw say(out.error, { stop: done === 507 })
       return 'added'
     } finally {
+      fetching.delete(s.id)
       fs.rmSync(tmp, { force: true })
     }
   }
@@ -191,7 +202,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
   /** Đợi, thức dậy sớm khi người dùng bấm Dừng hoặc đổi khoá Google. */
   async function sleep(job, ms) {
     const old = key()
-    for (const end = Date.now() + ms; !job.stopped && key() === old && Date.now() < end; ) await new Promise((done) => setTimeout(done, Math.min(1000, end - Date.now())))
+    for (const end = Date.now() + ms; !job.stopped && !job.halt && key() === old && Date.now() < end; ) await new Promise((done) => setTimeout(done, Math.min(1000, end - Date.now())))
   }
   /** Làm một việc; Google tạm chặn hoặc mất mạng thì đợi rồi tự làm lại. */
   async function patient(job, what) {
@@ -211,27 +222,76 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
     }
   }
 
+  /** Tải mọi ảnh của một sự kiện, cùng lúc tối đa `speed` ảnh. */
   async function work(event, job, files) {
+    const need = new Map(files.map((f) => [f, albums.uploadKnown(event, f) ? 0 : f.size]))
+    job.left = [...need.values()].reduce((sum, n) => sum + n, 0)
+    let next = 0
+    let running = 0
     let bad = 0
-    for (const f of files) {
-      if (job.stopped) return
-      try {
-        const how = await patient(job, () => one(event, f))
-        if (!how) return
-        job[how]++
-        bad = 0
-        if (how === 'added') await sleep(job, wait * (0.5 + Math.random() / 2))
-      } catch (e) {
-        if (!e.say) console.error('[drive]', e?.message ?? e)
-        job.failed++
-        if (e.stop || ++bad >= FAILS_MAX) {
-          Object.assign(job, { state: 'error', retry: Boolean(e.pause || e.key), error: e.say ? e.message : 'Nhiều ảnh tải lỗi liền nhau nên đã dừng. Hãy bấm Lấy lại sau ít phút.' })
-          return
+    let blocked = 0
+    let good = 0
+    /** Đang bị chặn: mọi lượt cùng đợi một lần. */
+    let gate = null
+    const over = () => job.stopped || job.halt
+    const halt = (error, retry) => Object.assign(job, { halt: true, state: 'error', retry, until: undefined, error })
+    async function hold() {
+      const old = key()
+      const ms = wait * Math.min(1800, 150 * 2 ** blocked++)
+      ;[speed, good] = [1, 0]
+      Object.assign(job, { state: 'pause', until: now() + ms, recent: [] })
+      await sleep(job, ms)
+      if (key() !== old) blocked = 0
+      gate = null
+      if (!over()) Object.assign(job, { state: 'run', until: undefined })
+    }
+    async function lane() {
+      let f = null
+      while (!over()) {
+        if (gate) await gate
+        else if (running >= speed) {
+          if (!f && next >= files.length) return
+          await sleep(job, wait / 8)
+        } else {
+          f ??= files[next++]
+          if (!f) return
+          running++
+          const from = Date.now()
+          try {
+            const how = await one(event, f)
+            job[how]++
+            bad = 0
+            if (how === 'added') {
+              job.recent = [...job.recent, { from, to: Date.now(), size: f.size }].slice(-20)
+              if (!gate) blocked = 0
+              if (++good % STEP === 0) speed = Math.min(most(), speed + 1)
+              if (speed === 1) await sleep(job, wait * (0.5 + Math.random() / 2))
+            }
+          } catch (e) {
+            if (e.pause && blocked < PAUSES_MAX) {
+              gate ??= hold()
+              continue
+            }
+            if (!e.say) console.error('[drive]', e?.message ?? e)
+            job.failed++
+            if (e.stop || ++bad >= FAILS_MAX) return void halt(e.say ? e.message : 'Nhiều ảnh tải lỗi liền nhau nên đã dừng. Hãy bấm Lấy lại sau ít phút.', Boolean(e.pause || e.key))
+          } finally {
+            running--
+          }
+          job.done++
+          job.left -= need.get(f)
+          f = null
         }
       }
-      job.done++
     }
-    job.state = 'done'
+    await Promise.all(Array.from({ length: LANES }, lane))
+    if (!over()) job.state = 'done'
+  }
+  /** Tốc độ gần đây, byte mỗi giây; chưa đủ ảnh để tính thì bỏ trống. */
+  function rate({ state, recent }) {
+    if (state !== 'run' || !(recent?.length >= 3)) return undefined
+    const ms = Date.now() - Math.min(...recent.map((x) => x.from))
+    return Math.round((recent.reduce((sum, x) => sum + x.size, 0) / Math.max(ms, 1)) * 1000)
   }
 
   const rootOf = async (f) => {
@@ -270,7 +330,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
     return found.files
   }
 
-  const newJob = (name = '') => ({ state: 'run', name, total: 0, done: 0, added: 0, old: 0, trash: 0, skipped: 0, failed: 0, unread: [] })
+  const newJob = (name = '') => ({ state: 'run', name, total: 0, done: 0, added: 0, old: 0, trash: 0, skipped: 0, failed: 0, unread: [], left: 0, recent: [] })
   /** Các sự kiện tải lần lượt, để dán nhiều link một lần không làm NAS quá tải. */
   let tail = Promise.resolve()
   let busy = 0
@@ -340,13 +400,13 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
     /** Cho danh sách sự kiện: chỉ khi đang tải, đang chờ hoặc vừa lỗi. */
     brief(event) {
       const job = jobs.get(event)
-      return active(job) || job?.state === 'error' ? { state: job.state, done: job.done, total: job.total, until: job.until, error: job.error } : undefined
+      return active(job) || job?.state === 'error' ? { state: job.state, done: job.done, total: job.total, until: job.until, error: job.error, left: job.left, rate: rate(job) } : undefined
     },
     info(event) {
       const job = jobs.get(event)
       const last = albums.drive(event)
-      const { stopped: _stopped, retry: _retry, ...view } = job ?? (last ? { state: 'idle', name: last.name, total: 0, done: 0 } : {})
-      return { ready: Boolean(key()), kind: kind(), ...view }
+      const { stopped: _stopped, retry: _retry, halt: _halt, recent: _recent, ...view } = job ?? (last ? { state: 'idle', name: last.name, total: 0, done: 0 } : {})
+      return { ready: Boolean(key()), kind: kind(), ...view, ...(job ? { rate: rate(job) } : {}) }
     },
     /** Lấy ảnh vào một sự kiện. Không có link thì lấy lại mọi thư mục đã dán. */
     async start(event, links) {
@@ -411,6 +471,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, token
         if (!e.missing) return [400, { error: e.say ? e.message : 'Chưa kiểm tra được khoá, hãy thử lại.' }]
       }
       setKey(k)
+      speed = most()
       // Sự kiện đang đợi tự thức dậy; sự kiện đã bỏ cuộc vì khoá cũ thì xếp hàng lại.
       for (const [id, old] of [...jobs]) if (old.state === 'error' && old.retry && saved(id).length) again(id, old.name)
       return [200, { ok: true }]
