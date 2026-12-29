@@ -1,0 +1,190 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+// @ts-expect-error file .mjs không có kiểu
+import { createApp, listen } from '../server/app.mjs'
+// @ts-expect-error file .mjs không có kiểu
+import { parseLink } from '../server/drive.mjs'
+
+const { privateKey } = crypto.generateKeyPairSync('ed25519')
+const jpeg = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(996, n)])
+const KEY = 'AIzaKhoaGiaDeKiemThu_123'
+const ROOT = 'thu-muc-goc-123'
+const SUB = 'thu-muc-con-456'
+const link = `https://drive.google.com/drive/folders/${ROOT}?usp=drive_link`
+type File = { id: string; name: string; mimeType: string; size?: string; modifiedTime?: string; body?: Buffer; imageMediaMetadata?: object }
+
+/** Google Drive giả. */
+let folders: Record<string, File[]> = {}
+let downloads: string[] = []
+let hold: Promise<void> | null = null
+let broken = ''
+let denied = false
+const photo = (id: string, name: string, n: number): File => ({ id, name, mimeType: 'image/jpeg', size: '1000', modifiedTime: '2026-12-20T01:00:00Z', body: jpeg(n), imageMediaMetadata: { time: '2026:12:20 18:30:00' } })
+const google = http.createServer(async (req, res) => {
+  const url = new URL(req.url!, 'http://x')
+  const id = url.pathname.slice('/files/'.length)
+  const say = (status: number, body: object) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+  if (req.headers['x-goog-api-key'] !== KEY) return say(400, { error: { message: 'API key not valid', details: [{ reason: 'API_KEY_INVALID' }] } })
+  if (denied) return say(403, { error: { errors: [{ reason: 'userRateLimitExceeded' }] } })
+  if (url.searchParams.has('q')) {
+    const files = folders[/^'([\w-]+)'/.exec(url.searchParams.get('q')!)![1]] ?? []
+    const from = Number(url.searchParams.get('pageToken') ?? 0)
+    return say(200, { files: files.slice(from, from + 2).map(({ body: _b, ...f }) => f), ...(from + 2 < files.length ? { nextPageToken: String(from + 2) } : {}) })
+  }
+  if (url.searchParams.get('alt') === 'media') {
+    downloads.push(id)
+    if (hold) await hold
+    const f = Object.values(folders).flat().find((x) => x.id === id)
+    return res.writeHead(200).end(id === broken ? f!.body!.subarray(0, 500) : f!.body)
+  }
+  return folders[id] ? say(200, { id, name: 'Cưới Lan Minh', mimeType: 'application/vnd.google-apps.folder' }) : say(404, { error: { errors: [{ reason: 'notFound' }] } })
+})
+
+let dir = ''
+let srv: any
+let base = ''
+let owner = ''
+let event = ''
+let room = 1e12
+const call = async (name: string, body?: object, token = owner): Promise<{ status: number; j: any }> => {
+  const r = await fetch(`${base}/api/photos/${name}`, { method: body ? 'POST' : 'GET', headers: token ? { authorization: `Photos ${token}` } : {}, body: body && JSON.stringify(body) })
+  return { status: r.status, j: await r.json() }
+}
+const start = async () => {
+  const app = createApp({
+    dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => room, sendMail: async () => {},
+    faceRunner: { run: async () => ({ 'xem.jpg': jpeg(1), 'thumb.jpg': jpeg(2) }) }, driveApi: `http://127.0.0.1:${(google.address() as AddressInfo).port}/files`, driveWait: 1
+  })
+  srv = await listen(app, 0)
+  base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
+  return app
+}
+const info = async () => (await call('shots', { event })).j.drive
+const settle = async () => {
+  for (let i = 0; i < 300; i++) {
+    const d = await info()
+    if (d.state !== 'run') return d
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  throw new Error('chưa xong')
+}
+
+beforeEach(async () => {
+  folders = {
+    [ROOT]: [photo('anh-mot-00001', 'a.jpg', 1), { id: 'phim-0000001', name: 'b.mp4', mimeType: 'video/mp4', size: '5' }, { id: SUB, name: 'Tiệc', mimeType: 'application/vnd.google-apps.folder' }],
+    [SUB]: [photo('anh-hai-00002', 'a.jpg', 2), photo('anh-ba-000003', 'khong-duoi', 3)]
+  }
+  folders[SUB][0].modifiedTime = '2026-12-20T02:00:00Z'
+  ;[downloads, hold, broken, denied, room] = [[], null, '', false, 1e12]
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-drive-'))
+  if (!google.listening) await new Promise<void>((r) => google.listen(0, '127.0.0.1', r))
+  await start()
+  owner = (await call('login', { name: 'admin', password: 'admin12345' }, '')).j.token
+  event = (await call('event', { action: 'create', title: 'Cưới' })).j.id
+})
+afterEach(async () => {
+  srv.closeAllConnections()
+  await new Promise((r) => srv.close(r))
+  google.closeAllConnections()
+  await new Promise((r) => google.close(r))
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('lấy ảnh từ Google Drive', () => {
+  it('đọc link thư mục, từ chối link lạ', () => {
+    expect(parseLink(link)).toEqual({ id: ROOT, rk: '' })
+    expect(parseLink(`https://drive.google.com/drive/u/1/folders/${ROOT}?resourcekey=0-ab_c`)).toEqual({ id: ROOT, rk: '0-ab_c' })
+    expect(parseLink(`https://drive.google.com/open?id=${ROOT}`)?.id).toBe(ROOT)
+    for (const bad of ['', 'abc', `http://drive.google.com/drive/folders/${ROOT}`, `https://evil.com/drive/folders/${ROOT}`, 'https://drive.google.com/file/d/abcdefghijkl/view']) expect(parseLink(bad)).toBeNull()
+  })
+
+  it('khoá sai thì không lưu; khoá đúng thì tải cả thư mục con, giữ file gốc và giờ chụp', async () => {
+    expect((await call('drive', { event, link })).status).toBe(409)
+    expect((await call('drive-key', { key: 'AIzaKhoaSaiHoanToan_999' })).status).toBe(400)
+    expect((await info()).ready).toBe(false)
+    expect((await call('drive-key', { key: KEY })).status).toBe(200)
+    expect((await call('drive', { event, link })).j).toEqual({ ok: true, total: 3 })
+    expect(await settle()).toMatchObject({ state: 'done', name: 'Cưới Lan Minh', total: 3, added: 3, skipped: 1, failed: 0 })
+    const { items } = (await call('shots', { event })).j
+    expect(items).toHaveLength(3)
+    expect(items.every((x: any) => x.at === Date.parse('2026-12-20T18:30:00+07:00'))).toBe(true)
+    const got = items.map((x: any) => fs.readFileSync(path.join(dir, 'albums', x.id, 'goc.jpg'))[10]).sort()
+    expect(got).toEqual([1, 2, 3])
+    expect(JSON.stringify((await call('shots', { event })).j)).not.toContain(KEY)
+  })
+
+  it('lấy lại chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại', async () => {
+    await call('drive-key', { key: KEY })
+    await call('drive', { event, link })
+    await settle()
+    const { items } = (await call('shots', { event })).j
+    await call('trash', { event, ids: [items[0].id] })
+    folders[SUB].push(photo('anh-bon-00004', 'd.jpg', 4))
+    downloads = []
+    await call('drive', { event })
+    expect(await settle()).toMatchObject({ state: 'done', added: 1, old: 2, trash: 1 })
+    expect(downloads).toEqual(['anh-bon-00004'])
+  })
+
+  it('ảnh tải thiếu thì báo lỗi, lần sau tải lại được', async () => {
+    await call('drive-key', { key: KEY })
+    broken = 'anh-hai-00002'
+    await call('drive', { event, link })
+    expect(await settle()).toMatchObject({ state: 'done', added: 2, failed: 1 })
+    broken = ''
+    await call('drive', { event })
+    expect(await settle()).toMatchObject({ added: 1, old: 2, failed: 0 })
+  })
+
+  it('thư mục chưa chia sẻ, Google giới hạn, NAS hết chỗ: báo ngay', async () => {
+    await call('drive-key', { key: KEY })
+    expect((await call('drive', { event, link: link.replace(ROOT, 'thu-muc-rieng-tu') })).j.error).toContain('Bất kỳ ai có đường liên kết')
+    denied = true
+    expect((await call('drive', { event, link })).j.error).toContain('giới hạn')
+    denied = false
+    room = 1
+    expect((await call('drive', { event, link })).j.error).toContain('NAS chỉ còn chỗ')
+    expect((await info()).state).toBeUndefined()
+  })
+
+  it('bấm Dừng thì dừng; máy chủ khởi động lại thì làm tiếp phần dở', async () => {
+    await call('drive-key', { key: KEY })
+    let go = () => {}
+    hold = new Promise((r) => (go = r))
+    await call('drive', { event, link })
+    expect((await call('drive', { event, link })).status).toBe(409)
+    const file = path.join(dir, 'album-events')
+    const running = fs.readdirSync(file).map((f) => [f, fs.readFileSync(path.join(file, f), 'utf8')]).find(([, s]) => s.includes('"running":true'))!
+    await call('drive', { event, action: 'stop' })
+    go()
+    hold = null
+    expect(await settle()).toMatchObject({ state: 'stop' })
+    await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => srv.close(r))
+    const now = JSON.parse(fs.readFileSync(path.join(file, running[0]), 'utf8'))
+    expect(now.drive.running).toBe(false)
+    fs.writeFileSync(path.join(file, running[0]), JSON.stringify({ ...now, drive: { ...now.drive, running: true } }))
+    const app = await start()
+    app.drive()
+    await new Promise((r) => setTimeout(r, 50))
+    expect((await settle()).state).toBe('done')
+    expect((await call('shots', { event })).j.items).toHaveLength(3)
+  })
+
+  it('nhân viên dùng được sau khi chủ cài khoá, freelancer thì không', async () => {
+    await call('accounts', { action: 'create', name: 'nhanvien', password: 'matkhau123', staff: true })
+    await call('accounts', { action: 'create', name: 'tudo', password: 'matkhau123', staff: true, limited: true, events: [event] })
+    const staff = (await call('login', { name: 'nhanvien', password: 'matkhau123' }, '')).j.token
+    const free = (await call('login', { name: 'tudo', password: 'matkhau123' }, '')).j.token
+    expect((await call('drive-key', { key: KEY }, staff)).status).toBe(403)
+    await call('drive-key', { key: KEY })
+    expect((await call('drive', { event, link }, free)).status).toBe(403)
+    expect((await call('drive', { event, link }, staff)).status).toBe(200)
+    await settle()
+  })
+})

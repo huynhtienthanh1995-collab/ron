@@ -11,7 +11,8 @@ import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './alb
 import { createCompanies } from './companies.mjs'
 import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
-import { createFaces, SELFIE_MAX } from './faces.mjs'
+import { createDrive } from './drive.mjs'
+import { createFaces, createRunner, SELFIE_MAX } from './faces.mjs'
 import { createPhotos } from './photos.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createPresets } from './presets.mjs'
@@ -93,10 +94,15 @@ export function createApp(opts) {
     oldAlbums: (email) => albums.events().filter((e) => e.email === email).length,
     left: (email, machines) => machines.forEach((m) => presets.cancel(email, m))
   })
-  const faces = createFaces({ now, albums, runner: opts.faceRunner })
+  const runner = opts.faceRunner ?? createRunner()
+  const faces = createFaces({ now, albums, runner })
+  const drive = createDrive({ now, albums, runner, api: opts.driveApi, wait: opts.driveWait, key: () => cfg.driveKey ?? '', setKey: (k) => {
+    cfg.driveKey = k
+    db.save()
+  } })
   /** Trang quản lý ảnh sự kiện /anh: chủ phần mềm vào bằng mật khẩu quản lý, khách vào bằng tài khoản được cấp. */
   const photos = createPhotos({
-    db, now, albums, faces, hashPw, pwOk, readBody,
+    db, now, albums, faces, drive, hashPw, pwOk, readBody,
     ownerOk: (pw) => (cfg.adminHash ? pwOk(pw, cfg.adminHash) : Boolean(opts.adminPassword) && sha(pw) === sha(opts.adminPassword)),
     ownerMark: () => sha(`anh:${cfg.adminHash ?? opts.adminPassword ?? ''}`),
     // Ảnh của công ty mua phần mềm không hiện ở đây: chủ phần mềm mở từ trang quản lý, có ghi nhật ký cho công ty đó.
@@ -942,6 +948,8 @@ export function createApp(opts) {
   }
   /** Quét ảnh mới của các sự kiện đang bật tìm theo khuôn mặt. */
   handle.faces = faces.kick
+  /** Làm tiếp các lần lấy ảnh từ Drive còn dở khi máy chủ khởi động lại. */
+  handle.drive = drive.resume
   handle.stop = faces.stop
   return handle
 }

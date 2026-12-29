@@ -39,4 +39,5 @@ const sweep = () => void app.sweep().catch((e) => console.error('[dọn ảnh]',
 sweep()
 setInterval(sweep, 3600000)
 setInterval(app.faces, 30000)
+app.drive()
 console.log(`RonBooth license server chạy ở cổng ${port}`)

@@ -402,6 +402,22 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     return [200, { ok: true, download: Boolean(password) }]
   }
 
+  /** Cùng file thì ra cùng mã. */
+  const uploadId = (salt, name, size, modified) => crypto.createHmac('sha256', salt).update(JSON.stringify([name, size, modified])).digest('base64url').slice(0, 22)
+
+  /** Đã nhận đủ file gốc: ảnh thôi ở trạng thái chờ. */
+  function finishUpload(eventId, id, m) {
+    const { pending: _pending, ...done } = m
+    // Booth không có ở đây nên không có gì đổi mã sự kiện giữa chừng; sự kiện vừa bị xoá thì bỏ ảnh.
+    if (!readEvent(eventId)?.up) {
+      fs.rmSync(path.join(dir, id), { recursive: true, force: true })
+      return [410, { error: 'Sự kiện này đã xoá.' }]
+    }
+    write(id, done)
+    addItem(id, done)
+    return [200, { have: m.size, done: true }]
+  }
+
   return {
     async sweep() {
       await sweep()
@@ -461,7 +477,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       const size = Number(b.size)
       if (!ext) return [400, { error: 'Chỉ nhận ảnh JPG hoặc PNG.' }]
       if (!Number.isInteger(size) || size < 1 || size > ORIGINAL_MAX) return [413, { error: `Ảnh quá lớn, tối đa ${ORIGINAL_MAX / 1e6} MB.` }]
-      const id = crypto.createHmac('sha256', e.salt).update(JSON.stringify([name, size, Number(b.modified) || 0])).digest('base64url').slice(0, 22)
+      const id = uploadId(e.salt, name, size, Number(b.modified) || 0)
       const old = read(id)
       if (old?.keep) return [200, { id, state: 'trash' }]
       if (old && !old.gone && !old.pending) return [200, { id, state: 'done' }]
@@ -504,15 +520,35 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return FULL
         throw e
       }
-      const { pending: _pending, ...done } = m
-      // Booth không có ở đây nên không có gì đổi mã sự kiện giữa chừng; sự kiện vừa bị xoá thì bỏ ảnh.
-      if (!readEvent(eventId)?.up) {
-        fs.rmSync(path.join(dir, id), { recursive: true, force: true })
-        return [410, { error: 'Sự kiện này đã xoá.' }]
+      return finishUpload(eventId, id, m)
+    },
+    // ---- Lấy ảnh từ Google Drive (drive.mjs) ----
+    /** Nơi tải tạm một ảnh, cùng ổ đĩa để xong thì chỉ việc đổi tên. */
+    importFile: (id) => path.join(dir, id, 'drive.part'),
+    /** File gốc đã tải xong ở importFile, kèm hai ảnh nhỏ: đưa vào album. */
+    importDone(eventId, id, name, small) {
+      const m = read(id)
+      const [tmp, file] = [this.importFile(id), path.join(dir, id, name)]
+      if (!m?.pending || m.event !== eventId || !m.files.includes(name)) return [410, { error: 'Máy chủ không chờ ảnh này.' }]
+      for (const [n, body] of Object.entries(small)) {
+        const [status, out] = this.uploadChunk(eventId, id, n, 0, body)
+        if (status !== 200) return [status, out]
       }
-      write(id, done)
-      addItem(id, done)
-      return [200, { have: m.size, done: true }]
+      fs.renameSync(tmp, file)
+      fs.rmSync(`${file}.part`, { force: true })
+      return finishUpload(eventId, id, m)
+    },
+    /** Ảnh này đã có trong album hoặc Thùng rác, không cần tải nữa. */
+    uploadKnown(eventId, f) {
+      const e = readEvent(eventId)
+      const old = e?.up ? read(uploadId(e.salt, folderName(f.name.slice(0, 200)), f.size, f.modified)) : null
+      return Boolean(old && !old.gone && !old.pending)
+    },
+    /** Lần lấy ảnh từ Drive gần nhất, để máy chủ khởi động lại vẫn làm tiếp. */
+    drive: (id) => readEvent(id)?.drive ?? null,
+    setDrive(id, drive) {
+      const e = readEvent(id)
+      if (e?.up) writeEvent(id, { ...e, drive })
     },
 
     /** Trang quản lý: mọi album sự kiện, mới nhất trước. */

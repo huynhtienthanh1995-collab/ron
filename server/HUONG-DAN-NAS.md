@@ -184,6 +184,14 @@ Tên miền này chỉ mở trang ảnh và trang `/anh`, không mở trang qu�
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh trên web (`albums`, `album-events`) và ảnh khách gửi (`khach-gui`). Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.
 
+## Lấy ảnh từ Google Drive
+
+Ở trang `/anh`, mở sự kiện tự tạo, bấm **Lấy từ Google Drive** rồi dán link thư mục. Tài khoản chính và nhân viên dùng được, freelancer thì không.
+
+- Lần đầu, tài khoản chính nhập một API key của Google (miễn phí), đã bật Google Drive API. Khoá lưu trong `data/db.json`, không gửi ra trình duyệt.
+- Thư mục phải để quyền **Bất kỳ ai có đường liên kết**. Chỉ lấy JPG, PNG tới 150 MB, kể cả trong thư mục con, tối đa 10.000 ảnh. Ảnh trên Drive không bị đổi.
+- NAS tải ở nền, từng ảnh một, máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+
 ## Tìm ảnh theo khuôn mặt
 
 Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.

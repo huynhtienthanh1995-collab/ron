@@ -32,7 +32,7 @@ const cleanName = (v) => String(v ?? '').trim().toLowerCase().slice(0, 60)
  * opts: db, now(), albums, hashPw(), pwOk(), readBody(), ownerOk(mật khẩu), ownerMark() đổi khi mật khẩu quản lý đổi,
  * hidden(email) tài khoản booth không hiện ở đây, boothName(email, machine), guestUrl().
  */
-export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl, appDir = import.meta.dirname }) {
+export function createPhotos({ db, now, albums, faces, drive, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl, appDir = import.meta.dirname }) {
   const data = (db.data.photos ??= { accounts: {}, owner: [] })
   const { accounts } = data
   const account = (name) => (Object.hasOwn(accounts, name) ? accounts[name] : null)
@@ -153,7 +153,7 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
       const id = open(who, b.event)
       if (!id) return NO_EVENT
       const day = /^\d{4}-\d\d-\d\d$/.test(b.day) ? b.day : ''
-      return [200, { event: info(id, who), faces: faces.info(id), ...(await albums.shots(id, { day, skip: Math.max(0, Math.floor(Number(b.skip)) || 0) })) }]
+      return [200, { event: info(id, who), faces: faces.info(id), ...(who.owner || (who.staff && !who.limited) ? { drive: drive.info(id) } : {}), ...(await albums.shots(id, { day, skip: Math.max(0, Math.floor(Number(b.skip)) || 0) })) }]
     },
     /** Tạo link tải tạm: trình duyệt tải file lớn bằng link thường nên không gửi kèm được phiên đăng nhập. */
     async 'POST zip'(b, who) {
@@ -199,12 +199,23 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
       const id = open(who, b.event)
       return id ? albums.uploadStart(id, b) : NO_EVENT
     },
+    /** Lấy ảnh từ link thư mục Google Drive, chạy ở nền trên máy chủ. */
+    async 'POST drive'(b, who) {
+      if (who.limited) return LIMITED
+      const id = open(who, b.event)
+      if (!id) return NO_EVENT
+      if (!isUp(id)) return [409, { error: 'Chỉ lấy ảnh vào được sự kiện bạn tự tạo.' }]
+      return b.action === 'stop' ? drive.stop(id) : drive.start(id, b.link)
+    },
     async 'POST trash'(b, who) {
       const id = open(who, b.event)
       return id ? [200, { count: albums.trash(id, idList(b.ids)) }] : NO_EVENT
     }
   }
   const ownerApi = {
+    async 'POST drive-key'(b) {
+      return drive.saveKey(b.key)
+    },
     /** Bật hoặc tắt tìm theo khuôn mặt. Bật cần xác nhận khách trong ảnh đã được báo và đồng ý. */
     async 'POST faces'(b, who) {
       const id = open(who, b.event)

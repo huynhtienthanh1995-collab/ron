@@ -752,12 +752,64 @@ function client(cameraKit) {
     const own = h('div', { class: 'drop', hidden: true })
     const lock = h('p', { class: 'soft small', hidden: true })
     const face = h('div', { class: 'item', hidden: true })
+    const drv = h('div', { class: 'item', hidden: true })
     const canDrop = (e) => ev && ev.up && me.edit && [...e.dataTransfer.types].includes('Files')
     main.ondragover = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.add('over') } }
     main.ondragleave = (e) => { if (!main.contains(e.relatedTarget)) own.classList.remove('over') }
     main.ondrop = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.remove('over'); upload(ev, [...e.dataTransfer.files]) } }
-    main.append(h('div', {}, title, meta), acts, own, lock, face, days, grid, empty, more, bar)
+    main.append(h('div', {}, title, meta), acts, own, lock, drv, face, days, grid, empty, more, bar)
     let again = 0
+    let drive = null
+    let look2 = 0
+    /** Lần lấy ảnh từ Drive gần nhất: đang tới đâu, thiếu gì. */
+    const drawDrive = (d) => {
+      clearTimeout(look2)
+      const fresh = drive && d && d.done !== drive.done
+      drive = d
+      drv.hidden = !(d && d.state)
+      if (drv.hidden) return
+      const on = d.state === 'run'
+      const text = [on ? 'Đang tải về NAS ' + d.done + '/' + d.total + ' ảnh. Bạn có thể đóng trang này, NAS vẫn làm tiếp.' : d.state === 'done' ? 'Đã xong: thêm ' + d.added + ' ảnh mới.' : d.state === 'stop' ? 'Đã dừng ở ' + d.done + '/' + d.total + ' ảnh.' : '',
+        d.old && d.old + ' ảnh đã có từ trước.', d.trash && d.trash + ' ảnh đang nằm trong Thùng rác.', d.skipped && 'Bỏ qua ' + d.skipped + ' file không phải JPG, PNG hoặc quá lớn (ví dụ HEIC, RAW, video).', d.failed && d.failed + ' ảnh tải lỗi, bấm Lấy lại để thử tiếp.'].filter(Boolean).join(' ')
+      drv.replaceChildren(h('div', {}, h('strong', {}, 'Google Drive: ' + d.name), h('p', { class: 'soft small', role: 'status' }, text), d.error && h('p', { class: 'bad small' }, d.error)),
+        on ? h('button', { onclick: run(async () => { await call('drive', { event: id, action: 'stop' }); await load(true) }) }, 'Dừng') : h('button', { onclick: run(async () => { await call('drive', { event: id }); await load(true) }) }, 'Lấy lại'))
+      if (fresh || (!on && look2)) uploaded(id)
+      if (on) look2 = setTimeout(async () => { if (mine === turn) try { drawDrive((await call('shots', { event: id, skip: 1e9 })).drive) } catch (e) { /* lần tải sau vẽ lại */ } }, 4000)
+      else look2 = 0
+    }
+    /** `change`: khoá cũ bị xoá hoặc hết hạn, tài khoản chính nhập khoá khác. */
+    function driveForm(change) {
+      const ready = drive && drive.ready && !change
+      if (!ready && !me.owner) return toast('Tài khoản chính cần cài khoá Google Drive trước.')
+      const link = h('input', { id: 'dl', required: true, autocomplete: 'off', placeholder: 'https://drive.google.com/drive/folders/…' })
+      const key = h('input', { id: 'dk', required: true, autocomplete: 'off', spellcheck: 'false', placeholder: 'AIza…' })
+      const say = h('p', { class: 'bad', role: 'alert' })
+      const go = h('button', { class: 'pri' }, ready ? 'Lấy ảnh' : 'Lưu và lấy ảnh')
+      const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener', style: 'color:var(--acc)' }, text)
+      const form = h('form', { class: 'form' }, h('h2', {}, 'Lấy ảnh từ Google Drive'),
+        !ready && h('div', { class: 'form' }, h('p', {}, change ? 'Dán khoá Google mới:' : 'Lần đầu cần một khoá miễn phí của Google để NAS đọc được thư mục Drive. Chỉ làm một lần:'),
+          h('ol', { class: 'small', style: 'margin:0;padding-left:20px' }, h('li', {}, out('https://console.cloud.google.com/apis/library/drive.googleapis.com', 'Mở trang Google Drive API'), ', đăng nhập, tạo dự án nếu được hỏi, rồi bấm Enable (Bật).'), h('li', {}, out('https://console.cloud.google.com/apis/credentials', 'Mở trang Credentials'), ', bấm Create credentials, chọn API key. Nếu được hỏi giới hạn, chọn Google Drive API.'), h('li', {}, 'Chép khoá, dán vào đây.')),
+          h('label', { class: 'f' }, 'Khoá Google (API key)', key)),
+        h('label', { class: 'f' }, 'Link thư mục Google Drive', link),
+        h('p', { class: 'soft small' }, 'Trên Drive, thư mục phải để quyền "Bất kỳ ai có đường liên kết". NAS lấy ảnh JPG, PNG gốc, kể cả trong thư mục con. Ảnh trên Drive giữ nguyên.'), say,
+        h('div', { class: 'row' }, go, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ'), ready && me.owner && h('button', { type: 'button', onclick: () => { d.close(); driveForm(true) } }, 'Đổi khoá Google')))
+      form.onsubmit = async (e) => {
+        e.preventDefault()
+        go.disabled = true
+        say.textContent = ''
+        try {
+          if (!ready) await call('drive-key', { key: key.value })
+          await call('drive', { event: id, link: link.value })
+          d.close()
+          await load(true)
+        } catch (err) {
+          say.textContent = err.message
+          go.disabled = false
+        }
+      }
+      const d = dialog('', form)
+      ;(ready ? link : key).focus()
+    }
     /** Tìm theo khuôn mặt: mọi người dùng được khi đang bật, chỉ tài khoản chính bật tắt được. */
     const drawFaces = (f) => {
       clearTimeout(again)
@@ -805,7 +857,7 @@ function client(cameraKit) {
       lock.hidden = !(ev.up && me.run)
       lock.textContent = ev.lock === 'off' ? 'Khách chỉ xem và lưu từng ảnh, chưa được tải tất cả hay xoá. Đặt mật khẩu để mở lại.' : 'Trong link album, khách nhập mật khẩu để tải tất cả hoặc xoá ảnh. ' + (ev.lock === 'default' ? 'Mật khẩu đang là 123456, ai có link cũng dễ đoán ra. Hãy đổi nếu link được gửi cho nhiều người.' : 'Mật khẩu đã được đổi, không còn là 123456.')
       if (own.hidden || own.childElementCount) return
-      own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('button', { onclick: () => (location.hash = 'may=' + id) }, 'Chụp từ máy ảnh'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
+      own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('button', { onclick: () => (location.hash = 'may=' + id) }, 'Chụp từ máy ảnh'), me.run && h('button', { onclick: () => driveForm() }, 'Lấy từ Google Drive'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
         ...(me.run ? [h('button', { onclick: () => lockForm(ev, () => load(true)) }, 'Mật khẩu cho khách'),
         h('button', { onclick: () => eventForm(ev, () => load(true)) }, 'Đổi tên'),
         h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện')] : []))
@@ -853,6 +905,7 @@ function client(cameraKit) {
       meta.textContent = [ev.count + unit(ev), ev.booth].filter(Boolean).join(' · ')
       drawOwn()
       drawFaces(r.faces)
+      drawDrive(r.drive)
       const chip = (value, text) => h('button', { 'aria-pressed': String(day === value), onclick: run(async () => { day = value; picked.clear(); await load(true) }) }, text)
       days.hidden = r.days.length < 2
       days.replaceChildren(chip('', 'Tất cả'), ...r.days.map((d) => chip(d.day, d.day.split('-').reverse().slice(0, 2).join('/') + ' (' + d.count + ')')))
