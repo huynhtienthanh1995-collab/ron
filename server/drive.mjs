@@ -1,10 +1,14 @@
 // Lấy ảnh từ link thư mục Google Drive vào sự kiện tự tạo ở trang /anh. Máy chủ tải ở nền, từng ảnh một, giữ file gốc.
-// Đọc bằng Google Drive API với một API key, nên chỉ mở được thư mục để quyền "Bất kỳ ai có đường liên kết".
+// Đọc bằng Google Drive API với một API key hoặc khoá service account; thư mục để quyền "Bất kỳ ai có đường liên kết".
+// Google hay tạm chặn API key tải nhiều file ("automated queries"): tải thưa, bị chặn thì đợi rồi tự tải tiếp.
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
 const API = 'https://www.googleapis.com/drive/v3/files'
+const TOKEN = 'https://oauth2.googleapis.com/token'
+const SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
 const FOLDER = 'application/vnd.google-apps.folder'
 const ID_RE = /^[\w-]{10,100}$/
 const FILES_MAX = 10000
@@ -14,10 +18,12 @@ const TRIES = 4
 const DOWNLOAD_MAX = 10 * 60000
 /** Nhiều ảnh lỗi liền nhau: Google đang chặn hoặc mất mạng, dừng lại thay vì thử hết hàng nghìn ảnh. */
 const FAILS_MAX = 5
+/** Bị chặn thì đợi 5 phút, lần sau gấp đôi, tối đa 1 giờ. Sau từng này lần liền không tải được ảnh nào thì thôi. */
+const PAUSES_MAX = 24
 export const LINKS_MAX = 50
 const PRIVATE = 'Không mở được thư mục. Trên Drive, bấm Chia sẻ rồi chọn "Bất kỳ ai có đường liên kết".'
 const linkOf = (f) => `https://drive.google.com/drive/folders/${f.id}`
-const active = (job) => job?.state === 'run' || job?.state === 'wait'
+const active = (job) => ['run', 'wait', 'pause'].includes(job?.state)
 
 const say = (message, more) => Object.assign(new Error(message), { say: true, ...more })
 const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} GB` : `${Math.ceil(b / 1e6)} MB`)
@@ -55,18 +61,47 @@ function takenAt(f) {
 }
 
 /** opts: now(), albums, runner (tiến trình phụ, để thu nhỏ ảnh), key(), setKey(), api và wait (đổi khi kiểm thử). */
-export function createDrive({ now, albums, runner, key, setKey, api = API, wait = 2000 }) {
+export function createDrive({ now, albums, runner, key, setKey, api = API, tokenUrl = TOKEN, wait = 2000 }) {
   /** Việc đang chạy và kết quả lần gần nhất của từng sự kiện. */
   const jobs = new Map()
+
+  /** Nội dung file JSON của service account, hoặc null nếu là API key. */
+  function account(k) {
+    if (!k.startsWith('{')) return null
+    try {
+      const { client_email: email, private_key: pem } = JSON.parse(k)
+      return typeof email === 'string' && crypto.createPrivateKey(pem).asymmetricKeyType === 'rsa' ? { email, pem } : null
+    } catch {
+      return null
+    }
+  }
+  let token = null
+  /** Phần đăng nhập gửi kèm mỗi lần gọi. Service account đổi khoá lấy mã tạm dùng một giờ. */
+  async function auth(using) {
+    const a = account(using)
+    if (!a) return { 'x-goog-api-key': using }
+    if (token?.using !== using || token.exp < Date.now()) {
+      const at = Math.floor(Date.now() / 1000)
+      const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
+      const text = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: a.email, scope: SCOPE, aud: TOKEN, iat: at, exp: at + 3600 })}`
+      const r = await fetch(tokenUrl, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${text}.${crypto.sign('sha256', Buffer.from(text), a.pem).toString('base64url')}` }), signal: AbortSignal.timeout(30000) })
+      if (r.status === 400 || r.status === 401) throw say('Khoá Google không đúng hoặc đã bị xoá.', { stop: true, key: true })
+      if (!r.ok) throw new Error(`mã tạm: ${r.status}`)
+      const j = await r.json()
+      token = { using, value: j.access_token, exp: Date.now() + (j.expires_in - 300) * 1000 }
+    }
+    return { authorization: `Bearer ${token.value}` }
+  }
 
   /** Gọi Google, thử lại khi bị giới hạn tốc độ hoặc Google lỗi tạm thời. */
   async function google(id, params, { rk = '', timeout = 30000, using = key() } = {}) {
     for (let i = 1; ; i++) {
       let r
       try {
-        r = await fetch(`${api}${id ? `/${id}` : ''}?${new URLSearchParams({ supportsAllDrives: 'true', ...params })}`, { headers: { 'x-goog-api-key': using, ...(rk ? { 'x-goog-drive-resource-keys': rk } : {}) }, signal: AbortSignal.timeout(timeout) })
-      } catch {
-        if (i >= TRIES) throw say('NAS không kết nối được Google Drive. Hãy thử lại sau.', { stop: true })
+        r = await fetch(`${api}${id ? `/${id}` : ''}?${new URLSearchParams({ supportsAllDrives: 'true', ...params })}`, { headers: { ...(await auth(using)), ...(rk ? { 'x-goog-drive-resource-keys': rk } : {}) }, signal: AbortSignal.timeout(timeout) })
+      } catch (e) {
+        if (e.say) throw e
+        if (i >= TRIES) throw say('NAS không kết nối được Google Drive. Hãy thử lại sau.', { stop: true, pause: true })
         await new Promise((done) => setTimeout(done, wait * 2 ** i))
         continue
       }
@@ -76,12 +111,20 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
       if (/SERVICE_DISABLED|accessNotConfigured/.test(text)) throw say('Khoá này chưa bật Google Drive API. Bật xong hãy đợi vài phút rồi thử lại.', { stop: true, key: true })
       if (/API_KEY_[A-Z_]*BLOCKED/.test(text)) throw say('Khoá Google đang bị giới hạn. Trong phần cài khoá, hãy cho phép Google Drive API và không giới hạn trang web.', { stop: true, key: true })
       if (r.status === 404) throw say('Không tìm thấy trên Drive.', { missing: true })
-      const busy = r.status === 429 || r.status >= 500 || /rateLimitExceeded|userRateLimitExceeded/i.test(text)
-      if (busy && i < TRIES) {
+      // Mã tạm hết hạn sớm: lấy mã mới một lần.
+      if (r.status === 401 && token && i === 1) {
+        token = null
+        continue
+      }
+      const robot = /automated queries/i.test(text)
+      const busy = r.status === 429 || r.status >= 500 || /rateLimitExceeded|QuotaExceeded/i.test(text)
+      if (busy && !robot && i < TRIES) {
         await new Promise((done) => setTimeout(done, wait * 2 ** i))
         continue
       }
-      throw say(busy || /automated queries/i.test(text) ? 'Google Drive đang giới hạn lượt tải. Hãy đợi một lúc rồi bấm Lấy lại.' : `Google Drive từ chối (mã ${r.status}).`, { stop: busy })
+      console.error('[drive] Google trả lời', r.status, text.replace(/<style[\s\S]*?<\/style>|<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 300))
+      if (busy || robot) throw say('Google Drive đang giới hạn lượt tải. Hãy đợi một lúc rồi bấm Lấy lại.', { stop: true, pause: true })
+      throw say(`Google Drive từ chối (mã ${r.status}).`)
     }
   }
 
@@ -140,13 +183,36 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
     }
   }
 
+  /** Đợi, thức dậy sớm khi người dùng bấm Dừng. */
+  async function sleep(job, ms) {
+    for (const end = Date.now() + ms; !job.stopped && Date.now() < end; ) await new Promise((done) => setTimeout(done, Math.min(1000, end - Date.now())))
+  }
+  /** Làm một việc; Google tạm chặn hoặc mất mạng thì đợi rồi tự làm lại. */
+  async function patient(job, what) {
+    for (let n = 0; ; n++) {
+      try {
+        return await what()
+      } catch (e) {
+        if (!e.pause || n >= PAUSES_MAX) throw e
+        const ms = wait * Math.min(1800, 150 * 2 ** n)
+        Object.assign(job, { state: 'pause', until: now() + ms })
+        await sleep(job, ms)
+        if (job.stopped) return null
+        Object.assign(job, { state: 'run', until: undefined })
+      }
+    }
+  }
+
   async function work(event, job, files) {
     let bad = 0
     for (const f of files) {
       if (job.stopped) return
       try {
-        job[await one(event, f)]++
+        const how = await patient(job, () => one(event, f))
+        if (!how) return
+        job[how]++
         bad = 0
+        if (how === 'added') await sleep(job, wait * (0.5 + Math.random() / 2))
       } catch (e) {
         if (!e.say) console.error('[drive]', e?.message ?? e)
         job.failed++
@@ -208,7 +274,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
       try {
         if (job.stopped) return
         job.state = 'run'
-        await work(event, job, files ?? (await prepare(event, folders, job)))
+        await work(event, job, files ?? (await patient(job, () => prepare(event, folders, job))) ?? [])
       } catch (e) {
         if (!e.say) console.error('[drive]', e?.message ?? e)
         Object.assign(job, { state: 'error', error: e.say ? e.message : 'Có lỗi khi lấy ảnh. Hãy bấm Lấy lại.' })
@@ -264,7 +330,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
       const job = jobs.get(event)
       const last = albums.drive(event)
       const { stopped: _stopped, ...view } = job ?? (last ? { state: 'idle', name: last.name, total: 0, done: 0 } : {})
-      return { ready: Boolean(key()), ...view }
+      return { ready: Boolean(key()), kind: key().startsWith('{') ? 'account' : 'key', ...view }
     },
     /** Lấy ảnh vào một sự kiện. Không có link thì lấy lại mọi thư mục đã dán. */
     async start(event, links) {
@@ -322,7 +388,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
     /** Thử khoá bằng một mã file không có thật: khoá đúng thì Google trả lời "không tìm thấy". */
     async saveKey(value) {
       const k = String(value ?? '').trim()
-      if (!/^[\w-]{20,100}$/.test(k)) return [400, { error: 'Khoá Google chưa đúng, hãy chép lại cả dãy.' }]
+      if (k.startsWith('{') ? !account(k) : !/^[\w-]{20,100}$/.test(k)) return [400, { error: 'Khoá Google chưa đúng. Hãy chọn lại file JSON hoặc chép lại cả dãy.' }]
       try {
         await google('khong-co-file-nay', { fields: 'id' }, { using: k })
       } catch (e) {

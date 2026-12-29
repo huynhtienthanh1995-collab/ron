@@ -25,12 +25,23 @@ const names: Record<string, string> = { 'thu-muc-hai-789': 'Tiệc cuối năm' 
 let hold: Promise<void> | null = null
 let broken = ''
 let denied = false
+/** Số lần tải nữa sẽ bị Google coi là máy tự động. */
+let robots = 0
+const sa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
 const photo = (id: string, name: string, n: number): File => ({ id, name, mimeType: 'image/jpeg', size: '1000', modifiedTime: '2026-12-20T01:00:00Z', body: jpeg(n), imageMediaMetadata: { time: '2026:12:20 18:30:00' } })
 const google = http.createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://x')
   const id = url.pathname.slice('/files/'.length)
   const say = (status: number, body: object) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
-  if (req.headers['x-goog-api-key'] !== KEY) return say(400, { error: { message: 'API key not valid', details: [{ reason: 'API_KEY_INVALID' }] } })
+  if (url.pathname === '/token') {
+    let body = ''
+    for await (const c of req) body += c
+    const [h, p, sig] = new URLSearchParams(body).get('assertion')!.split('.')
+    const claim = JSON.parse(Buffer.from(p, 'base64url').toString())
+    const ok = crypto.verify('sha256', Buffer.from(`${h}.${p}`), sa.publicKey, Buffer.from(sig, 'base64url')) && claim.iss === 'nas@du-an.iam' && claim.scope.endsWith('drive.readonly')
+    return ok ? say(200, { access_token: 'ma-tam', expires_in: 3600 }) : say(400, { error: 'invalid_grant' })
+  }
+  if (req.headers.authorization !== 'Bearer ma-tam' && req.headers['x-goog-api-key'] !== KEY) return say(400, { error: { message: 'API key not valid', details: [{ reason: 'API_KEY_INVALID' }] } })
   if (denied) return say(403, { error: { errors: [{ reason: 'userRateLimitExceeded' }] } })
   if (url.searchParams.has('q')) {
     const files = folders[/^'([\w-]+)'/.exec(url.searchParams.get('q')!)![1]] ?? []
@@ -38,6 +49,10 @@ const google = http.createServer(async (req, res) => {
     return say(200, { files: files.slice(from, from + 2).map(({ body: _b, ...f }) => f), ...(from + 2 < files.length ? { nextPageToken: String(from + 2) } : {}) })
   }
   if (url.searchParams.get('alt') === 'media') {
+    if (robots > 0) {
+      robots--
+      return res.writeHead(403, { 'content-type': 'text/html' }).end('<html><title>Sorry...</title>We\'re sorry... but your computer or network may be sending automated queries.</html>')
+    }
     downloads.push(id)
     if (hold) await hold
     const f = Object.values(folders).flat().find((x) => x.id === id)
@@ -59,7 +74,7 @@ const call = async (name: string, body?: object, token = owner): Promise<{ statu
 const start = async () => {
   const app = createApp({
     dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => room, sendMail: async () => {},
-    faceRunner: { run: async () => ({ 'xem.jpg': jpeg(1), 'thumb.jpg': jpeg(2) }) }, driveApi: `http://127.0.0.1:${(google.address() as AddressInfo).port}/files`, driveWait: 1
+    faceRunner: { run: async () => ({ 'xem.jpg': jpeg(1), 'thumb.jpg': jpeg(2) }) }, driveApi: `http://127.0.0.1:${(google.address() as AddressInfo).port}/files`, driveToken: `http://127.0.0.1:${(google.address() as AddressInfo).port}/token`, driveWait: 1
   })
   srv = await listen(app, 0)
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
@@ -69,7 +84,7 @@ const info = async (id = event) => (await call('shots', { event: id })).j.drive
 const settle = async (id = event) => {
   for (let i = 0; i < 300; i++) {
     const d = await info(id)
-    if (d.state !== 'run' && d.state !== 'wait') return d
+    if (!['run', 'wait', 'pause'].includes(d.state)) return d
     await new Promise((r) => setTimeout(r, 5))
   }
   throw new Error('chưa xong')
@@ -81,7 +96,7 @@ beforeEach(async () => {
     [SUB]: [photo('anh-hai-00002', 'a.jpg', 2), photo('anh-ba-000003', 'khong-duoi', 3)]
   }
   folders[SUB][0].modifiedTime = '2026-12-20T02:00:00Z'
-  ;[downloads, hold, broken, denied, room] = [[], null, '', false, 1e12]
+  ;[downloads, hold, broken, denied, room, robots] = [[], null, '', false, 1e12, 0]
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-drive-'))
   if (!google.listening) await new Promise<void>((r) => google.listen(0, '127.0.0.1', r))
   await start()
@@ -140,6 +155,33 @@ describe('lấy ảnh từ Google Drive', () => {
     broken = ''
     await call('drive', { event })
     expect(await settle()).toMatchObject({ added: 1, old: 2, failed: 0 })
+  })
+
+  it('Google tạm chặn: tự đợi rồi tải tiếp, không mất ảnh nào; đang đợi vẫn bấm Dừng được', async () => {
+    await call('drive-key', { key: KEY })
+    robots = 2
+    await call('drive', { event, link })
+    expect(await settle()).toMatchObject({ state: 'done', added: 3, failed: 0 })
+    const id = (await call('event', { action: 'create', title: 'Hai' })).j.id
+    robots = 1e9
+    await call('drive', { event: id, link })
+    let d = await info(id)
+    for (let i = 0; i < 100 && d.state !== 'pause'; i++) d = await info(id)
+    expect(d.state).toBe('pause')
+    expect(d.until).toBeGreaterThan(Date.now() - 5000)
+    await call('drive', { event: id, action: 'stop' })
+    expect((await settle(id)).state).toBe('stop')
+  })
+
+  it('nhận file JSON của service account, từ chối file sai, không lộ khoá', async () => {
+    const json = (pem: string, email = 'nas@du-an.iam') => JSON.stringify({ type: 'service_account', client_email: email, private_key: pem, token_uri: 'https://evil.example/token' })
+    const pem = sa.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
+    expect((await call('drive-key', { key: json('abc') })).status).toBe(400)
+    expect((await call('drive-key', { key: json(pem, 'khac@du-an.iam') })).j.error).toContain('không đúng')
+    expect((await call('drive-key', { key: json(pem) })).status).toBe(200)
+    await call('drive', { event, link })
+    expect(await settle()).toMatchObject({ state: 'done', added: 3, kind: 'account' })
+    expect(JSON.stringify((await call('shots', { event })).j)).not.toContain('PRIVATE')
   })
 
   it('thư mục chưa chia sẻ, Google giới hạn, NAS hết chỗ: báo ngay', async () => {

@@ -96,7 +96,7 @@ export function createApp(opts) {
   })
   const runner = opts.faceRunner ?? createRunner()
   const faces = createFaces({ now, albums, runner })
-  const drive = createDrive({ now, albums, runner, api: opts.driveApi, wait: opts.driveWait, key: () => cfg.driveKey ?? '', setKey: (k) => {
+  const drive = createDrive({ now, albums, runner, api: opts.driveApi, tokenUrl: opts.driveToken, wait: opts.driveWait, key: () => cfg.driveKey ?? '', setKey: (k) => {
     cfg.driveKey = k
     db.save()
   } })
