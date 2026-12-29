@@ -670,7 +670,7 @@ function client(demo) {
       out.replaceChildren(h('h2', {}, rows.length + (cost ? ' khoản chi' : ' show') + ', từ ' + dmy(dates[0]) + ' đến ' + dmy(dates[dates.length - 1])),
         h('div', { class: 'sum' }, cost ? h('span', {}, 'Tổng chi ', h('b', { class: 'num' }, vnd(sum((r) => r.amount)))) : [h('span', {}, 'Tổng thu ', h('b', { class: 'num' }, vnd(sum((r) => r.price || 0)))), h('span', {}, 'Chưa thu ', h('b', { class: 'num' }, vnd(sum((r) => (r.price || 0) - r.paid))))]),
         h('p', { class: 'soft' }, 'So hai số này với bảng của bạn. Khớp thì bấm Nhập.'),
-        skipped.length > 0 && h('p', { class: 'bad' }, 'Bỏ qua ' + skipped.length + ' dòng không rõ ngày hoặc số tiền: ' + skipped.slice(0, 5).map((r) => r.filter((c) => c.trim()).join(' ').slice(0, 70)).join('; ')),
+        ...(skipped.length ? [h('p', { class: 'bad' }, 'Bỏ qua ' + skipped.length + ' dòng không rõ ngày hoặc số tiền: ' + skipped.slice(0, 5).map((r) => r.filter((c) => c.trim()).join(' ').slice(0, 70)).join('; '))] : []),
         h('div', {}, h('button', { class: 'pri', onclick: run(async () => {
           const r = await call('import', { what: what.value, rows })
           box.value = ''
