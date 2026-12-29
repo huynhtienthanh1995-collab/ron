@@ -2,7 +2,7 @@
 // Máy ảo không cắm được máy ảnh; phần đọc máy ảnh do Check.java thử. Dùng: node android/test/emulator.mjs app-thu.apk anh.jpg anh.heic app-moi.apk
 // Ảnh thứ ba là loại web không nhận (HEIC, WebP) để thử phần đổi sang JPG. Cần có zbarimg để đọc mã QR trên màn hình.
 // APK thử phải bật debuggable và usesCleartextTraffic (xem .github/workflows/android.yml).
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -288,7 +288,8 @@ try {
   let mobile = false
   for (let i = 0; i < 10 && !mobile; i++) {
     await sleep(2000)
-    mobile = adb('shell', `echo | nc -w 3 10.0.2.2 ${port} > /dev/null 2>&1 && echo thong || true`).includes('thong')
+    // Không dùng adb() ở đây: nó chặn cả máy chủ thử đang chạy chung tiến trình, nên sẽ không có ai trả lời.
+    mobile = await new Promise((done) => execFile('adb', ['shell', `printf "GET /api/health HTTP/1.0\\r\\n\\r\\n" | timeout 5 nc 10.0.2.2 ${port}`], { encoding: 'utf8', timeout: 10000 }, (_, out) => done(String(out).includes('HTTP/1'))))
   }
   console.log(`mạng di động của máy ảo: ${mobile ? 'thông' : 'không ra được, chỉ thử lúc Wi-Fi có lại'}`)
   if (mobile) await arrive(6)
