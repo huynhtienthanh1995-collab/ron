@@ -47,7 +47,7 @@ main{max-width:1400px;margin:0 auto;padding:24px max(16px,3vw) 90px;display:grid
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
 .panel{display:grid;gap:12px}
 .year{display:grid;gap:4px}.year button{display:grid;grid-template-columns:4.6em minmax(0,1fr) 7.6em 7.6em;gap:12px;width:100%;border-color:transparent;background:none;text-align:right;padding:6px 10px}.year button[aria-pressed=true]{background:var(--card);border-color:var(--line)}
-.year button>:first-child{text-align:left;white-space:nowrap}.track{height:18px;display:flex;border-radius:4px;overflow:hidden}.track i{display:block;height:100%;background:var(--acc)}.track i.c{background:var(--cost)}
+.year button>:first-child{text-align:left;white-space:nowrap;display:grid;line-height:1.3}.year button{align-items:center}.count{margin-bottom:12px}.count strong{font-size:20px}.track{height:18px;display:flex;border-radius:4px;overflow:hidden}.track i{display:block;height:100%;background:var(--acc)}.track i.c{background:var(--cost)}
 .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--soft)}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--acc);margin-right:6px}.key i.c{background:var(--cost)}
 @media(max-width:560px){.year button{grid-template-columns:5em minmax(0,1fr) 6em;font-size:14px;padding:6px 4px}.rev{display:none}}
 table{width:100%;border-collapse:collapse}th{font-weight:400;color:var(--soft);font-size:14px;text-align:right}td{text-align:right;border-top:1px solid var(--line)}td,th{padding:8px 6px}td:first-child,th:first-child{text-align:left;overflow-wrap:anywhere}
@@ -298,7 +298,13 @@ function client(demo) {
         cal.append(h('div', { class: 'day' + (d.startsWith(month) ? '' : ' off') + (d === today() ? ' now' : '') }, h('button', { 'aria-label': 'Thêm show ngày ' + dm(d), title: 'Thêm show ngày này', onclick: () => showForm({ date: d }) }, String(+d.slice(8))),
           hit.filter((s) => s.date === d).map((s) => h('button', { class: 'chip ' + s.status, title: nameOf(s), onclick: () => showForm(s) }, h('b', {}, nameOf(s)), h('span', {}, [s.start, s.staff.map((p) => p.name).join(', ') || 'Chưa có người'].filter(Boolean).join(' · '))))))
       }
-      area.replaceChildren(cal, here.length ? agenda(here) : h('div', { class: 'agenda' }, h('p', { class: 'soft' }, 'Tháng này chưa có show nào.')))
+      const on = here.filter((s) => s.status !== 'huy')
+      const left = on.filter((s) => s.date >= today()).length
+      const hold = on.filter((s) => s.status === 'giu').length
+      const off = here.length - on.length
+      const count = h('p', { class: 'count', role: 'status' }, h('strong', { class: 'num' }, on.length + ' show'), ' trong tháng ' + +month.slice(5) + (find.who ? ' có ' + find.who : ''),
+        h('span', { class: 'soft' }, [left && left < on.length && on.length - left + ' đã qua', left && left + ' từ hôm nay trở đi', hold && hold + ' đang giữ chỗ', off && off + ' đã huỷ không tính'].filter(Boolean).map((t) => ' · ' + t).join('')))
+      area.replaceChildren(count, cal, here.length ? agenda(here) : h('div', { class: 'agenda' }, h('p', { class: 'soft' }, 'Tháng này chưa có show nào.')))
     }
     function agenda(shows, all) {
       const days = [...new Set(shows.map((s) => s.date))]
@@ -551,8 +557,8 @@ function client(demo) {
       const pct = Math.round((t.profit / book.goal) * 100)
       main.append(h('div', { class: 'panel', style: 'gap:6px' }, h('span', {}, 'Đạt ' + pct + '% mục tiêu lợi nhuận ' + short(book.goal) + ' của tháng'), h('div', { class: 'meter' }, h('i', { style: 'width:' + Math.min(100, Math.max(0, pct)) + '%' }))))
     }
-    main.append(h('div', { class: 'panel' }, h('h2', {}, 'Cả năm ' + year + ': lãi ' + short(y.profit) + ' trên doanh thu ' + short(y.rev)), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'c' }), 'Chi phí'), h('span', {}, h('i'), 'Lợi nhuận'), h('span', { class: 'rev' }, 'Số bên phải: doanh thu, lợi nhuận')),
-      h('div', { class: 'year' }, all.map((x) => h('button', { 'aria-pressed': x.m === month, 'aria-label': 'Tháng ' + +x.m.slice(5) + ': doanh thu ' + vnd(x.rev) + ', chi phí ' + vnd(x.spent) + ', lợi nhuận ' + vnd(x.profit), onclick: () => setMonth(x.m) }, h('span', {}, 'Tháng ' + +x.m.slice(5)), h('span', { class: 'track' }, h('i', { class: 'c', style: 'width:' + (x.spent / top) * 100 + '%' }), h('i', { style: 'width:' + (Math.max(0, x.profit) / top) * 100 + '%' })), h('span', { class: 'num rev soft' }, short(x.rev)), h('span', { class: 'num ' + (x.profit < 0 ? 'bad' : '') }, short(x.profit)))))))
+    main.append(h('div', { class: 'panel' }, h('h2', {}, 'Cả năm ' + year + ': ' + all.reduce((n, x) => n + x.list.length, 0) + ' show, lãi ' + short(y.profit) + ' trên doanh thu ' + short(y.rev)), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'c' }), 'Chi phí'), h('span', {}, h('i'), 'Lợi nhuận'), h('span', { class: 'rev' }, 'Số bên phải: doanh thu, lợi nhuận')),
+      h('div', { class: 'year' }, all.map((x) => h('button', { 'aria-pressed': x.m === month, 'aria-label': 'Tháng ' + +x.m.slice(5) + ': ' + x.list.length + ' show, doanh thu ' + vnd(x.rev) + ', chi phí ' + vnd(x.spent) + ', lợi nhuận ' + vnd(x.profit), onclick: () => setMonth(x.m) }, h('span', {}, 'Tháng ' + +x.m.slice(5), h('span', { class: 'soft small num' }, x.list.length + ' show')), h('span', { class: 'track' }, h('i', { class: 'c', style: 'width:' + (x.spent / top) * 100 + '%' }), h('i', { style: 'width:' + (Math.max(0, x.profit) / top) * 100 + '%' })), h('span', { class: 'num rev soft' }, short(x.rev)), h('span', { class: 'num ' + (x.profit < 0 ? 'bad' : '') }, short(x.profit)))))))
     const table = (head, rows) => h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((c) => h('th', {}, c)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: i ? 'num' : '' }, c)))))))
     main.append(h('div', { class: 'two' }, h('div', { class: 'panel' }, h('h2', {}, 'Theo loại dịch vụ'), types.length ? table(['Loại', 'Show', 'Doanh thu', 'Lãi'], types.map((x) => [x.name, String(x.n), short(x.rev), short(x.rev - x.cost)])) : h('p', { class: 'soft' }, 'Tháng này chưa có show nào.'), t.common > 0 && h('p', { class: 'soft small' }, 'Lãi ở bảng này chưa trừ ' + vnd(t.common) + ' chi phí chung.')),
       h('div', { class: 'panel' }, h('h2', {}, 'Tiền công nhân sự'), people.length ? table(['Tên', 'Số show', 'Tiền công'], people.map((x) => [x.name, String(x.n), x.cost ? vnd(x.cost) : 'Chưa ghi'])) : h('p', { class: 'soft' }, 'Tháng này chưa xếp nhân sự.'))))
