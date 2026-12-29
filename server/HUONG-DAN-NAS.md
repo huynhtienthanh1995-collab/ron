@@ -188,9 +188,17 @@ Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh tr�
 
 Ở trang `/anh`, mở sự kiện tự tạo, bấm **Lấy từ Google Drive** rồi dán link thư mục. Tài khoản chính và nhân viên dùng được, freelancer thì không.
 
+- Muốn dán nhiều link: ở danh sách sự kiện bấm **Dán link Google Drive**, mỗi link một dòng, tối đa 50 link. Mỗi link thành một sự kiện mang tên thư mục, hoặc gộp tất cả vào một sự kiện. Dán nhiều link trong một sự kiện cũng được. NAS tải lần lượt từng sự kiện.
 - Lần đầu, tài khoản chính nhập một API key của Google (miễn phí), đã bật Google Drive API. Khoá lưu trong `data/db.json`, không gửi ra trình duyệt.
 - Thư mục phải để quyền **Bất kỳ ai có đường liên kết**. Chỉ lấy JPG, PNG tới 150 MB, kể cả trong thư mục con, tối đa 10.000 ảnh. Ảnh trên Drive không bị đổi.
 - NAS tải ở nền, từng ảnh một, máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+
+## Khách hàng có nhiều sự kiện
+
+Khi tạo hoặc sửa sự kiện, hoặc khi dán link Google Drive, nhập tên khách hàng. Các sự kiện cùng tên khách hàng nằm chung một nhóm ở trang `/anh`.
+
+- **Chép link chung** cho link `/k/<mã>`: ai có link đều xem được mọi sự kiện của khách hàng. Link riêng của từng sự kiện vẫn dùng được. Freelancer và khách có tài khoản không thấy link chung.
+- Selfie ở link chung tìm trong mọi sự kiện đang bật tìm khuôn mặt. Tài khoản chính bật cho cả nhóm bằng nút **Bật tìm khuôn mặt**.
 
 ## Tìm ảnh theo khuôn mặt
 

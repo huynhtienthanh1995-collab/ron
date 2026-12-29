@@ -14,6 +14,10 @@ const TRIES = 4
 const DOWNLOAD_MAX = 10 * 60000
 /** Nhiều ảnh lỗi liền nhau: Google đang chặn hoặc mất mạng, dừng lại thay vì thử hết hàng nghìn ảnh. */
 const FAILS_MAX = 5
+export const LINKS_MAX = 50
+const PRIVATE = 'Không mở được thư mục. Trên Drive, bấm Chia sẻ rồi chọn "Bất kỳ ai có đường liên kết".'
+const linkOf = (f) => `https://drive.google.com/drive/folders/${f.id}`
+const active = (job) => job?.state === 'run' || job?.state === 'wait'
 
 const say = (message, more) => Object.assign(new Error(message), { say: true, ...more })
 const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} GB` : `${Math.ceil(b / 1e6)} MB`)
@@ -30,6 +34,18 @@ export function parseLink(link) {
   const id = /\/folders\/([\w-]+)/.exec(url.pathname)?.[1] ?? (/^\/(open|folderview)$/.test(url.pathname) ? url.searchParams.get('id') : null)
   const rk = url.searchParams.get('resourcekey') ?? ''
   return id && ID_RE.test(id) ? { id, rk: /^[\w-]{0,100}$/.test(rk) ? rk : '' } : null
+}
+
+/** Nhiều link dán một lần, mỗi link một dòng. Trùng thư mục thì chỉ lấy một. */
+export function parseLinks(text) {
+  const folders = new Map()
+  const bad = []
+  for (const link of String(text ?? '').slice(0, 50000).split(/[\s,;]+/).filter(Boolean)) {
+    const f = parseLink(link)
+    if (f) folders.set(f.id, folders.get(f.id) ?? f)
+    else bad.push(link.slice(0, 200))
+  }
+  return { folders: [...folders.values()], bad }
 }
 
 /** Giờ chụp trong ảnh là giờ trên máy ảnh, coi là giờ Việt Nam. */
@@ -69,11 +85,11 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
     }
   }
 
-  async function list(root, job) {
+  async function list(roots, job) {
     const files = []
     let skipped = 0
-    const folders = [root]
-    const seen = new Set([root.id])
+    const folders = [...roots]
+    const seen = new Set(roots.map((f) => f.id))
     for (let n = 0; n < folders.length; n++) {
       const { id, rk } = folders[n]
       let page = ''
@@ -83,7 +99,7 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
         const j = await r.json()
         for (const f of j.files ?? []) {
           if (f.mimeType === FOLDER) {
-            if (!seen.has(f.id) && folders.length < FOLDERS_MAX) folders.push({ id: f.id, rk: f.resourceKey ?? '' })
+            if (!seen.has(f.id) && folders.length < roots.length + FOLDERS_MAX) folders.push({ id: f.id, rk: f.resourceKey ?? '' })
             seen.add(f.id)
             continue
           }
@@ -144,56 +160,163 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
     job.state = 'done'
   }
 
-  /** Đọc danh sách trước rồi mới trả lời, để link sai hay thiếu chỗ thì báo ngay. */
-  async function begin(event, folder) {
-    if (jobs.get(event)?.state === 'run') return [409, { error: 'Đang lấy ảnh cho sự kiện này rồi.' }]
-    if (!key()) return [409, { error: 'Tài khoản chính cần cài khoá Google Drive trước.' }]
-    const before = jobs.get(event)
-    const job = { state: 'run', name: '', total: 0, done: 0, added: 0, old: 0, trash: 0, skipped: 0, failed: 0 }
-    jobs.set(event, job)
-    const undo = () => (before ? jobs.set(event, before) : jobs.delete(event))
-    try {
-      const root = await (await google(folder.id, { fields: 'id,name,mimeType' }, { rk: folder.rk && `${folder.id}/${folder.rk}` })).json()
-      if (root.mimeType !== FOLDER) throw say('Link này không phải thư mục. Hãy mở thư mục trên Drive rồi chép link.')
-      const found = await list(folder, job)
-      if (!found) return [200, { ok: true }]
-      if (!found.files.length) throw say('Thư mục không có ảnh JPG hoặc PNG nào.')
-      const bytes = found.files.reduce((s, f) => s + (albums.uploadKnown(event, f) ? 0 : f.size), 0)
-      if (bytes > albums.uploadRoom()) throw say(`Ảnh cần tải nặng ${gb(bytes)}, NAS chỉ còn chỗ cho ${gb(albums.uploadRoom())}. Hãy dọn bớt rồi thử lại.`)
-      Object.assign(job, { name: String(root.name ?? '').slice(0, 150), total: found.files.length, skipped: found.skipped })
-      albums.setDrive(event, { ...folder, name: job.name, at: now(), running: true })
-      void work(event, job, found.files)
-        .catch((e) => {
+  const rootOf = async (f) => {
+    const root = await (await google(f.id, { fields: 'id,name,mimeType' }, { rk: f.rk && `${f.id}/${f.rk}` })).json()
+    if (root.mimeType !== FOLDER) throw say('Link này không phải thư mục. Hãy mở thư mục trên Drive rồi chép link.')
+    return String(root.name ?? '').slice(0, 150)
+  }
+  /** Các thư mục đã lấy vào sự kiện. Bản đầu tiên chỉ lưu một thư mục. */
+  const saved = (event) => {
+    const d = albums.drive(event)
+    return d?.folders ?? (d?.id ? [{ id: d.id, rk: d.rk }] : [])
+  }
+
+  /** Đọc danh sách ảnh của các thư mục. Trong nhiều link mà có link không mở được thì vẫn lấy các link còn lại. */
+  async function prepare(event, folders, job) {
+    const roots = []
+    const names = []
+    const unread = []
+    for (const f of folders) {
+      try {
+        names.push(await rootOf(f))
+        roots.push(f)
+      } catch (e) {
+        if (!e.say || e.stop) throw e
+        if (folders.length === 1) throw e.missing ? say(PRIVATE) : e
+        unread.push(linkOf(f))
+      }
+    }
+    if (!roots.length) throw say(PRIVATE)
+    const found = await list(roots, job)
+    if (!found) return []
+    if (!found.files.length) throw say('Thư mục không có ảnh JPG hoặc PNG nào.')
+    const bytes = found.files.reduce((sum, f) => sum + (albums.uploadKnown(event, f) ? 0 : f.size), 0)
+    if (bytes > albums.uploadRoom()) throw say(`Ảnh cần tải nặng ${gb(bytes)}, NAS chỉ còn chỗ cho ${gb(albums.uploadRoom())}. Hãy dọn bớt rồi thử lại.`)
+    Object.assign(job, { name: names.length > 1 ? `${names[0]} và ${names.length - 1} thư mục khác` : names[0], total: found.files.length, skipped: found.skipped, unread })
+    return found.files
+  }
+
+  const newJob = (name = '') => ({ state: 'run', name, total: 0, done: 0, added: 0, old: 0, trash: 0, skipped: 0, failed: 0, unread: [] })
+  /** Các sự kiện tải lần lượt, để dán nhiều link một lần không làm NAS quá tải. */
+  let tail = Promise.resolve()
+  let busy = 0
+  /** Xếp hàng tải. `keep` là mọi thư mục của sự kiện, để Lấy lại và làm tiếp sau khi khởi động lại. */
+  function enqueue(event, job, folders, keep, files) {
+    if (busy++) job.state = 'wait'
+    albums.setDrive(event, { folders: keep, name: job.name, at: now(), running: true })
+    tail = tail.then(async () => {
+      try {
+        if (job.stopped) return
+        job.state = 'run'
+        await work(event, job, files ?? (await prepare(event, folders, job)))
+      } catch (e) {
+        if (!e.say) console.error('[drive]', e?.message ?? e)
+        Object.assign(job, { state: 'error', error: e.say ? e.message : 'Có lỗi khi lấy ảnh. Hãy bấm Lấy lại.' })
+      } finally {
+        busy--
+        if (job.stopped) job.state = 'stop'
+        try {
+          albums.setDrive(event, { folders: keep, name: job.name, at: now(), running: false })
+        } catch (e) {
           console.error('[drive]', e?.message ?? e)
-          Object.assign(job, { state: 'error', error: 'Có lỗi khi lấy ảnh. Hãy bấm Lấy lại.' })
-        })
-        .finally(() => {
-          if (job.stopped) job.state = 'stop'
-          albums.setDrive(event, { ...folder, name: job.name, at: now(), running: false })
-        })
-      return [200, { ok: true, total: job.total }]
+        }
+      }
+    })
+  }
+
+  /** Đọc danh sách trước rồi mới trả lời, để link sai hay thiếu chỗ thì báo ngay. */
+  async function begin(event, folders) {
+    if (active(jobs.get(event))) return [409, { error: 'Đang lấy ảnh cho sự kiện này rồi. Hãy đợi xong hoặc bấm Dừng.' }]
+    const before = jobs.get(event)
+    const job = newJob()
+    jobs.set(event, job)
+    try {
+      const files = await prepare(event, folders, job)
+      const keep = [...new Map([...saved(event), ...folders].map((f) => [f.id, f])).values()]
+      enqueue(event, job, folders, keep, files)
+      return [200, { ok: true, total: job.total, unread: job.unread }]
     } catch (e) {
-      undo()
+      if (before) jobs.set(event, before)
+      else jobs.delete(event)
       if (!e.say) throw e
-      return [e.key ? 409 : 400, { error: e.missing ? 'Không mở được thư mục. Trên Drive, bấm Chia sẻ rồi chọn "Bất kỳ ai có đường liên kết".' : e.message }]
+      return [e.key ? 409 : 400, { error: e.message }]
     }
   }
 
+  /** Đọc các link người dùng dán; sai thì trả về câu báo lỗi. */
+  function read(links) {
+    if (!key()) return { problem: [409, { error: 'Tài khoản chính cần cài khoá Google Drive trước.' }] }
+    const { folders, bad } = parseLinks(links)
+    if (bad.length) return { problem: [400, { error: `Link chưa đúng: ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` và ${bad.length - 3} link khác` : ''}. Hãy dán link thư mục, dạng https://drive.google.com/drive/folders/…` }] }
+    if (!folders.length) return { problem: [400, { error: 'Hãy dán ít nhất một link thư mục.' }] }
+    if (folders.length > LINKS_MAX) return { problem: [400, { error: `Mỗi lần dán tối đa ${LINKS_MAX} link.` }] }
+    return { folders }
+  }
+
   return {
+    ready: () => Boolean(key()),
+    /** Cho danh sách sự kiện: chỉ khi đang tải, đang chờ hoặc vừa lỗi. */
+    brief(event) {
+      const job = jobs.get(event)
+      return active(job) || job?.state === 'error' ? { state: job.state, done: job.done, total: job.total } : undefined
+    },
     info(event) {
       const job = jobs.get(event)
       const last = albums.drive(event)
       const { stopped: _stopped, ...view } = job ?? (last ? { state: 'idle', name: last.name, total: 0, done: 0 } : {})
       return { ready: Boolean(key()), ...view }
     },
-    async start(event, link) {
-      const folder = link ? parseLink(link) : albums.drive(event)
-      if (!folder) return [400, { error: 'Link chưa đúng. Hãy dán link thư mục, dạng https://drive.google.com/drive/folders/…' }]
-      return begin(event, { id: folder.id, rk: folder.rk })
+    /** Lấy ảnh vào một sự kiện. Không có link thì lấy lại mọi thư mục đã dán. */
+    async start(event, links) {
+      if (links === undefined && key() && saved(event).length) return begin(event, saved(event))
+      const { folders, problem } = read(links)
+      return problem ?? begin(event, folders)
+    },
+    /** Dán nhiều link: mỗi thư mục thành một sự kiện mang tên thư mục, hoặc gộp vào một sự kiện tên `title`. */
+    async many(links, title, customer) {
+      const { folders, problem } = read(links)
+      if (problem) return problem
+      if (title) {
+        const id = albums.createEvent(title, customer)
+        const [status, out] = await begin(id, folders)
+        if (status !== 200) albums.removeEvent(id)
+        return [status, status === 200 ? { ...out, made: [{ id, title }], failed: out.unread.map((link) => ({ link, error: PRIVATE })) } : out]
+      }
+      const used = new Map(albums.events().flatMap((e) => saved(e.id).map((f) => [f.id, e.id])))
+      const names = new Map()
+      const failed = []
+      const left = folders.filter((f) => {
+        if (used.has(f.id)) failed.push({ link: linkOf(f), error: `Đã có ở sự kiện "${albums.summary(used.get(f.id)).title}".` })
+        return !used.has(f.id)
+      })
+      try {
+        await Promise.all(Array.from({ length: 5 }, async (_, k) => {
+          for (let i = k; i < left.length; i += 5) {
+            try {
+              names.set(left[i].id, await rootOf(left[i]))
+            } catch (e) {
+              if (!e.say || e.stop) throw e
+              failed.push({ link: linkOf(left[i]), error: e.missing ? PRIVATE : e.message })
+            }
+          }
+        }))
+      } catch (e) {
+        if (!e.say) throw e
+        return [e.key ? 409 : 400, { error: e.message }]
+      }
+      const made = left.filter((f) => names.has(f.id)).map((f) => {
+        const name = names.get(f.id).replace(/\s+/g, ' ').trim() || 'Google Drive'
+        const id = albums.createEvent(name, customer)
+        const job = newJob(name)
+        jobs.set(id, job)
+        enqueue(id, job, [f], [f])
+        return { id, title: name }
+      })
+      return [200, { made, failed }]
     },
     stop(event) {
       const job = jobs.get(event)
-      if (job?.state === 'run') Object.assign(job, { stopped: true, state: 'stop' })
+      if (active(job)) job.stopped = true
       return [200, { ok: true }]
     },
     /** Thử khoá bằng một mã file không có thật: khoá đúng thì Google trả lời "không tìm thấy". */
@@ -211,7 +334,10 @@ export function createDrive({ now, albums, runner, key, setKey, api = API, wait 
     resume() {
       for (const { id } of albums.events()) {
         const d = albums.drive(id)
-        if (d?.running) void begin(id, { id: d.id, rk: d.rk }).then(([status, out]) => status === 200 || console.error('[drive]', out.error)).catch((e) => console.error('[drive]', e?.message ?? e))
+        if (!d?.running || !saved(id).length) continue
+        const job = newJob(d.name)
+        jobs.set(id, job)
+        enqueue(id, job, saved(id), saved(id))
       }
     }
   }

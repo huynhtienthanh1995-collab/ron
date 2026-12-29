@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { albumPage, eventPage, messagePage, waitScript } from './album-page.mjs'
+import { albumPage, customerPage, eventPage, messagePage, waitScript } from './album-page.mjs'
 import { folderName, vnTime } from './guest-files.mjs'
 import { jpegSize } from './inbox.mjs'
 import { zipSize, zipStream } from './zip.mjs'
@@ -440,16 +440,17 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       fs.mkdirSync(dir, { recursive: true })
       return Math.max(0, free() - UPLOAD_FREE)
     },
-    createEvent(title) {
+    createEvent(title, customer) {
       const id = crypto.randomBytes(16).toString('base64url')
       // Email trống: không booth nào nhận là album của mình được. `salt` để mã ảnh không đoán được từ tên file.
-      writeEvent(id, { items: [], createdAt: now(), email: '', machine: '', up: true, salt: crypto.randomBytes(16).toString('base64url'), title, accent: cleanAccent('') })
+      writeEvent(id, { items: [], createdAt: now(), email: '', machine: '', up: true, salt: crypto.randomBytes(16).toString('base64url'), title, accent: cleanAccent(''), ...(customer ? { customer } : {}) })
       return id
     },
-    renameEvent(id, title) {
+    /** `customer` là mã khách hàng, chuỗi trống là bỏ khỏi nhóm, không gửi thì giữ như cũ. */
+    renameEvent(id, title, customer) {
       const e = readEvent(id)
       if (!e?.up) return false
-      writeEvent(id, { ...e, title })
+      writeEvent(id, { ...e, title, ...(customer === undefined ? {} : { customer: customer || undefined }) })
       return true
     },
     /** Hiện hoặc ẩn giờ chụp dưới mỗi ảnh trong link album. */
@@ -566,6 +567,16 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         .sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
     },
 
+    /** Link chung /k/<mã khách hàng>. */
+    customerEvents(customer) {
+      return this.events().filter((x) => x.up && readEvent(x.id)?.customer === customer).map((x) => ({ ...this.summary(x.id), faces: this.faceInfo(x.id).on === true && x.count > 0 })).sort((a, b) => (a.first || a.createdAt) - (b.first || b.createdAt))
+    },
+    serveCustomer(id, name, res) {
+      const events = name ? this.customerEvents(id) : []
+      if (!events.length) return sendHtml(res, 404, () => messagePage('Không tìm thấy trang này', 'Hãy hỏi lại người gửi link để lấy link mới.'))
+      return sendHtml(res, 200, (nonce) => customerPage({ id, name, events, faces: events.filter((e) => e.faces).length, accent: cleanAccent('') }, nonce))
+    },
+
     // ---- Trang quản lý ảnh (photos.mjs). Quyền xem sự kiện do bên gọi kiểm tra. ----
     current,
     /** Tóm tắt một sự kiện: số lượt còn hiện, lượt đầu, lượt cuối, ảnh bìa. */
@@ -574,7 +585,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (!e || e.gone) return null
       const items = sorted(e)
       const at = items.map((x) => x.at)
-      return { id, up: e.up === true, title: e.title, email: e.email, machine: e.machine, time: !e.noTime, count: items.length, first: at.length ? at.reduce((a, b) => Math.min(a, b)) : 0, last: at.reduce((a, b) => Math.max(a, b), 0), ...(e.up ? { lock: e.off ? 'off' : !e.dl || e.dflt ? 'default' : 'own' } : {}), createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
+      return { id, up: e.up === true, title: e.title, customer: e.customer, email: e.email, machine: e.machine, time: !e.noTime, count: items.length, first: at.length ? at.reduce((a, b) => Math.min(a, b)) : 0, last: at.reduce((a, b) => Math.max(a, b), 0), ...(e.up ? { lock: e.off ? 'off' : !e.dl || e.dflt ? 'default' : 'own' } : {}), createdAt: e.createdAt, cover: items[0] ? { id: items[0].id, pic: items[0].pic } : null }
     },
     /** Các lượt chụp, mới nhất trước; `day` dạng 2026-12-26 (giờ Việt Nam) để lọc theo ngày. */
     async shots(id, { day = '', skip = 0 } = {}) {

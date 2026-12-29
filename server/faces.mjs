@@ -132,24 +132,27 @@ export function createFaces({ now, albums, runner = createRunner() }) {
     },
     ready: (id) => albums.faceInfo(id)?.on === true,
     /** Khách gửi selfie, nhận lại các lượt có mặt mình. */
-    async search(id, image) {
-      if (waiting >= WAITING_MAX) return [503, { error: 'Đang có nhiều người tìm. Hãy thử lại sau ít giây.' }]
-      waiting++
-      try {
-        const r = await runner.run({ op: 'search', image, shots: albums.faceShots(id), min: MAYBE }, true)
-        if (r.problem) return [422, { error: PROBLEM[r.problem] }]
-        const info = albums.faceInfo(id)
-        // Vừa bị tắt trong lúc tìm.
-        if (!info?.on) return [404, { error: 'Album này không bật tìm theo khuôn mặt.' }]
-        const score = new Map(r.hits)
-        const items = albums.faceItems(id, score).map((x) => ({ ...x, sure: score.get(x.id) >= SURE })).sort((a, b) => b.sure - a.sure || a.at - b.at)
-        return [200, { items, left: info.total - info.done }]
-      } catch (e) {
-        console.error('[khuôn mặt]', e.message)
-        return [503, { error: 'Chưa tìm được lúc này. Hãy thử lại sau ít phút.' }]
-      } finally {
-        waiting--
-      }
+    /** Một sự kiện, hoặc mọi sự kiện đang bật của một khách hàng. */
+    searchAll: (events, image) => searchIn(events, image)
+  }
+
+  async function searchIn(events, image) {
+    if (waiting >= WAITING_MAX) return [503, { error: 'Đang có nhiều người tìm. Hãy thử lại sau ít giây.' }]
+    waiting++
+    try {
+      const r = await runner.run({ op: 'search', image, shots: events.flatMap((id) => albums.faceShots(id)), min: MAYBE }, true)
+      if (r.problem) return [422, { error: PROBLEM[r.problem] }]
+      // Bỏ các sự kiện vừa bị tắt trong lúc tìm.
+      const on = events.map((id) => [id, albums.faceInfo(id)]).filter(([, info]) => info?.on)
+      if (!on.length) return [404, { error: 'Album này không bật tìm theo khuôn mặt.' }]
+      const score = new Map(r.hits)
+      const items = on.flatMap(([id]) => albums.faceItems(id, score).map((x) => ({ ...x, sure: score.get(x.id) >= SURE, ...(events.length > 1 ? { event: albums.summary(id).title } : {}) }))).sort((a, b) => b.sure - a.sure || a.at - b.at)
+      return [200, { items, left: on.reduce((n, [, info]) => n + info.total - info.done, 0) }]
+    } catch (e) {
+      console.error('[khuôn mặt]', e.message)
+      return [503, { error: 'Chưa tìm được lúc này. Hãy thử lại sau ít phút.' }]
+    } finally {
+      waiting--
     }
   }
 }

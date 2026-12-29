@@ -21,6 +21,7 @@ type File = { id: string; name: string; mimeType: string; size?: string; modifie
 /** Google Drive giả. */
 let folders: Record<string, File[]> = {}
 let downloads: string[] = []
+const names: Record<string, string> = { 'thu-muc-hai-789': 'Tiệc cuối năm' }
 let hold: Promise<void> | null = null
 let broken = ''
 let denied = false
@@ -42,7 +43,7 @@ const google = http.createServer(async (req, res) => {
     const f = Object.values(folders).flat().find((x) => x.id === id)
     return res.writeHead(200).end(id === broken ? f!.body!.subarray(0, 500) : f!.body)
   }
-  return folders[id] ? say(200, { id, name: 'Cưới Lan Minh', mimeType: 'application/vnd.google-apps.folder' }) : say(404, { error: { errors: [{ reason: 'notFound' }] } })
+  return folders[id] ? say(200, { id, name: names[id] ?? 'Cưới Lan Minh', mimeType: 'application/vnd.google-apps.folder' }) : say(404, { error: { errors: [{ reason: 'notFound' }] } })
 })
 
 let dir = ''
@@ -64,11 +65,11 @@ const start = async () => {
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
   return app
 }
-const info = async () => (await call('shots', { event })).j.drive
-const settle = async () => {
+const info = async (id = event) => (await call('shots', { event: id })).j.drive
+const settle = async (id = event) => {
   for (let i = 0; i < 300; i++) {
-    const d = await info()
-    if (d.state !== 'run') return d
+    const d = await info(id)
+    if (d.state !== 'run' && d.state !== 'wait') return d
     await new Promise((r) => setTimeout(r, 5))
   }
   throw new Error('chưa xong')
@@ -108,7 +109,7 @@ describe('lấy ảnh từ Google Drive', () => {
     expect((await call('drive-key', { key: 'AIzaKhoaSaiHoanToan_999' })).status).toBe(400)
     expect((await info()).ready).toBe(false)
     expect((await call('drive-key', { key: KEY })).status).toBe(200)
-    expect((await call('drive', { event, link })).j).toEqual({ ok: true, total: 3 })
+    expect((await call('drive', { event, link })).j).toMatchObject({ ok: true, total: 3 })
     expect(await settle()).toMatchObject({ state: 'done', name: 'Cưới Lan Minh', total: 3, added: 3, skipped: 1, failed: 0 })
     const { items } = (await call('shots', { event })).j
     expect(items).toHaveLength(3)
@@ -176,6 +177,66 @@ describe('lấy ảnh từ Google Drive', () => {
     expect((await call('shots', { event })).j.items).toHaveLength(3)
   })
 
+  const HAI = 'thu-muc-hai-789'
+  const linkTo = (id: string) => `https://drive.google.com/drive/folders/${id}`
+
+  it('nhiều link: mỗi link một sự kiện mang tên thư mục, link hỏng báo riêng, dán lại không tạo trùng', async () => {
+    await call('drive-key', { key: KEY })
+    folders[HAI] = [photo('anh-nam-00005', 'e.jpg', 5)]
+    const links = [linkTo(ROOT), linkTo(HAI), linkTo('thu-muc-rieng-tu'), linkTo(HAI)].join('\n')
+    const { status, j } = await call('drive-many', { links })
+    expect(status).toBe(200)
+    expect(j.made.map((x: any) => x.title)).toEqual(['Cưới Lan Minh', 'Tiệc cuối năm'])
+    expect(j.failed).toEqual([{ link: linkTo('thu-muc-rieng-tu'), error: expect.stringContaining('Bất kỳ ai') }])
+    expect(await settle(j.made[1].id)).toMatchObject({ state: 'done', added: 1 })
+    expect(await settle(j.made[0].id)).toMatchObject({ state: 'done', added: 3 })
+    const again = (await call('drive-many', { links: linkTo(HAI) })).j
+    expect(again.made).toEqual([])
+    expect(again.failed[0].error).toContain('Tiệc cuối năm')
+    expect((await call('drive-many', { links: `${linkTo(HAI)} abc` })).j.error).toContain('abc')
+    expect((await call('events')).j.events).toHaveLength(3)
+  })
+
+  it('nhiều link của một khách hàng nằm chung một nhóm', async () => {
+    await call('drive-key', { key: KEY })
+    folders[HAI] = [photo('anh-nam-00005', 'e.jpg', 5)]
+    const { made } = (await call('drive-many', { links: `${linkTo(ROOT)}\n${linkTo(HAI)}`, customer: 'Công ty ABC' })).j
+    for (const x of made) await settle(x.id)
+    const got = (await call('events')).j.events.filter((e: any) => e.customer)
+    expect(got).toHaveLength(2)
+    expect(new Set(got.map((e: any) => e.customer.link)).size).toBe(1)
+  })
+
+  it('gộp nhiều link vào một sự kiện, Lấy lại đọc mọi thư mục', async () => {
+    await call('drive-key', { key: KEY })
+    folders[HAI] = [photo('anh-nam-00005', 'e.jpg', 5)]
+    const { j } = await call('drive-many', { links: `${linkTo(ROOT)}\n${linkTo(HAI)}\n${linkTo('thu-muc-rieng-tu')}`, title: 'Gộp' })
+    expect(j.made).toHaveLength(1)
+    const id = j.made[0].id
+    expect(await settle(id)).toMatchObject({ state: 'done', added: 4, unread: [linkTo('thu-muc-rieng-tu')], name: 'Cưới Lan Minh và 1 thư mục khác' })
+    folders[HAI].push(photo('anh-sau-00006', 'f.jpg', 6))
+    await call('drive', { event: id })
+    expect(await settle(id)).toMatchObject({ added: 1, old: 4 })
+    // Mọi link đều hỏng thì không để lại sự kiện trống.
+    expect((await call('drive-many', { links: linkTo('thu-muc-rieng-tu'), title: 'Hỏng' })).status).toBe(400)
+    expect((await call('events')).j.events).toHaveLength(2)
+  })
+
+  it('tải lần lượt; dừng một sự kiện đang chờ thì sự kiện khác vẫn chạy', async () => {
+    await call('drive-key', { key: KEY })
+    folders[HAI] = [photo('anh-nam-00005', 'e.jpg', 5)]
+    let go = () => {}
+    hold = new Promise((r) => (go = r))
+    const { made } = (await call('drive-many', { links: `${linkTo(ROOT)}\n${linkTo(HAI)}` })).j
+    expect((await info(made[1].id)).state).toBe('wait')
+    await call('drive', { event: made[1].id, action: 'stop' })
+    go()
+    hold = null
+    expect((await settle(made[0].id)).state).toBe('done')
+    expect((await settle(made[1].id)).state).toBe('stop')
+    expect(downloads).not.toContain('anh-nam-00005')
+  })
+
   it('nhân viên dùng được sau khi chủ cài khoá, freelancer thì không', async () => {
     await call('accounts', { action: 'create', name: 'nhanvien', password: 'matkhau123', staff: true })
     await call('accounts', { action: 'create', name: 'tudo', password: 'matkhau123', staff: true, limited: true, events: [event] })
@@ -184,6 +245,7 @@ describe('lấy ảnh từ Google Drive', () => {
     expect((await call('drive-key', { key: KEY }, staff)).status).toBe(403)
     await call('drive-key', { key: KEY })
     expect((await call('drive', { event, link }, free)).status).toBe(403)
+    expect((await call('drive-many', { links: link }, free)).status).toBe(403)
     expect((await call('drive', { event, link }, staff)).status).toBe(200)
     await settle()
   })

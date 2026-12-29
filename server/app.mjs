@@ -803,17 +803,21 @@ export function createApp(opts) {
     const wish = ['GET', 'POST'].includes(req.method) && /^\/m\/[\w-]{22}$/.test(url.pathname)
     const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/(key|trash)$/.exec(url.pathname) : null
     const selfie = req.method === 'POST' ? /^\/e\/([\w-]{22})\/faces$/.exec(url.pathname) : null
+    const customer = ['GET', 'POST'].includes(req.method) ? /^\/k\/([\w-]{22})(\/faces)?$/.exec(url.pathname) : null
+    const allFaces = req.method === 'POST' && customer?.[2] ? customer[1] : null
     if (photos.owns(url.pathname)) return photos.handle(req, res, url, send)
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
-    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !wish && !unlock && !selfie) return albums.nothing(res)
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !wish && !unlock && !selfie && !customer) return albums.nothing(res)
     if (toUpload) return guestUpload(req, res, url, send)
     if (wish) return guestWish(req, res, url, send)
-    if (selfie) {
+    if (customer && !customer[2] && req.method === 'GET') return albums.serveCustomer(customer[1], photos.customerName(customer[1]), res)
+    if (selfie || allFaces) {
       res.setHeader('cache-control', 'no-store')
-      if (!faces.ready(selfie[1])) return send(404, { error: 'Album này không bật tìm theo khuôn mặt.' })
+      const events = selfie ? [selfie[1]].filter(faces.ready) : photos.customerName(allFaces) ? albums.customerEvents(allFaces).filter((e) => e.faces).map((e) => e.id) : []
+      if (!events.length) return send(404, { error: 'Album này không bật tìm theo khuôn mặt.' })
       if (url.searchParams.get('dong-y') !== '1') return send(400, { error: 'Cần đồng ý trước khi gửi ảnh khuôn mặt.' })
       const image = await readBody(req, SELFIE_MAX)
-      return image?.length ? send(...(await faces.search(selfie[1], image))) : send(413, { error: 'Ảnh quá lớn.' })
+      return image?.length ? send(...(await faces.searchAll(events, image))) : send(413, { error: 'Ảnh quá lớn.' })
     }
     if (unlock) {
       const text = await readBody(req, 80000)
