@@ -254,6 +254,18 @@ describe('sửa khung, sự kiện, xem ảnh từ xa', () => {
     expect(r.data.big === big).toBe(true)
   })
 
+  it('báo cáo: booth cũ bị từ chối, booth mới trả lời, không ghi nhật ký', async () => {
+    await poll({ enabled: true, status: status({ level: 5 }) })
+    expect((await command('report.get', { event: 'ev-1', day: '' })).status).toBe(409)
+    await poll({ enabled: true, status: status({ level: 6 }) })
+    const { j } = await command('report.get', { event: 'ev-1', day: '2026-12-26' })
+    const sent = (await poll({ enabled: true, status: status({ level: 6 }) })).j.commands
+    expect(sent).toMatchObject([{ id: j.id, type: 'report.get', args: { event: 'ev-1', day: '2026-12-26' } }])
+    expect(parseCommand(sent[0])).toEqual({ type: 'report.get', event: 'ev-1', day: '2026-12-26' })
+    expect(parseCommand({ type: 'report.get', args: { event: 'ev-1', day: 'hôm qua' } })).toBeNull()
+    expect((await booths())[0].log).toEqual([])
+  })
+
   it('nội dung lệnh và ảnh không ghi xuống ổ đĩa của máy chủ', async () => {
     const got: RemoteCommand[] = []
     await client(async (c) => (got.push(c), { message: 'ok', data: { image: 'ANH-CUA-KHACH' } })).poke()
@@ -402,13 +414,15 @@ describe('máy chính mở trang quản lý trong app', () => {
   })
 
   it('nhận số liệu sự kiện, giữ lại khi booth mất kết nối, booth bản cũ thì để trống', async () => {
-    const ev = { id: 'x', name: 'Cưới <b>', date: '2026-12-24', current: true, sessions: 5, phone: 1, gifs: 0, photos: 12, prints: 7, printLimit: 100, lastAt: 1 }
-    await poll({ enabled: true, status: status({ stats: [ev, { ...ev, prints: -4, sessions: 'x' as unknown as number }] }) })
+    const ev = { id: 'x', name: 'Cưới <b>', date: '2026-12-24', current: true, sessions: 5, phone: 1, gifs: 0, photos: 12, prints: 7, printLimit: 100, lastAt: 1, days: [] }
+    const day = { day: '2026-12-24', sessions: 5, phone: 1, gifs: 0, photos: 12, prints: 7, lastAt: 1 }
+    await poll({ enabled: true, status: status({ stats: [ev, { ...ev, prints: -4, sessions: 'x' as unknown as number, days: [day, { ...day, day: '<b>' }, { ...day, day: '2026-12-23', prints: -1 }] }, { ...ev, days: undefined as never }] }) })
     t += 10 * 60000
     const [b] = await booths()
     expect(b.online).toBe(false)
     expect(b.status.stats[0]).toMatchObject({ name: 'Cưới <b>', sessions: 5, photos: 12, prints: 7 })
-    expect(b.status.stats[1]).toMatchObject({ prints: 0, sessions: 0 })
+    expect(b.status.stats[1]).toMatchObject({ prints: 0, sessions: 0, days: [day, { ...day, day: '2026-12-23', prints: 0 }] })
+    expect(b.status.stats[2].days).toBeNull()
     await poll({ enabled: true, status: { ...status(), stats: undefined } })
     expect((await booths())[0].status.stats).toBeNull()
   })

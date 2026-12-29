@@ -273,6 +273,8 @@ export interface SessionRecord {
   compositeFile: string
   photoFiles: string[]
   printed: number
+  /** Số tờ in theo ngày in (YYYY-MM-DD, giờ Việt Nam). Tờ in trước bản 0.1.31 không có ở đây. */
+  printDays?: Record<string, number>
   /** Ảnh chụp tại booth hay khách gửi từ điện thoại (lượt cũ không có = booth). */
   source?: 'booth' | 'phone'
   /** Loại lượt: ảnh in (mặc định), GIF hoặc Boomerang. Với ảnh động, compositeFile là file .gif. */

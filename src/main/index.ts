@@ -16,6 +16,7 @@ import { ManagerView } from './manager-view'
 import { isKioskKey } from './kiosk-key'
 import { LiveStream } from './live-stream'
 import { dropMain, remoteState, setAtBooth } from '@shared/remote-allow'
+import { addPrinted } from '@shared/event-stats'
 import { EventCounter } from './event-counter'
 import { removeSessions, type Removed } from './remove-sessions'
 import { RemoteClient } from './remote'
@@ -577,7 +578,7 @@ function registerIpc(): void {
       })
       if (paper === '2x6') logCut(ownPrinter || dest.name, r)
       const updated = store.addPrints(ev.id, copies)
-      store.patchSession(ev.id, rec.id, (r) => ({ printed: r.printed + copies }))
+      store.patchSession(ev.id, rec.id, (r) => addPrinted(r, copies, Date.now()))
       return { ok: true, printCount: updated?.printCount }
     } catch (e) {
       noteError(`In lỗi: ${(e as Error).message}`)
