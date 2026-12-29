@@ -15,6 +15,8 @@ const WAITING_MAX = 8
 const IDLE = 60000
 const JOB_MAX = 120000
 const TRIES = 3
+/** Quét xong một lượt thì nghỉ gấp đôi thời gian vừa quét: cả NAS chỉ tốn khoảng một phần sáu CPU cho việc này. */
+const REST = 2
 const PROBLEM = {
   unreadable: 'Không đọc được ảnh này, hãy chọn ảnh khác.',
   none: 'Không thấy khuôn mặt nào. Hãy chụp lại, nhìn thẳng và đủ sáng.',
@@ -72,7 +74,7 @@ export function createRunner(file = path.join(import.meta.dirname, 'face-worker.
   }
 }
 
-export function createFaces({ now, albums, runner = createRunner() }) {
+export function createFaces({ now, albums, calm, runner = createRunner() }) {
   let scanning = false
   let waiting = 0
   /** Tiến trình phụ không chạy được (thiếu file, thiếu bộ nhớ...): ghi lại để báo ở trang quản lý. */
@@ -93,6 +95,9 @@ export function createFaces({ now, albums, runner = createRunner() }) {
           // Trong lúc quét các lượt trước, sự kiện có thể đã tắt hoặc ảnh đã bị xoá.
           const files = albums.faceFiles(id, shot)
           if (!files) continue
+          // Lần gọi sau (30 giây một lần) quét tiếp khi NAS đã nguội.
+          if (calm.blocked()) return
+          const from = Date.now()
           try {
             const out = await runner.run({ op: 'scan', files })
             albums.putFaces(id, shot, out)
@@ -111,6 +116,7 @@ export function createFaces({ now, albums, runner = createRunner() }) {
               return
             }
           }
+          await new Promise((r) => setTimeout(r, REST * (Date.now() - from)))
         }
       }
     } finally {
@@ -121,6 +127,7 @@ export function createFaces({ now, albums, runner = createRunner() }) {
 
   return {
     kick,
+    busy: () => scanning,
     stop: () => runner.stop?.(),
     info: (id) => ({ ...albums.faceInfo(id), trouble }),
     turn(id, on, by) {

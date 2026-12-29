@@ -32,7 +32,7 @@ const cleanName = (v) => String(v ?? '').trim().toLowerCase().slice(0, 60)
  * opts: db, now(), albums, hashPw(), pwOk(), readBody(), ownerOk(mật khẩu), ownerMark() đổi khi mật khẩu quản lý đổi,
  * hidden(email) tài khoản booth không hiện ở đây, boothName(email, machine), guestUrl().
  */
-export function createPhotos({ db, now, albums, faces, drive, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl, appDir = import.meta.dirname }) {
+export function createPhotos({ db, now, albums, faces, drive, calm, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl, appDir = import.meta.dirname }) {
   const data = (db.data.photos ??= { accounts: {}, owner: [] })
   /** Khách hàng có nhiều sự kiện: { mã: { name, createdAt } }. Mã khó đoán vì là link chung /k/<mã>. */
   const customers = (data.customers ??= {})
@@ -165,7 +165,7 @@ export function createPhotos({ db, now, albums, faces, drive, hashPw, pwOk, read
       const ids = who.owner || (who.staff && !who.limited) ? albums.events().filter((e) => (who.staff ? e.up : !hidden(e.email))).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
       const canDrive = who.owner || (who.staff && !who.limited)
       const events = ids.map((id) => ({ ...info(id, who), ...(canDrive ? { drive: drive.brief(id), faces: faces.ready(id) } : {}) })).sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
-      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}), ...(canDrive ? { driveReady: drive.ready(), driveKind: drive.kind() } : {}) }]
+      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}), ...(canDrive ? { driveReady: drive.ready(), driveKind: drive.kind() } : {}), ...(who.owner ? { calm: { ...calm.look(), scan: faces.busy() } } : {}) }]
     },
     async 'POST shots'(b, who) {
       const id = open(who, b.event)
@@ -245,6 +245,12 @@ export function createPhotos({ db, now, albums, faces, drive, hashPw, pwOk, read
     }
   }
   const ownerApi = {
+    /** Tạm dừng hoặc chạy tiếp mọi việc chạy nền: tải Google Drive và quét khuôn mặt. */
+    async 'POST calm'(b) {
+      calm.hold(b.hold === true)
+      if (b.hold !== true) faces.kick()
+      return [200, { ok: true }]
+    },
     async 'POST drive-key'(b) {
       return drive.saveKey(b.key)
     },

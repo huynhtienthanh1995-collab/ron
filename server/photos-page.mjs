@@ -804,7 +804,7 @@ function client(cameraKit) {
         const [a, b] = [e.first && dateOf(e.first), e.last && dateOf(e.last)]
         return h('div', { class: 'card' }, h('button', { class: 'event', onclick: () => (location.hash = 'e=' + e.id) },
           e.cover ? h('img', { src: '/a/' + e.cover.id + '/' + e.cover.pic, alt: '', loading: 'lazy' }) : h('span', { class: 'none' }, 'Chưa có ảnh'),
-          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth), e.drive && h('span', { class: 'small', style: 'color:var(--acc)' }, h('br'), 'Google Drive: ' + (e.drive.state === 'error' ? e.drive.error : e.drive.state === 'wait' ? 'đang chờ tới lượt' : e.drive.state === 'pause' ? 'tạm dừng, tải tiếp lúc ' + timeOf(e.drive.until) + (e.drive.total ? ' (' + e.drive.done + '/' + e.drive.total + ' ảnh)' : '') : e.drive.done + '/' + (e.drive.total || '…') + ' ảnh' + (e.drive.rate ? ', ' + paceOf(e.drive) : ''))))),
+          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth), e.drive && h('span', { class: 'small', style: 'color:var(--acc)' }, h('br'), 'Google Drive: ' + (e.drive.state === 'error' ? e.drive.error : e.drive.state === 'wait' ? 'đang chờ tới lượt' : e.drive.state === 'calm' ? 'NAS tạm nghỉ (' + e.drive.done + '/' + (e.drive.total || '…') + ' ảnh)' : e.drive.state === 'pause' ? 'tạm dừng, tải tiếp lúc ' + timeOf(e.drive.until) + (e.drive.total ? ' (' + e.drive.done + '/' + e.drive.total + ' ảnh)' : '') : e.drive.done + '/' + (e.drive.total || '…') + ' ảnh' + (e.drive.rate ? ', ' + paceOf(e.drive) : ''))))),
           h('button', { 'aria-label': 'Chép link album ' + titleOf(e), onclick: () => copyLink(e) }, 'Chép link album'))
       }
       // Mỗi khách hàng một nhóm, sự kiện không có khách hàng nằm sau cùng.
@@ -832,6 +832,14 @@ function client(cameraKit) {
         me.owner && h('button', { onclick: () => driveForm(true, '', refresh, true) }, 'Đổi khoá Google'))
     }
     const held = h('div', { class: 'item', hidden: true })
+    /** Việc chạy nền và nhiệt độ NAS, chỉ tài khoản chính thấy. */
+    const work = h('div', { class: 'item', hidden: true })
+    const drawWork = (c) => {
+      work.hidden = !(c && (c.held || c.hot || c.scan || events.some((e) => e.drive && e.drive.state !== 'error')))
+      if (work.hidden) return
+      work.replaceChildren(h('div', {}, h('strong', {}, c.held ? 'Đã tạm dừng tải Google Drive và quét khuôn mặt' : c.hot ? 'NAS đang nóng, tạm nghỉ' : 'NAS đang chạy nền'), h('p', { class: 'soft small', role: 'status' }, (c.temp === null ? 'Không đọc được nhiệt độ CPU của NAS, hãy xem trong DSM.' : 'CPU ' + c.temp + '°C.') + (c.held ? ' Bấm Chạy tiếp thì NAS làm nốt phần còn lại, không tải lại ảnh đã có.' : c.hot ? ' Nguội xuống 70°C thì NAS tự làm tiếp.' : c.temp === null ? '' : ' Nóng tới 80°C thì NAS tự nghỉ.'))),
+        h('button', { class: c.held ? 'pri' : '', onclick: run(async () => { await call('calm', { hold: !c.held }); await refresh() }) }, c.held ? 'Chạy tiếp' : 'Tạm dừng tất cả'))
+    }
     let hasKey = false
     let soon = 0
     async function refresh() {
@@ -844,7 +852,8 @@ function client(cameraKit) {
       booths()
       draw()
       drawHeld(r.driveKind)
-      if (events.some((e) => e.drive && e.drive.state !== 'error')) soon = setTimeout(() => { if (mine === turn) refresh().catch(() => {}) }, 5000)
+      drawWork(r.calm)
+      if (!work.hidden || events.some((e) => e.drive && e.drive.state !== 'error')) soon = setTimeout(() => { if (mine === turn) refresh().catch(() => {}) }, 5000)
     }
     const booths = () => {
       const now = booth.value
@@ -852,7 +861,7 @@ function client(cameraKit) {
       booth.value = now
     }
     q.oninput = booth.onchange = draw
-    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.run && h('button', { onclick: () => driveForm(hasKey, '', refresh) }, 'Dán link Google Drive'), me.run && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), held, total, groupsBox, grid)
+    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.run && h('button', { onclick: () => driveForm(hasKey, '', refresh) }, 'Dán link Google Drive'), me.run && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), work, held, total, groupsBox, grid)
     booths()
     draw()
     if (me.edit) kept.all().then((rows) => {
@@ -911,8 +920,8 @@ function client(cameraKit) {
       drive = d
       drv.hidden = !(d && d.state)
       if (drv.hidden) return
-      const on = ['run', 'wait', 'pause'].includes(d.state)
-      const text = [d.state === 'pause' ? 'Đã tải ' + d.done + '/' + d.total + ' ảnh. Google đang tạm chặn lượt tải, NAS tự tải tiếp lúc ' + timeOf(d.until) + '. Bạn có thể đóng trang này.' + (d.kind === 'key' && me.owner ? ' Hay gặp thì đổi sang khoá service account trong hộp Lấy từ Google Drive.' : '') : d.state === 'wait' ? 'Đang chờ tới lượt. Bạn có thể đóng trang này.' : on && !d.total ? 'Đang đọc danh sách ảnh.' : on ? 'Đang tải về NAS ' + d.done + '/' + d.total + ' ảnh' + (d.rate ? ', ' + paceOf(d) : '') + '. Bạn có thể đóng trang này, NAS vẫn làm tiếp.' + (d.kind === 'key' && me.owner ? ' NAS đang dùng API key nên tải từng ảnh một. Đổi sang khoá JSON thì tải bốn ảnh cùng lúc.' : '') : d.state === 'done' ? 'Đã xong: thêm ' + d.added + ' ảnh mới.' : d.state === 'stop' || (d.state === 'error' && d.total) ? 'Đã dừng ở ' + d.done + '/' + d.total + ' ảnh.' : '',
+      const on = ['run', 'wait', 'pause', 'calm'].includes(d.state)
+      const text = [d.state === 'pause' ? 'Đã tải ' + d.done + '/' + d.total + ' ảnh. Google đang tạm chặn lượt tải, NAS tự tải tiếp lúc ' + timeOf(d.until) + '. Bạn có thể đóng trang này.' + (d.kind === 'key' && me.owner ? ' Hay gặp thì đổi sang khoá service account trong hộp Lấy từ Google Drive.' : '') : d.state === 'wait' ? 'Đang chờ tới lượt. Bạn có thể đóng trang này.' : d.state === 'calm' ? 'Đã tải ' + d.done + '/' + (d.total || '…') + ' ảnh. NAS tạm nghỉ vì đang nóng hoặc đã được tạm dừng ở trang Sự kiện.' : on && !d.total ? 'Đang đọc danh sách ảnh.' : on ? 'Đang tải về NAS ' + d.done + '/' + d.total + ' ảnh' + (d.rate ? ', ' + paceOf(d) : '') + '. Bạn có thể đóng trang này, NAS vẫn làm tiếp.' + (d.kind === 'key' && me.owner ? ' NAS đang dùng API key nên tải từng ảnh một. Đổi sang khoá JSON thì tải nhanh hơn.' : '') : d.state === 'done' ? 'Đã xong: thêm ' + d.added + ' ảnh mới.' : d.state === 'stop' || (d.state === 'error' && d.total) ? 'Đã dừng ở ' + d.done + '/' + d.total + ' ảnh.' : '',
         d.old && d.old + ' ảnh đã có từ trước.', d.trash && d.trash + ' ảnh đang nằm trong Thùng rác.', d.skipped && 'Bỏ qua ' + d.skipped + ' file không phải JPG, PNG hoặc quá lớn (ví dụ HEIC, RAW, video).', d.failed && d.failed + ' ảnh tải lỗi, bấm Lấy lại để thử tiếp.'].filter(Boolean).join(' ')
       drv.replaceChildren(h('div', {}, h('strong', {}, 'Google Drive: ' + d.name), h('p', { class: 'soft small', role: 'status' }, text), d.error && h('p', { class: 'bad small' }, d.error), (d.unread || []).length > 0 && h('p', { class: 'bad small' }, 'Không mở được: ' + d.unread.join(', ') + '. Hãy chia sẻ thư mục cho "Bất kỳ ai có đường liên kết" rồi bấm Lấy lại.')),
         on ? h('button', { onclick: run(async () => { await call('drive', { event: id, action: 'stop' }); await load(true) }) }, 'Dừng') : h('button', { onclick: run(async () => { await call('drive', { event: id }); await load(true) }) }, 'Lấy lại'))

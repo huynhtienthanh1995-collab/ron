@@ -191,7 +191,11 @@ Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh tr�
 - Muốn dán nhiều link: ở danh sách sự kiện bấm **Dán link Google Drive**, mỗi link một dòng, tối đa 50 link. Mỗi link thành một sự kiện mang tên thư mục, hoặc gộp tất cả vào một sự kiện. Dán nhiều link trong một sự kiện cũng được. NAS tải lần lượt từng sự kiện.
 - Lần đầu, tài khoản chính nhập khoá Google (miễn phí) của dự án đã bật Google Drive API: file JSON của service account (nên dùng), hoặc API key. Google hay tạm chặn API key khi tải nhiều ảnh; lúc đó NAS tự đợi từ 5 phút tới 1 giờ rồi tải tiếp, các sự kiện sau cùng đợi. Bấm **Đổi khoá Google** để thay khoá, đổi xong NAS tải tiếp ngay. Khoá lưu trong `data/db.json`, không gửi ra trình duyệt.
 - Thư mục phải để quyền **Bất kỳ ai có đường liên kết**. Chỉ lấy JPG, PNG tới 150 MB, kể cả trong thư mục con, tối đa 10.000 ảnh. Ảnh trên Drive không bị đổi.
-- NAS tải ở nền: khoá JSON tải bốn ảnh cùng lúc, bị Google chặn thì về từng ảnh một rồi tăng dần; API key luôn tải từng ảnh. Trang hiện tốc độ và thời gian còn lại. Máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+- NAS tải ở nền: khoá JSON tải hai ảnh cùng lúc và có nghỉ, bị Google chặn thì về từng ảnh một rồi tăng dần; API key luôn tải từng ảnh. Trang hiện tốc độ và thời gian còn lại. Máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+
+## NAS nóng
+
+Tải Google Drive và quét khuôn mặt chạy nền, có nghỉ giữa các ảnh. CPU nóng tới 80°C thì hai việc này tự nghỉ, nguội xuống 70°C thì làm tiếp. Ở đầu trang `/anh`, tài khoản chính thấy nhiệt độ và nút **Tạm dừng tất cả**; đã tạm dừng thì khởi động lại vẫn dừng tới khi bấm **Chạy tiếp**. Trang báo không đọc được nhiệt độ thì phải tự xem trong DSM. Chụp, in và xem ảnh không bị ảnh hưởng.
 
 ## Khách hàng có nhiều sự kiện
 
