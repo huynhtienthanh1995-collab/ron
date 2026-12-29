@@ -82,7 +82,9 @@ const press = async (button, want) => {
   const w = await see(new RegExp(`${button}|${want}`))
   if (!w.includes(want)) {
     console.log(`bấm lại "${button}"`)
-    await tap(button)
+    // Bấm theo chỗ nút vừa thấy, không tìm lại: cú bấm đầu có thể ăn muộn, khi đó nút đã mất mà màn hình đúng đã hiện.
+    const m = w.match(new RegExp(`(?:text|content-desc)="${button}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i'))
+    if (m) adb('shell', 'input', 'tap', String((+m[1] + +m[3]) >> 1), String((+m[2] + +m[4]) >> 1))
   }
   await see(want)
 }
