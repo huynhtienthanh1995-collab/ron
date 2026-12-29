@@ -73,7 +73,7 @@ export function sendHtml(res, status, page) {
     ...head,
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': `default-src 'none'; img-src 'self' blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+    'content-security-policy': `default-src 'none'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   })
   res.end(page(nonce))
 }

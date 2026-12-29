@@ -14,6 +14,7 @@ import { createInboxes } from './inbox.mjs'
 import { createDrive } from './drive.mjs'
 import { createFaces, createRunner, SELFIE_MAX } from './faces.mjs'
 import { createPhotos } from './photos.mjs'
+import { createShows } from './shows.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createPresets } from './presets.mjs'
 import { createLockout, createRemote, isQuiet } from './remote.mjs'
@@ -111,6 +112,8 @@ export function createApp(opts) {
     guestUrl: () => cfg.guestUrl ?? '',
     appDir: opts.appDir
   })
+  /** Lịch show và lợi nhuận /show, dùng chung đăng nhập với /anh nhưng chỉ tài khoản chính. */
+  const shows = createShows({ dir: path.join(opts.dataDir, 'so-show'), now, readBody, session: photos.session })
   const overQuota = (email) => {
     const org = companies.orgOf(email)
     return Boolean(org) && companies.full(org)
@@ -806,6 +809,7 @@ export function createApp(opts) {
     const customer = ['GET', 'POST'].includes(req.method) ? /^\/k\/([\w-]{22})(\/faces)?$/.exec(url.pathname) : null
     const allFaces = req.method === 'POST' && customer?.[2] ? customer[1] : null
     if (photos.owns(url.pathname)) return photos.handle(req, res, url, send)
+    if (shows.owns(url.pathname)) return shows.handle(req, res, url, send)
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
     if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !wish && !unlock && !selfie && !customer) return albums.nothing(res)
     if (toUpload) return guestUpload(req, res, url, send)

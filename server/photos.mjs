@@ -274,6 +274,7 @@ export function createPhotos({ db, now, albums, faces, drive, hashPw, pwOk, read
 
   return {
     customerName,
+    session,
     owns: (p) => p === '/anh' || p === '/anh/zip' || p === '/anh/app.json' || p === '/anh/app.apk' || p.startsWith('/api/photos/'),
     async handle(req, res, url, send) {
       res.setHeader('cache-control', 'no-store')
