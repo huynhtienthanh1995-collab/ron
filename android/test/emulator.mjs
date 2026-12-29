@@ -75,6 +75,17 @@ const slide = async (name, part) => {
   adb('shell', 'input', 'tap', String(Math.round(+m[1] + pad + (+m[3] - +m[1] - 2 * pad) * part)), String((+m[2] + +m[4]) >> 1))
   await sleep(700)
 }
+/** Bấm nút rồi đợi màn hình đổi. Máy ảo có lúc làm rơi cú bấm khi app vừa mở lại, nên nút còn nguyên thì bấm thêm một lần. */
+const press = async (button, want) => {
+  await tap(button)
+  await sleep(4000)
+  const w = await see(new RegExp(`${button}|${want}`))
+  if (!w.includes(want)) {
+    console.log(`bấm lại "${button}"`)
+    await tap(button)
+  }
+  await see(want)
+}
 const open = () => adb('shell', 'am', 'start', '-W', '-n', `${pkg}/.MainActivity`)
 
 let code = 1
@@ -217,8 +228,7 @@ try {
   await see('Đang chụp bằng điện thoại')
   await sleep(1500)
   shot('chup-dien-thoai')
-  await tap('Ngừng lấy')
-  await see('Đang chờ máy ảnh')
+  await press('Ngừng lấy ảnh', 'Đang chờ máy ảnh')
 
   // Chọn ảnh có sẵn, loại phải đổi sang JPG.
   const pick = `chon${path.extname(odd)}`
@@ -349,8 +359,7 @@ try {
     if (still) throw new Error(`còn sót trong ${d}: ${still}`)
   }
   await tap('Chụp"')
-  await tap('Ngừng lấy')
-  await see('Đang chờ máy ảnh')
+  await press('Ngừng lấy ảnh', 'Đang chờ máy ảnh')
 
   await update()
   await see('Chưa cập nhật được')
