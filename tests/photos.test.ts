@@ -106,6 +106,16 @@ describe('trang quản lý ảnh sự kiện', () => {
     expect((await owner('shots', { event: wed })).j.total).toBe(2)
   })
 
+  it('app Android tải được bản mới, đúng file đã ghi trong bản kê', async () => {
+    const info = (await call('GET', '/anh/app.json')).j
+    const r = await fetch(base + '/anh/app.apk')
+    const apk = Buffer.from(await r.arrayBuffer())
+    expect(r.headers.get('content-type')).toBe('application/vnd.android.package-archive')
+    expect([info.size, info.sha256]).toEqual([apk.length, crypto.createHash('sha256').update(apk).digest('hex')])
+    // App đọc số này để biết có bản mới, nên phải khớp với mã nguồn đang phát hành.
+    expect(fs.readFileSync('android/AndroidManifest.xml', 'utf8')).toContain(`versionCode="${info.code}" android:versionName="${info.version}"`)
+  })
+
   it('phiên ở trang ảnh không vào được trang quản lý, chưa đăng nhập thì không xem được gì', async () => {
     const { token } = (await login('admin', 'admin12345')).j
     for (const a of [`Photos ${token}`, `Bearer ${token}`, `Company ${token}`]) expect((await call('GET', '/api/admin/customers', undefined, { authorization: a })).status).toBe(401)
@@ -261,9 +271,15 @@ describe('trang quản lý ảnh sự kiện', () => {
       expect((await put(token, event, j.id, 'goc.jpg', 0, big.subarray(0, 4000))).j).toEqual({ have: 4000 })
       expect((await put(token, event, j.id, 'goc.jpg', 4000, big.subarray(4000))).status).toBe(409)
       for (const f of ['xem.jpg', 'thumb.jpg']) await put(token, event, j.id, f, 0, small)
-      expect((await owner('events')).j.events.find((e: any) => e.id === event).count).toBe(0)
+      // Đủ hai ảnh nhỏ là khách xem được, dù file gốc chưa lên xong.
+      expect((await owner('events')).j.events.find((e: any) => e.id === event).count).toBe(1)
+      expect((await owner('shots', { event })).j.items).toMatchObject([{ id: j.id, pic: 'thumb.jpg', view: 'xem.jpg', files: [] }])
+      const early = (await call('GET', `/a/${j.id}`)).j
+      expect(early).toContain(`/a/${j.id}/xem.jpg`)
+      expect(early).toContain('data-wait="1"')
+      expect(early).not.toContain('id="all"')
       const again = (await owner('upload-start', ask)).j
-      expect(again).toMatchObject({ id: j.id, small: true, have: 4000 })
+      expect(again).toMatchObject({ id: j.id, small: true, have: 4000, early: true })
       expect((await put(token, event, j.id, 'goc.jpg', again.have, big.subarray(again.have))).j.done).toBe(true)
       expect((await owner('upload-start', ask)).j.state).toBe('done')
       const [e] = (await owner('events')).j.events.filter((x: any) => x.id === event)
@@ -276,6 +292,31 @@ describe('trang quản lý ảnh sự kiện', () => {
       const one = (await call('GET', `/a/${j.id}`)).j
       expect(one).toContain(`/a/${j.id}/xem.jpg`)
       expect(one).toContain('Tải ảnh gốc')
+    })
+
+    it('xoá ảnh khi file gốc chưa lên xong: ảnh vào Thùng rác, bên gửi không đưa lại, lấy lại thì gửi tiếp được', async () => {
+      const ask = { event, name: 'DO.jpg', size: big.length, modified: 7, at: t }
+      const { id } = (await owner('upload-start', ask)).j
+      for (const f of ['xem.jpg', 'thumb.jpg']) await put(token, event, id, f, 0, small)
+      await put(token, event, id, 'goc.jpg', 0, big.subarray(0, 4000))
+      expect((await owner('trash', { event, ids: [id] })).j.count).toBe(1)
+      expect((await put(token, event, id, 'goc.jpg', 4000, big.subarray(4000))).status).toBe(410)
+      expect((await owner('upload-start', ask)).j.state).toBe('trash')
+      expect((await owner('shots', { event })).j.total).toBe(0)
+      await owner('restore', { ids: [id] })
+      expect((await owner('upload-start', ask)).j).toMatchObject({ state: 'new', have: 4000, small: true })
+      expect((await put(token, event, id, 'goc.jpg', 4000, big.subarray(4000))).j.done).toBe(true)
+      expect((await owner('shots', { event })).j.items).toMatchObject([{ id, files: ['goc.jpg'] }])
+    })
+
+    it('ảnh gửi dở quá lâu thì rời khỏi album', async () => {
+      const { id } = (await owner('upload-start', { event, name: 'DO.jpg', size: big.length, modified: 7, at: t })).j
+      for (const f of ['xem.jpg', 'thumb.jpg']) await put(token, event, id, f, 0, small)
+      expect((await owner('shots', { event })).j.total).toBe(1)
+      t += 3 * DAY
+      await app.sweep()
+      token = (await login('admin', 'admin12345')).j.token
+      expect((await as(token)('shots', { event })).j.total).toBe(0)
     })
 
     it('xếp theo giờ chụp, zip có tên gốc và không đè khi trùng tên, xoá và lấy lại được', async () => {
@@ -412,6 +453,108 @@ describe('trang quản lý ảnh sự kiện', () => {
       let last = 0
       for (let i = 0; i < 21; i++) last = (await key({ password: 'x' })).status
       expect(last).toBe(429)
+    })
+
+    it('trang album đang mở hỏi được ảnh mới, không đổi thì trả lời trống', async () => {
+      const news = async (id: string, q = ''): Promise<{ status: number; j: any }> => {
+        const r = await fetch(`${base}/e/${id}/moi?${q}`)
+        const text = await r.text()
+        return { status: r.status, j: text ? JSON.parse(text) : null }
+      }
+      expect((await news('A'.repeat(22))).status).toBe(404)
+      expect((await news('sai')).status).toBe(404)
+      expect((await call('GET', `/e/${'A'.repeat(22)}`)).j).toContain('/moi?')
+      const none = await news(event)
+      expect(none.j).toMatchObject({ total: 0, items: [] })
+      const a = await send(owner, token, event, 'A.jpg', big, t)
+      const page = (await call('GET', `/e/${event}`)).j
+      const mark = /data-mark="([^"]+)"/.exec(page)![1]
+      expect((await news(event, `n=1&t=1&v=${mark}`)).status).toBe(204)
+      const b = await send(owner, token, event, 'B.jpg', big, t + 5000)
+      const shown = /data-shown="([^"]+)"/.exec(page)![1]
+      const next = (await news(event, `n=1&t=1&v=${mark}`)).j
+      expect(next).toMatchObject({ total: 2, from: 0, items: [{ id: a }, { id: b, pic: 'thumb.jpg' }] })
+      expect(Object.keys(next.items[0])).toEqual(['id', 'pic', 'at', 'r'])
+      // Phần đang hiện còn khớp thì chỉ gửi phần thêm; chưa xem tới cuối thì chỉ báo tổng mới; xin thêm thì gửi dù album không đổi.
+      expect((await news(event, `n=1&t=1&v=${mark}&s=${shown}`)).j).toMatchObject({ from: 1, items: [{ id: b }], shown: next.shown })
+      expect((await news(event, `n=1&t=2&v=x&s=${shown}`)).j).toMatchObject({ total: 2, from: 1, items: [], shown })
+      expect((await news(event, `n=1&t=2&v=${next.v}&s=${shown}&more=60`)).j).toMatchObject({ from: 1, items: [{ id: b }] })
+      // Trang mở từ bản còn chia trang.
+      expect((await news(event, `p=2&n=1&t=1&v=${mark}`)).status).toBe(410)
+      await owner('trash', { event, ids: [a] })
+      expect((await news(event, `n=2&t=2&v=${next.v}`)).j.items).toMatchObject([{ id: b }])
+
+      // Album booth: ảnh mới lên đầu, trang đầu dài thêm.
+      const before = (await news(wed)).j
+      await shoot(ron, wed, 'Cưới Lan Minh')
+      const after = (await news(wed, `n=${before.total}&t=${before.total}&v=${before.v}`)).j
+      expect(after.total).toBe(before.total + 1)
+      expect(after.items.slice(1).map((x: any) => x.id)).toEqual(before.items.map((x: any) => x.id))
+    })
+
+    it('ẩn, hiện giờ chụp trong link album theo từng sự kiện', async () => {
+      const at = Date.UTC(2026, 11, 25, 10, 41)
+      await send(owner, token, event, 'A.jpg', big, at)
+      const album = async (id: string): Promise<string> => (await call('GET', `/e/${id}`)).j
+      expect(await album(event)).toContain('>17:41 25/12</a>')
+      expect((await owner('shots', { event })).j.event.time).toBe(true)
+      expect((await owner('event', { action: 'time', event, on: false })).status).toBe(200)
+      expect(await album(event)).not.toContain('17:41 25/12</a>')
+      expect((await owner('shots', { event })).j.event.time).toBe(false)
+      // Album booth cũng đổi được; booth đưa thêm ảnh thì vẫn giữ.
+      expect((await owner('event', { action: 'time', event: wed, on: false })).status).toBe(200)
+      await shoot(ron, wed, 'Cưới Lan Minh')
+      expect(await album(wed)).toContain(' notime"')
+      expect((await owner('event', { action: 'time', event, on: true })).status).toBe(200)
+      expect(await album(event)).toContain('17:41 25/12</a>')
+      await owner('accounts', { action: 'create', name: 'khach', password: 'matkhau88', events: [event] })
+      await owner('accounts', { action: 'create', name: 'free-b', password: 'matkhau88', staff: true, limited: true, events: [event] })
+      for (const n of ['khach', 'free-b']) expect((await as((await login(n, 'matkhau88')).j.token)('event', { action: 'time', event, on: false })).status).toBe(403)
+    })
+
+    it('freelancer chỉ thấy và làm việc được với sự kiện được giao', async () => {
+      const other = (await owner('event', { action: 'create', title: 'Của người khác' })).j.id
+      const hiddenShot = await send(owner, token, other, 'X.jpg', big)
+      const make = (over: object): Promise<Res> => owner('accounts', { action: 'create', name: 'free-an', password: 'matkhau88', staff: true, limited: true, events: [event], ...over })
+      expect((await make({ events: [] })).status).toBe(400)
+      expect((await make({ events: [wed] })).status).toBe(400)
+      expect((await make({ events: [event, wed] })).status).toBe(200)
+      expect((await owner('accounts')).j.accounts).toMatchObject([{ name: 'free-an', staff: true, limited: true, events: [{ id: event }] }])
+      const ft = (await login('free-an', 'matkhau88')).j.token
+      const free = as(ft)
+      // `staff` vẫn là true, vì app điện thoại dựa vào đó để cho đăng nhập.
+      const list = (await free('events')).j
+      expect(list).toMatchObject({ owner: false, staff: true, limited: true, events: [{ id: event }] })
+      expect(list.events).toHaveLength(1)
+      const id = await send(free, ft, event, 'an.jpg', big)
+      expect((await free('shots', { event })).j.ids).toEqual([id])
+      expect((await free('trash', { event, ids: [id] })).j.count).toBe(1)
+
+      for (const e of [other, wed]) for (const [n, b] of [['shots', {}], ['zip', {}], ['trash', { ids: [hiddenShot] }], ['upload-start', { name: 'a.jpg', size: 5000 }]] as [string, object][]) expect([n, (await free(n, { event: e, ...b })).status]).toEqual([n, 404])
+      for (const [n, b] of [['event', { action: 'create', title: 'x' }], ['event', { action: 'rename', event, title: 'x' }], ['event', { action: 'remove', event }], ['password', { event, password: 'moi-tinh' }], ['faces', { event, on: true, agreed: true }], ['accounts'], ['trash']] as [string, object?][]) expect([n, (await free(n, b)).status]).toEqual([n, 403])
+      expect((await owner('shots', { event: other })).j.total).toBe(1)
+
+      // Đổi sự kiện được giao: có hiệu lực ngay, kể cả ảnh đang gửi dở và link zip đã tạo.
+      const half = (await free('upload-start', { event, name: 'do.jpg', size: big.length, modified: 9 })).j.id
+      await send(free, ft, event, 'an2.jpg', big)
+      const z = (await free('zip', { event })).j.key
+      expect((await owner('accounts', { action: 'update', name: 'free-an', limited: true, events: [other] })).status).toBe(200)
+      expect((await free('events')).j.events.map((e: any) => e.id)).toEqual([other])
+      expect((await put(ft, event, half, 'goc.jpg', 0, big)).status).toBe(404)
+      expect((await fetch(`${base}/anh/zip?k=${z}&p=1`)).status).toBe(403)
+
+      // Chỉ đổi mật khẩu thì vẫn bị giới hạn; chuyển thành nhân viên thì thấy hết sự kiện chụp thường.
+      expect((await owner('accounts', { action: 'update', name: 'free-an', password: 'matkhau99' })).status).toBe(200)
+      const again = as((await login('free-an', 'matkhau99')).j.token)
+      expect((await again('events')).j.events).toHaveLength(1)
+      await owner('accounts', { action: 'update', name: 'free-an', limited: false })
+      expect((await again('events')).j).toMatchObject({ limited: false })
+      expect((await again('events')).j.events).toHaveLength(2)
+      expect((await again('shots', { event: wed })).status).toBe(404)
+      // Khách không bị biến thành nhân viên qua đường sửa tài khoản.
+      await owner('accounts', { action: 'create', name: 'khach', password: 'matkhau88', events: [event] })
+      await owner('accounts', { action: 'update', name: 'khach', staff: true, limited: false })
+      expect((await owner('accounts')).j.accounts.find((x: any) => x.name === 'khach')).toMatchObject({ staff: false, events: [{ id: event }] })
     })
   })
 })

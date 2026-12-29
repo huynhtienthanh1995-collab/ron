@@ -19,10 +19,15 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .wide{max-width:1080px}
 .grid{list-style:none;margin:24px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .grid a{display:block;border-radius:8px;background:#222;color:#b8b8b8;text-decoration:none;overflow:hidden;font-size:14px;padding-bottom:6px}
+/* Album: ảnh giữ nguyên tỉ lệ, xếp sát thành hàng cao bằng nhau nên không có khoảng trống. Bỏ lớp "rows" là về lưới ô đều như cũ. */
+.grid.rows{display:flex;flex-wrap:wrap;gap:6px;--h:min((100vw - 40px)/3,190px)}.grid.rows.tall{--h:min((100vw - 40px)*.74,240px)}.grid.rows::after{content:"";flex:10000 1 0}
+.grid.rows li{flex:var(--r) 1 calc(var(--r)*var(--h));min-width:0}.grid.rows a{border-radius:6px}.grid.rows img{aspect-ratio:var(--r)}
+.grid.notime a{padding:0}.grid.notime img{margin:0}.grid.rows a{font-size:12px;white-space:nowrap}
 .grid a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .grid img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#1a1a1a;margin-bottom:6px}
 .two+.tip,.save .tip{margin-top:10px}.two{display:flex;gap:10px}.two .btn{margin-top:0}.grid li{position:relative}.picking label{position:absolute;inset:0;cursor:pointer;border-radius:8px}.picking input{position:absolute;opacity:0}.picking label span{position:absolute;top:8px;left:8px;width:30px;height:30px;border-radius:8px;border:2px solid #fff;background:rgba(0,0,0,.6)}
 .picking input:checked~span{background:var(--accent)}.picking input:checked~span::after{content:"";position:absolute;left:9px;top:3px;width:7px;height:14px;border:solid var(--ink);border-width:0 3px 3px 0;transform:rotate(45deg)}.picking label:has(:checked){box-shadow:inset 0 0 0 4px var(--accent)}.picking label:has(:focus-visible){outline:3px solid #fff;outline-offset:2px}
+.news{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:3;min-height:48px;padding:10px 20px;border:0;border-radius:99px;background:#fff;color:#111;font:inherit;font-weight:600;cursor:pointer;box-shadow:0 4px 20px rgba(0,0,0,.5);white-space:nowrap}.news:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}body:has(#grid){overflow-anchor:none}
 .bar{position:fixed;inset:auto 0 0;z-index:2;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#222;border-top:1px solid #444}.bar p{flex:1 1 100%;text-align:center;color:#fff}.bar .btn{width:auto;margin:0;min-height:48px}.bar .btn:disabled{opacity:.45;cursor:default}.bar .red{color:#ff9d8f}.bar form,.bar .save{flex:1 1 100%;max-width:420px;margin:0 auto;text-align:left}.bar .save{text-align:center}.bar form .btn,.bar .save .btn{width:100%;margin:10px 0 0}.bar input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}body:has(.bar) .wrap{padding-bottom:220px}
 .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:24px}.pager .btn{width:auto;margin:0}
 .all{max-width:420px;margin:16px auto 0}.all form{margin-top:14px;text-align:left}.all input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}.all .main{margin:12px 0 0;text-align:center}.all #say{margin-top:12px}
@@ -41,7 +46,10 @@ export const shell = (title, accent, body, script = '', wide = false) => `<!doct
 <title>${esc(title)}</title><style>:root{--accent:${accent};--ink:${inkOn(accent)}}
 ${CSS}</style></head><body><div class="wrap${wide ? ' wide' : ''}">${body}</div>${script}</body></html>`
 
-export const messagePage = (title, text) => shell(title, '#e8505b', `<h1>${esc(title)}</h1><p>${esc(text)}</p>`)
+export const messagePage = (title, text, script = '') => shell(title, '#e8505b', `<h1>${esc(title)}</h1><p>${esc(text)}</p>`, script)
+
+/** Album chưa có gì: chờ ảnh đầu tiên rồi mở lại trang. */
+export const waitScript = (id, nonce) => `<script nonce="${nonce}">(${newsClient})(${JSON.stringify(id)})</script>`
 
 function label(name) {
   if (name.startsWith('goc.')) return 'Tải ảnh gốc'
@@ -57,14 +65,189 @@ export function eventPage(e, nonce) {
     const d = new Date(t + 7 * 3600000).toISOString()
     return `${d.slice(11, 16)} ngày ${d.slice(8, 10)}/${d.slice(5, 7)}`
   }
+  const short = (t) => time(t).replace(' ngày', '')
   const title = e.title || 'Album sự kiện'
-  const link = (p, text) => `<a class="btn plain" href="/e/${e.id}?p=${p}">${text}</a>`
-  const grid = e.items.map((x) => `<li><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${time(x.at)}</a></li>`).join('')
-  const pager = e.pages > 1 ? `<nav class="pager" aria-label="Chuyển trang">${e.page > 1 ? link(e.page - 1, 'Mới hơn') : ''}<span>Trang ${e.page}/${e.pages}</span>${e.page < e.pages ? link(e.page + 1, 'Cũ hơn') : ''}</nav>` : ''
+  const grid = e.items.map((x) => `<li style="--r:${x.r}"><a href="/a/${x.id}"><img src="/a/${x.id}/${x.pic}" loading="lazy" alt="Ảnh chụp lúc ${time(x.at)}">${e.time ? short(x.at) : ''}</a></li>`).join('')
+  // Cuộn gần tới cuối là trang tự tải thêm (newsClient). Nút này để bấm khi mạng yếu hoặc trình duyệt không chạy được mã.
+  const pager = `<nav class="pager" id="rest" aria-label="Xem thêm"${e.items.length < e.total ? '' : ' hidden'}><a class="btn plain" id="more" href="/e/${e.id}?n=${e.items.length + e.step}">Xem thêm ảnh</a></nav>`
   const body = `<h1>${esc(title)}</h1>${
-    e.total ? `<p>${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? FACE : ''}${e.download ? all(e.up) : ''}<ul class="grid" id="grid">${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Hãy mở lại sau ít phút.</p>'
+    e.total ? `<p><span id="total">${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}</span>. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? FACE : ''}${e.download ? all(e.up) : ''}<ul class="grid rows${e.up ? '' : ' tall'}${e.time ? '' : ' notime'}" id="grid" data-mark="${e.mark}" data-shown="${e.shown}" data-step="${e.step}"${e.up ? ' data-up' : ''}>${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>'
   }`
-  return shell(title, e.accent, body, [e.download && allClient, e.faces && faceClient].filter(Boolean).map((f) => `<script nonce="${nonce}">{const d=(${device})();(${f})(${JSON.stringify(e.id)}, d, (${saveKit})(d))}</script>`).join(''), true)
+  return shell(title, e.accent, body, [e.download && allClient, e.faces && faceClient].filter(Boolean).map((f) => `<script nonce="${nonce}">{const d=(${device})();(${f})(${JSON.stringify(e.id)}, d, (${saveKit})(d))}</script>`).join('') + waitScript(e.id, nonce), true)
+}
+
+/**
+ * Trang album đang mở tự thêm ảnh mới, chỉ đổi đúng các ô trong lưới: chỗ đang xem, ảnh đang chọn, ô mật khẩu và kết quả
+ * tìm theo khuôn mặt giữ nguyên. Chạy trên máy của khách.
+ */
+function newsClient(id) {
+  const grid = document.getElementById('grid')
+  const started = Date.now()
+  let mark = grid ? grid.dataset.mark : ''
+  let total = grid ? parseInt(document.getElementById('total').textContent, 10) : 0
+  const up = Boolean(grid) && 'up' in grid.dataset
+  /** Dấu của phần đang hiện: máy chủ thấy còn khớp thì chỉ gửi phần thêm. */
+  let shown = grid ? grid.dataset.shown : ''
+  const step = grid ? Number(grid.dataset.step) : 0
+  const idOf = (li) => li.querySelector('a').pathname.split('/').pop()
+  const time = (t) => {
+    const d = new Date(t + 7 * 3600000).toISOString()
+    return d.slice(11, 16) + ' ngày ' + d.slice(8, 10) + '/' + d.slice(5, 7)
+  }
+  function tile(x) {
+    const a = document.createElement('a')
+    a.href = '/a/' + x.id
+    const img = document.createElement('img')
+    img.loading = 'lazy'
+    img.src = '/a/' + x.id + '/' + x.pic
+    img.alt = 'Ảnh chụp lúc ' + time(x.at)
+    a.append(img, grid.classList.contains('notime') ? '' : time(x.at).replace(' ngày', ''))
+    const li = document.createElement('li')
+    li.style.setProperty('--r', x.r)
+    li.append(a)
+    return li
+  }
+
+  // ---- Nút báo có ảnh mới, khi ảnh nằm ngoài màn hình hoặc chưa tải tới ----
+  const pill = document.createElement('button')
+  pill.className = 'news'
+  pill.hidden = true
+  const live = document.createElement('p')
+  live.className = 'sr'
+  live.setAttribute('role', 'status')
+  document.body.append(pill, live)
+  const fresh = new Set()
+  /** Ảnh mới nằm ở cuối album mà khách chưa cuộn tới. */
+  let away = 0
+  function tell() {
+    const n = fresh.size + away
+    pill.hidden = !n
+    pill.textContent = 'Có ' + n + (up ? ' ảnh mới' : ' lượt chụp mới')
+  }
+  const seen = 'IntersectionObserver' in window ? new IntersectionObserver((list) => {
+    for (const x of list) if (x.isIntersecting) {
+      seen.unobserve(x.target)
+      fresh.delete(x.target)
+    }
+    tell()
+  }, { threshold: 0.5 }) : null
+  const go = (li) => li && li.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })
+  pill.onclick = async () => {
+    const li = [...fresh].find((x) => x.isConnected)
+    if (li) return go(li)
+    const n = away
+    if (await ask(Infinity)) go(grid.children[Math.max(0, grid.children.length - n)])
+  }
+
+  /** j: { from, items, total, v, shown }. from > 0 là chỉ thêm vào cuối; `news` là lần hỏi ảnh mới, không phải cuộn xem thêm. */
+  function merge(j, news) {
+    const old = new Map([...grid.children].map((li) => [idOf(li), li]))
+    const more = j.total - total
+    // Khách đang xem phía dưới: giữ yên ảnh đang nhìn, dù phía trên có thêm ảnh.
+    const anchor = grid.getBoundingClientRect().top < 0 ? [...grid.children].find((li) => li.getBoundingClientRect().bottom > 0) : null
+    const top = anchor ? anchor.getBoundingClientRect().top : 0
+    const added = []
+    if (j.from) grid.append(...j.items.filter((x) => !old.has(x.id)).map((x) => {
+      added.push(tile(x))
+      return added.at(-1)
+    }))
+    else {
+      const want = new Set(j.items.map((x) => x.id))
+      for (const [k, li] of old) if (!want.has(k)) {
+        fresh.delete(li)
+        li.remove()
+      }
+      j.items.forEach((x, i) => {
+        let li = old.get(x.id)
+        if (!li) {
+          li = tile(x)
+          added.push(li)
+        }
+        if (grid.children[i] !== li) grid.insertBefore(li, grid.children[i] || null)
+      })
+      if (anchor && anchor.isConnected) scrollBy(0, anchor.getBoundingClientRect().top - top)
+    }
+    document.getElementById('total').textContent = j.total + (up ? ' ảnh' : ' lượt chụp')
+    if (added.length) {
+      for (const li of added) if (seen && news) {
+        fresh.add(li)
+        seen.observe(li)
+      }
+      document.dispatchEvent(new Event('anh-moi'))
+    }
+    away = Math.min(j.total - grid.children.length, Math.max(0, away + (news ? more - added.length : 0)))
+    if (more > 0) live.textContent = 'Có thêm ' + more + (up ? ' ảnh mới.' : ' lượt chụp mới.')
+    // Đợi trình duyệt xem ảnh mới có nằm trong màn hình không rồi mới hiện nút.
+    if (seen) setTimeout(tell, 300)
+    else tell()
+    mark = j.v
+    total = j.total
+    shown = j.shown
+    $rest.hidden = grid.children.length >= total
+    // Mở xem một ảnh rồi quay lại thì trang có đủ chừng này ảnh, nên về đúng chỗ đang xem.
+    if (grid.children.length > step) history.replaceState(history.state, '', '/e/' + id + '?n=' + grid.children.length + location.hash)
+    watch()
+  }
+
+  // ---- Hỏi máy chủ: ảnh mới, và phần tiếp theo khi cuộn gần tới cuối. Lần lượt từng việc một. ----
+  const $rest = document.getElementById('rest')
+  const $more = document.getElementById('more')
+  let line = Promise.resolve()
+  /** more: cần thêm mấy ảnh ở cuối, Infinity là tất cả. Trả về false khi mất mạng. */
+  const ask = (more) => (line = line.then(() => load(more)))
+  async function load(want) {
+    const n = grid ? grid.children.length : 0
+    const more = Math.min(want, Math.max(0, total - n))
+    if (want && !more) return true
+    if (more) $more.textContent = 'Đang tải thêm…'
+    try {
+      const r = await fetch('/e/' + id + '/moi?n=' + n + '&t=' + total + '&v=' + mark + '&s=' + shown + (more ? '&more=' + more : ''), { cache: 'no-store' })
+      if (r.status === 410) return location.reload()
+      if (more && r.status !== 200) throw new Error()
+      if (r.status === 200) {
+        const j = await r.json()
+        // Ảnh đầu tiên, hoặc album vừa hết ảnh: mở lại trang để có đủ các nút.
+        if (grid ? !j.total : j.total) return location.reload()
+        if (grid) merge(j, !more)
+        else mark = j.v
+      } else if (grid) watch()
+      if (more) $more.textContent = 'Xem thêm ảnh'
+      return true
+    } catch (e) {
+      // Mất mạng: lần hỏi sau, hoặc khách bấm nút, thì tải tiếp.
+      if (more) $more.textContent = 'Mạng yếu, bấm để tải tiếp'
+      return false
+    }
+  }
+  const near = grid && 'IntersectionObserver' in window ? new IntersectionObserver((list) => list.some((x) => x.isIntersecting) && ask(step), { rootMargin: '1500px 0px' }) : null
+  /** Theo dõi lại từ đầu, để nút vẫn còn gần màn hình thì tải tiếp luôn. */
+  function watch() {
+    if (!near) return
+    near.disconnect()
+    if (!$rest.hidden) near.observe($rest)
+  }
+  if (grid) {
+    // Nút "Chọn tất cả" cần đủ ảnh.
+    grid.all = () => ask(Infinity)
+    $more.onclick = (e) => {
+      e.preventDefault()
+      ask(step)
+    }
+    watch()
+  }
+
+  let timer = 0
+  async function check() {
+    clearTimeout(timer)
+    if (document.hidden) return
+    await ask(0)
+    clearTimeout(timer)
+    // Hỏi dày lúc đầu, thưa dần khi để trang mở lâu.
+    const open = Date.now() - started
+    timer = setTimeout(check, (open < 900000 ? 10000 : open < 7200000 ? 30000 : 120000) * (0.85 + Math.random() * 0.3))
+  }
+  document.addEventListener('visibilitychange', check)
+  timer = setTimeout(check, 10000)
 }
 
 /** Tìm ảnh theo khuôn mặt. Phải đồng ý thì mới chọn được ảnh; báo rõ đây là dữ liệu nhạy cảm. */
@@ -242,7 +425,8 @@ function faceClient(id, _device, { saver, cancel }) {
     const h2 = document.createElement('h2')
     h2.textContent = title + ' (' + items.length + ')'
     const ul = document.createElement('ul')
-    ul.className = 'grid'
+    const clock = !document.querySelector('#grid.notime')
+    ul.className = clock ? 'grid' : 'grid notime'
     for (const x of items) {
       const a = document.createElement('a')
       a.href = '/a/' + x.id
@@ -250,7 +434,7 @@ function faceClient(id, _device, { saver, cancel }) {
       img.src = '/a/' + x.id + '/' + x.pic
       img.loading = 'lazy'
       img.alt = 'Ảnh chụp lúc ' + time(x.at)
-      a.append(img, time(x.at))
+      a.append(img, clock ? time(x.at) : '')
       const li = document.createElement('li')
       const tick = document.createElement('label')
       const check = Object.assign(document.createElement('input'), { type: 'checkbox', checked: x.on, onchange: () => {
@@ -312,7 +496,7 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
   const size = (b) => (b >= 1e9 ? (b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB')
   const up = 'up' in $('all').dataset
   const unit = up ? ' ảnh' : ' lượt chụp'
-  /** Giữ trong thẻ này: chìa khoá tạm và các ảnh đang chọn, để chuyển trang không phải làm lại. */
+  /** Giữ trong thẻ này: chìa khoá tạm và các ảnh đang chọn, để mở ảnh rồi quay lại không phải làm lại. */
   const store = (name, value) => {
     try {
       if (value === undefined) return sessionStorage.getItem(name + id) || ''
@@ -440,9 +624,21 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
     const n = picked.size
     const page = boxes()
     const away = n - page.filter((x) => x.checked).length
-    text.textContent = n ? 'Đã chọn ' + n + unit + (away ? ', trong đó ' + away + ' ở trang khác' : '') : 'Bấm vào ảnh để chọn, bấm lần nữa để bỏ chọn'
+    text.textContent = n ? 'Đã chọn ' + n + unit + (away ? ', trong đó ' + away + ' chưa hiện ra' : '') : 'Bấm vào ảnh để chọn, bấm lần nữa để bỏ chọn'
+    const every = button('Chọn tất cả', 'plain', async () => {
+      every.disabled = true
+      if (!$('rest').hidden) say('Đang tải hết ảnh…')
+      const ok = await grid.all()
+      // Trong lúc chờ, khách có thể đã bấm Xong, Tải về hoặc Xoá.
+      if (!bar || !bar.querySelector('[data-every]')) return
+      if (ok) {
+        boxes().forEach((x) => picked.add(x.value))
+        mark()
+      } else fail(new TypeError())
+    }, $('rest').hidden && page.every((x) => x.checked))
+    every.dataset.every = ''
     bar.replaceChildren(text, button('Tải về', 'main', () => withKey(download), !n), ...(up ? [button('Xoá', 'plain red', sure, !n)] : []),
-      button('Chọn cả trang', 'plain', () => { page.forEach((x) => picked.add(x.value)); mark() }, page.every((x) => x.checked)),
+      every,
       button('Bỏ chọn hết', 'plain', () => { picked.clear(); mark() }, !n), button('Xong', 'plain', stop))
   }
   function choose() {
@@ -454,7 +650,13 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
     document.body.append(bar)
     grid.classList.add('picking')
     $('pick').textContent = 'Thôi chọn'
+    dress()
+    mark()
+  }
+  /** Thêm ô chọn cho các ảnh chưa có. */
+  function dress() {
     for (const li of grid.children) {
+      if (li.querySelector('label')) continue
       const label = document.createElement('label')
       const tick = Object.assign(document.createElement('input'), { type: 'checkbox', value: li.querySelector('a').pathname.split('/').pop() })
       tick.onchange = () => {
@@ -463,11 +665,17 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
         mark()
       }
       tick.setAttribute('aria-label', 'Chọn ' + li.querySelector('img').alt)
+      tick.checked = picked.has(tick.value)
       label.append(tick, document.createElement('span'))
       li.append(label)
     }
-    mark()
   }
+  // Có ảnh mới trong lúc đang chọn. Chỉ vẽ lại thanh khi nó không đang hỏi mật khẩu, xác nhận xoá hay tải ảnh.
+  document.addEventListener('anh-moi', () => {
+    if (!bar) return
+    dress()
+    if (bar.querySelector('[data-every]')) draw()
+  })
   async function download() {
     say('Đang chuẩn bị…')
     const n = picked.size
@@ -475,6 +683,7 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
     if (!bar) return
     if (!r.parts.length) return fail(new Error('Các ảnh đã chọn không còn trong album.'))
     const back = button('Quay lại', 'plain', draw)
+    const lack = n - r.parts.reduce((s, p) => s + p.shots, 0)
     // Điện thoại: lưu thẳng từng ảnh vào máy. Nhiều quá, hoặc iPhone không mở được bảng chia sẻ, thì dùng file zip.
     const items = r.items.filter((x) => x.files.length)
     if (items.length === n && (phone ? n <= 60 && (!ios || canShare) : n === 1)) {
@@ -482,7 +691,7 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
       return bar.replaceChildren(saver(items, ios ? 'Ảnh sẽ được lưu vào ứng dụng Ảnh.' : 'Ảnh được tải thẳng về máy, không nén.').box, back)
     }
     bar.replaceChildren(text, ...links(r.parts, r.pick), back)
-    say(about(r.parts))
+    say((lack > 0 ? lack + unit + ' chưa có trong file tải, vì ảnh gốc đang được đưa lên hoặc ảnh vừa bị xoá. ' : '') + about(r.parts))
   }
   function sure() {
     const n = picked.size
@@ -498,12 +707,12 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
     say('Đang xoá…')
     await post('/trash', { key, ids: [...picked] })
     stop()
-    // Vẽ lại cả trang, để số ảnh, số trang và kết quả tìm theo khuôn mặt đều đúng.
+    // Vẽ lại cả trang, để số ảnh và kết quả tìm theo khuôn mặt đều đúng.
     location.reload()
   }
   $('pick').onclick = () => (bar ? stop() : choose())
   try {
-    // Vừa chuyển trang trong lúc đang chọn.
+    // Vừa mở lại trang trong lúc đang chọn.
     const old = JSON.parse(store('chon-') || 'null')
     if (Array.isArray(old)) {
       picked = new Set(old)
@@ -514,7 +723,7 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
   }
 }
 
-/** a: { id, title, accent, ready, total, fresh, endsAt }. Chưa có ảnh nào thì trang tự chờ. */
+/** a: { id, title, accent, ready, view, preview, total, fresh, endsAt }. Chưa có ảnh nào thì trang tự chờ. */
 export function albumPage(a, nonce) {
   const src = (f) => `/a/${a.id}/${f}`
   const title = a.title || 'Ảnh của bạn'
@@ -530,7 +739,9 @@ export function albumPage(a, nonce) {
 <button class="btn plain" id="send" hidden>Gửi qua Zalo / chia sẻ</button>
 <p class="tip" id="tip" role="status">${a.view ? 'Bấm nút để lưu ảnh gốc, giữ nguyên chất lượng.' : 'Có thể nhấn giữ từng ảnh để lưu.'}</p>${figures}
 ${missing ? '<p class="wait" role="status">Đang đưa thêm ảnh lên, trang tự cập nhật.</p>' : ''}`
-      : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
+      : a.preview
+        ? `<figure><img src="${src(a.view)}" alt="Ảnh xem trước"></figure><p class="wait" id="tip" role="status">Ảnh gốc đang được đưa lên. Nút lưu ảnh sẽ tự hiện, bạn cứ để nguyên trang này.</p>`
+        : `<div class="dot"></div><p id="tip" role="status">Ảnh đang được đưa lên. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>`
   }${until && a.ready.length ? `<p class="foot">Ảnh được giữ đến ngày ${until}. Hãy lưu về máy trước ngày đó.</p>` : ''}</div>`
   return shell(title, a.accent, body, `<script nonce="${nonce}">(${client})(${JSON.stringify(a.id)}, (${device})())</script>`)
 }

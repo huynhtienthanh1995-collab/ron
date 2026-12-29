@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sony, Panasonic, Canon, Leica và máy ảnh PTP chuẩn: cắm vào là điện thoại hỏi mở app này. -->
+<resources>
+  <usb-device vendor-id="1356" />
+  <usb-device vendor-id="1242" />
+  <usb-device vendor-id="1193" />
+  <usb-device vendor-id="6808" />
+  <usb-device class="6" subclass="1" protocol="1" />
+</resources>

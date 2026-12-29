@@ -102,7 +102,8 @@ export function createApp(opts) {
     // Ảnh của công ty mua phần mềm không hiện ở đây: chủ phần mềm mở từ trang quản lý, có ghi nhật ký cho công ty đó.
     hidden: (email) => Boolean(companies.orgOf(email)),
     boothName: (email, machine) => remote.nameOf(email, machine) || email || 'Ảnh tải lên',
-    guestUrl: () => cfg.guestUrl ?? ''
+    guestUrl: () => cfg.guestUrl ?? '',
+    appDir: opts.appDir
   })
   const overQuota = (email) => {
     const org = companies.orgOf(email)
