@@ -284,8 +284,16 @@ try {
   // Đổi Wi-Fi sang di động rồi quay lại: ảnh vẫn lên, app không văng.
   adb('shell', 'svc', 'wifi', 'disable')
   await queue(4)
-  await arrive(6)
+  // Mạng di động của máy ảo có lúc không ra được ngoài. Hỏi bằng lệnh nc của chính máy ảo để biết lỗi là của máy ảo hay của app.
+  let mobile = false
+  for (let i = 0; i < 10 && !mobile; i++) {
+    await sleep(2000)
+    mobile = adb('shell', `echo | nc -w 3 10.0.2.2 ${port} > /dev/null 2>&1 && echo thong || true`).includes('thong')
+  }
+  console.log(`mạng di động của máy ảo: ${mobile ? 'thông' : 'không ra được, chỉ thử lúc Wi-Fi có lại'}`)
+  if (mobile) await arrive(6)
   adb('shell', 'svc', 'wifi', 'enable')
+  await arrive(6)
   await queue(5)
   await arrive(7)
 
