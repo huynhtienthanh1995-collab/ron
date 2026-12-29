@@ -1,7 +1,7 @@
 {
- "id": "2026-12-29-khach-hang",
+ "id": "2026-12-29-drive-tu-doi",
  "server": {
-  "commit": "b875c03486b605dc307795f1e08856b7be987a1e",
+  "commit": "92769a57e9d75d1cdef1ea0f8185ec0d503de121",
   "files": {
    "Dockerfile": "8a8e4bbc473464995407f827151853df4e339739c224e6b60e1c1f98adcdfc80",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -26,10 +26,10 @@
    "albums.mjs": "7f43f0251226f7b0feac9fd07c4ab2ddcd944de8c0d919e38f956bb55a8e764b",
    "app-android.apk": "9a6988819ebc4bd143e3ff46d52ed3f089bce9667d3ac096d40b1fa9aae1ec77",
    "app-android.json": "62b83a3cdc9c2a8af3e555dd6c45c5018480c484761f6b0eac9c4db09b3f6079",
-   "app.mjs": "300fb4cc842d79f29ab8f56488e51838e0d0596cc1bd8f3f6ad8743c0e34f226",
+   "app.mjs": "11a63c5f3b45511da6baf4c2ef000f1a9dcaad6b9c16523748efb3e1625aef08",
    "camera-client.mjs": "cc3f5b40549e93fb46ef0c54e8c4e8a344aef181b45c172f748a9671c06b4c52",
    "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
-   "drive.mjs": "251e85256ab1d896ba75fa956ae1b70d6312993fc06ee8a34e7464781b9a4dc3",
+   "drive.mjs": "369e9bdc60a2bcbe3de6d95cd9522d92d562962035051d715a4257facd57402e",
    "face-detect.onnx": "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
    "face-embed.onnx": "a97cf0092e92f9a882a42c3ea4c0e5135186a9fe2bfc403dd8c6cb772f5340fd",
    "face-engine.mjs": "bb53f6de38a2d24162854f0a42b326865815050e7386ccf85bbd7b1a0618685e",
@@ -41,7 +41,7 @@
    "index.mjs": "9498aabd2dbd83d2ceeb47bd53e55ad1d5d83fc456720c5a2c971b12e24ab73e",
    "package-lock.json": "3ec2e526b21a78e4a1b13920048f765320aa48fd4d254dd21a5a3e327d090c78",
    "package.json": "2f944e22543ffdc98d62f05470219fa567303e659bff14674f5f2ab9f97532d8",
-   "photos-page.mjs": "9736d77bae6dcdaa60d31fbcb819a8248d1a4faf0cf6c4c5576b5a77882e5162",
+   "photos-page.mjs": "ecf2fd525a0b9da93d37d9156e3406ad67e4d02028a364769ca6d44114240ac8",
    "photos.mjs": "e6e8da9ad1cdcd652be15e14ea6b4bde553f9f51f09107b0eafb0a81d0f42305",
    "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
    "remote.mjs": "e3ec59ad8d5e6441fdb62e7260e3cb4dd621cad6087488ce28c91cd1bd9843b0",
