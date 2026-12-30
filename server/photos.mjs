@@ -32,8 +32,10 @@ const cleanName = (v) => String(v ?? '').trim().toLowerCase().slice(0, 60)
  * opts: db, now(), albums, hashPw(), pwOk(), readBody(), ownerOk(mật khẩu), ownerMark() đổi khi mật khẩu quản lý đổi,
  * hidden(email) tài khoản booth không hiện ở đây, boothName(email, machine), guestUrl().
  */
-export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl, appDir = import.meta.dirname }) {
+export function createPhotos({ db, now, albums, faces, drive, calm, hashPw, pwOk, readBody, ownerOk, ownerMark, hidden, boothName, guestUrl, appDir = import.meta.dirname }) {
   const data = (db.data.photos ??= { accounts: {}, owner: [] })
+  /** Khách hàng có nhiều sự kiện: { mã: { name, createdAt } }. Mã khó đoán vì là link chung /k/<mã>. */
+  const customers = (data.customers ??= {})
   const { accounts } = data
   const account = (name) => (Object.hasOwn(accounts, name) ? accounts[name] : null)
   const lockout = createLockout({ now })
@@ -94,8 +96,9 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
 
   const info = (id, who) => {
     const s = albums.summary(id)
-    const { email, machine, ...rest } = s
-    const e = { ...rest, link: `${guestUrl()}/e/${id}` }
+    const { email, machine, customer, ...rest } = s
+    // Link chung mở được mọi sự kiện của khách hàng, nên chỉ người quản lý mọi sự kiện tự tạo mới thấy.
+    const e = { ...rest, ...(who.owner || (who.staff && !who.limited) ? { customer: customerView(customer) } : {}), link: `${guestUrl()}/e/${id}` }
     return who.owner ? { ...e, booth: boothName(email, machine) } : e
   }
   const accountView = ([name, a]) => ({ name, staff: a.role === 'staff', limited: a.limited === true, createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
@@ -136,6 +139,20 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
     return [200, { ok: true }]
   }
 
+  const customerName = (id) => (Object.hasOwn(customers, id) ? customers[id].name : '')
+  const customerView = (id) => (customerName(id) ? { id, name: customerName(id), link: `${guestUrl()}/k/${id}` } : undefined)
+  const sameName = (a, b) => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase()
+  /** Mã của khách hàng tên này, chưa có thì tạo. Tên trống thì trả về chuỗi trống. */
+  function customerId(v) {
+    const name = cleanTitle(v)
+    if (!name) return ''
+    const old = Object.keys(customers).find((id) => sameName(customers[id].name, name))
+    if (old) return old
+    const id = crypto.randomBytes(16).toString('base64url')
+    customers[id] = { name, createdAt: now() }
+    db.save()
+    return id
+  }
   const cleanTitle = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 150)
   const api = {
     async 'POST logout'(_b, who) {
@@ -146,14 +163,15 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
     },
     async 'GET events'(_b, who) {
       const ids = who.owner || (who.staff && !who.limited) ? albums.events().filter((e) => (who.staff ? e.up : !hidden(e.email))).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
-      const events = ids.map((id) => info(id, who)).sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
-      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}) }]
+      const canDrive = who.owner || (who.staff && !who.limited)
+      const events = ids.map((id) => ({ ...info(id, who), ...(canDrive ? { drive: drive.brief(id), faces: faces.ready(id) } : {}) })).sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
+      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}), ...(canDrive ? { driveReady: drive.ready(), driveKind: drive.kind() } : {}), ...(who.owner ? { calm: { ...calm.look(), scan: faces.busy() } } : {}) }]
     },
     async 'POST shots'(b, who) {
       const id = open(who, b.event)
       if (!id) return NO_EVENT
       const day = /^\d{4}-\d\d-\d\d$/.test(b.day) ? b.day : ''
-      return [200, { event: info(id, who), faces: faces.info(id), ...(await albums.shots(id, { day, skip: Math.max(0, Math.floor(Number(b.skip)) || 0) })) }]
+      return [200, { event: info(id, who), faces: faces.info(id), ...(who.owner || (who.staff && !who.limited) ? { drive: drive.info(id) } : {}), ...(await albums.shots(id, { day, skip: Math.max(0, Math.floor(Number(b.skip)) || 0) })) }]
     },
     /** Tạo link tải tạm: trình duyệt tải file lớn bằng link thường nên không gửi kèm được phiên đăng nhập. */
     async 'POST zip'(b, who) {
@@ -180,11 +198,11 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
       }
       const title = cleanTitle(b.title)
       if (b.action !== 'remove' && !title) return [400, { error: 'Hãy đặt tên sự kiện.' }]
-      if (b.action === 'create') return [200, { id: albums.createEvent(title) }]
+      if (b.action === 'create') return [200, { id: albums.createEvent(title, customerId(b.customer)) }]
       const id = open(who, b.event)
       if (!id) return NO_EVENT
       if (b.action === 'remove') return albums.removeEvent(id)
-      return albums.renameEvent(id, title) ? [200, { ok: true }] : [409, { error: 'Tên sự kiện này do booth đặt, hãy đổi trên booth.' }]
+      return albums.renameEvent(id, title, b.customer === undefined ? undefined : customerId(b.customer)) ? [200, { ok: true }] : [409, { error: 'Tên sự kiện này do booth đặt, hãy đổi trên booth.' }]
     },
     /** Mật khẩu để khách tải tất cả và xoá ảnh trong link album. */
     async 'POST password'(b, who) {
@@ -199,12 +217,43 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
       const id = open(who, b.event)
       return id ? albums.uploadStart(id, b) : NO_EVENT
     },
+    /** Lấy ảnh từ link thư mục Google Drive, chạy ở nền trên máy chủ. */
+    async 'POST drive'(b, who) {
+      if (who.limited) return LIMITED
+      const id = open(who, b.event)
+      if (!id) return NO_EVENT
+      if (!isUp(id)) return [409, { error: 'Chỉ lấy ảnh vào được sự kiện bạn tự tạo.' }]
+      return b.action === 'stop' ? drive.stop(id) : drive.start(id, b.links ?? b.link)
+    },
+    /** Dán nhiều link: mỗi link một sự kiện, hoặc gộp vào một sự kiện có tên `title`. */
+    async 'POST drive-many'(b, who) {
+      return who.limited ? LIMITED : drive.many(b.links, cleanTitle(b.title), customerId(b.customer))
+    },
+    async 'POST customer'(b, who) {
+      if (who.limited) return LIMITED
+      const [id, name] = [String(b.id ?? ''), cleanTitle(b.name)]
+      if (!customerName(id)) return [404, { error: 'Không tìm thấy khách hàng này.' }]
+      if (!name) return [400, { error: 'Hãy nhập tên khách hàng.' }]
+      if (Object.keys(customers).some((x) => x !== id && sameName(customers[x].name, name))) return [409, { error: 'Đã có khách hàng tên này.' }]
+      customers[id].name = name
+      db.save()
+      return [200, { ok: true }]
+    },
     async 'POST trash'(b, who) {
       const id = open(who, b.event)
       return id ? [200, { count: albums.trash(id, idList(b.ids)) }] : NO_EVENT
     }
   }
   const ownerApi = {
+    /** Tạm dừng hoặc chạy tiếp mọi việc chạy nền: tải Google Drive và quét khuôn mặt. */
+    async 'POST calm'(b) {
+      calm.hold(b.hold === true)
+      if (b.hold !== true) faces.kick()
+      return [200, { ok: true }]
+    },
+    async 'POST drive-key'(b) {
+      return drive.saveKey(b.key)
+    },
     /** Bật hoặc tắt tìm theo khuôn mặt. Bật cần xác nhận khách trong ảnh đã được báo và đồng ý. */
     async 'POST faces'(b, who) {
       const id = open(who, b.event)
@@ -230,6 +279,9 @@ export function createPhotos({ db, now, albums, faces, hashPw, pwOk, readBody, o
   }
 
   return {
+    customerName,
+    session,
+    login,
     owns: (p) => p === '/anh' || p === '/anh/zip' || p === '/anh/app.json' || p === '/anh/app.apk' || p.startsWith('/api/photos/'),
     async handle(req, res, url, send) {
       res.setHeader('cache-control', 'no-store')

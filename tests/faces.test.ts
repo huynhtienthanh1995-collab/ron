@@ -24,6 +24,7 @@ let scanned: string[] = []
 let during: () => unknown = () => {}
 let scores: Record<string, number> = {}
 let problem = ''
+let heat: number | null = null
 const faceRunner = {
   async run(job: Job) {
     await during()
@@ -64,9 +65,10 @@ const turn = (on: boolean, agreed = true) => api('faces', { event, on, agreed })
 
 beforeEach(async () => {
   t = Date.parse('2026-12-25T03:00:00Z')
+  heat = null
   ;[scanned, scores, problem, during] = [[], {}, '', () => {}]
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-mat-'))
-  app = createApp({ dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => 1e12, guestHosts: ['san.ron.vn'], sendMail: async () => {}, faceRunner })
+  app = createApp({ dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => 1e12, guestHosts: ['san.ron.vn'], sendMail: async () => {}, cpuTemp: () => heat, faceRunner })
   srv = await listen(app, 0)
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
   owner = (await api('login', { name: 'admin', password: 'admin12345' })).j.token
@@ -85,6 +87,15 @@ describe('tìm ảnh theo khuôn mặt', () => {
     expect(scanned).toEqual([])
     expect((await call(`/e/${event}`)).j).not.toContain('Tìm ảnh có mặt bạn')
     expect((await selfie()).status).toBe(404)
+  })
+
+  it('NAS đang nóng thì chưa quét, khách vẫn tìm được', async () => {
+    heat = 85
+    await turn(true)
+    await settle()
+    expect(scanned).toEqual([])
+    expect((await api('events')).j.calm).toMatchObject({ hot: true, temp: 85 })
+    expect((await selfie()).status).toBe(200)
   })
 
   it('chỉ tài khoản chính bật được, phải xác nhận khách đồng ý', async () => {
@@ -171,5 +182,59 @@ describe('tìm ảnh theo khuôn mặt', () => {
     fs.writeFileSync(file, "process.on('message', (m) => process.send({ out: m.n * 2 })); process.send({ ready: true })")
     expect(await Promise.all([runner.run({ n: 1 }), runner.run({ n: 2 })])).toEqual([2, 4])
     runner.stop()
+  })
+
+  it('link chung của khách hàng: thấy mọi sự kiện của họ, selfie một lần chỉ tìm trong các sự kiện đang bật', async () => {
+    await api('event', { action: 'rename', event, title: 'Cưới', customer: 'Công ty ABC' })
+    const first = event
+    const second = (await api('event', { action: 'create', title: 'Tiệc', customer: 'công ty abc' })).j.id
+    const other = (await api('event', { action: 'create', title: 'Người khác', customer: 'XYZ' })).j.id
+    event = second
+    const b = await upload('d.jpg')
+    event = other
+    const c = await upload('e.jpg')
+    event = first
+    scores = { [shots[0]]: 0.9, [b]: 0.8, [c]: 0.9 }
+    const list = (await api('events')).j.events
+    const link = list.find((e: any) => e.id === first).customer
+    expect(list.find((e: any) => e.id === second).customer).toEqual(link)
+    expect(link.name).toBe('Công ty ABC')
+    const page = await call(`/k/${link.id}`)
+    expect(page.status).toBe(200)
+    for (const id of [first, second]) expect(page.j).toContain(`/e/${id}`)
+    expect(page.j).not.toContain(other)
+    expect(page.j).not.toContain('id="fask"')
+    const search = (ok = '?dong-y=1') => call(`/k/${link.id}/faces${ok}`, JPEG)
+    expect((await search()).status).toBe(404)
+    await turn(true)
+    await settle()
+    expect((await search('')).status).toBe(400)
+    expect((await search()).j.items.map((x: any) => x.id)).toEqual([shots[0]])
+    expect((await call(`/k/${link.id}`)).j).toContain('1 trong 2 sự kiện')
+    await api('faces', { event: second, on: true, agreed: true })
+    await api('faces', { event: other, on: true, agreed: true })
+    await settle()
+    expect((await search()).j.items.map((x: any) => [x.id, x.event])).toEqual(expect.arrayContaining([[shots[0], 'Cưới'], [b, 'Tiệc']]))
+    expect((await search()).j.items).toHaveLength(2)
+    expect((await call('/k/AAAAAAAAAAAAAAAAAAAAAA')).status).toBe(404)
+    // Đổi tên thì link giữ nguyên; bỏ khỏi nhóm thì không còn trong link chung.
+    expect((await api('customer', { id: link.id, name: 'XYZ' })).status).toBe(409)
+    expect((await api('customer', { id: link.id, name: 'ABC mới' })).status).toBe(200)
+    await api('event', { action: 'rename', event: second, title: 'Tiệc', customer: '' })
+    const after = await call(`/k/${link.id}`)
+    expect(after.j).toContain('ABC mới')
+    expect(after.j).not.toContain(second)
+  })
+
+  it('freelancer và khách có tài khoản không thấy link chung', async () => {
+    await api('event', { action: 'rename', event, title: 'Cưới', customer: 'ABC' })
+    await api('accounts', { action: 'create', name: 'tudo', password: 'matkhau123', staff: true, limited: true, events: [event] })
+    await api('accounts', { action: 'create', name: 'khach1', password: 'matkhau123', events: [event] })
+    for (const name of ['tudo', 'khach1']) {
+      const token = (await api('login', { name, password: 'matkhau123' }, '')).j.token
+      const { events } = (await api('events', undefined, token)).j
+      expect(events).toHaveLength(1)
+      expect(events[0].customer).toBeUndefined()
+    }
   })
 })

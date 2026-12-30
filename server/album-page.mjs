@@ -33,6 +33,7 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .all{max-width:420px;margin:16px auto 0}.all form{margin-top:14px;text-align:left}.all input{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 14px;border:1px solid #555;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit}.all .main{margin:12px 0 0;text-align:center}.all #say{margin-top:12px}
 .face{max-width:460px;margin:18px auto 0}.face>div{margin-top:14px;padding:16px;border-radius:12px;background:#1c1c1c;text-align:left}.face h2,.hits h2{font-size:18px;margin:0 0 8px}.face p{font-size:15px;margin-bottom:10px}.face label.ok{display:flex;gap:12px;align-items:flex-start;padding:6px 0 14px;color:#fff;cursor:pointer}.face label.ok input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--accent)}.face #fsay{margin:14px 0 0;color:#fff}.face .btn[aria-disabled=true]{opacity:.45}.face .btn{text-align:center}
 .hits{margin-top:24px}.hits section+section{margin-top:28px}.hits .grid{margin-top:14px}.hits li label{position:absolute;top:0;left:0;width:48px;height:48px;display:grid;place-items:center;cursor:pointer}.hits input{width:26px;height:26px;margin:0;accent-color:var(--accent)}.save{max-width:460px;margin:0 auto 24px}.hits .rest{margin:32px 0 -8px;padding-top:20px;border-top:1px solid #333}
+.grid.events{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))}.grid.events a{padding:0 0 12px}.grid.events img,.grid.events .none{display:block;aspect-ratio:4/3;object-fit:cover;object-position:50% 25%;margin:0 0 10px;background:#1a1a1a}.grid.events b{display:block;padding:0 10px;color:#fff;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
 .pick{position:absolute;width:1px;height:1px;opacity:0}.pick:focus-visible+.btn{outline:3px solid #fff;outline-offset:2px}
 .sent{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}.sent img{width:96px;height:96px;object-fit:cover;border-radius:8px}
 .tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
@@ -71,7 +72,7 @@ export function eventPage(e, nonce) {
   // Cuộn gần tới cuối là trang tự tải thêm (newsClient). Nút này để bấm khi mạng yếu hoặc trình duyệt không chạy được mã.
   const pager = `<nav class="pager" id="rest" aria-label="Xem thêm"${e.items.length < e.total ? '' : ' hidden'}><a class="btn plain" id="more" href="/e/${e.id}?n=${e.items.length + e.step}">Xem thêm ảnh</a></nav>`
   const body = `<h1>${esc(title)}</h1>${
-    e.total ? `<p><span id="total">${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}</span>. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? FACE : ''}${e.download ? all(e.up) : ''}<ul class="grid rows${e.up ? '' : ' tall'}${e.time ? '' : ' notime'}" id="grid" data-mark="${e.mark}" data-shown="${e.shown}" data-step="${e.step}"${e.up ? ' data-up' : ''}>${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>'
+    e.total ? `<p><span id="total">${e.total} ${e.up ? 'ảnh' : 'lượt chụp'}</span>. Bấm vào ảnh để xem và lưu về máy.</p>${e.faces ? faceBox(`/e/${e.id}/faces`, 'album này', 'Cả album') : ''}${e.download ? all(e.up) : ''}<ul class="grid rows${e.up ? '' : ' tall'}${e.time ? '' : ' notime'}" id="grid" data-mark="${e.mark}" data-shown="${e.shown}" data-step="${e.step}"${e.up ? ' data-up' : ''}>${grid}</ul>${pager}` : '<p>Chưa có ảnh nào. Trang sẽ tự mở khi có ảnh, bạn cứ để nguyên trang này.</p>'
   }`
   return shell(title, e.accent, body, [e.download && allClient, e.faces && faceClient].filter(Boolean).map((f) => `<script nonce="${nonce}">{const d=(${device})();(${f})(${JSON.stringify(e.id)}, d, (${saveKit})(d))}</script>`).join('') + waitScript(e.id, nonce), true)
 }
@@ -251,13 +252,21 @@ function newsClient(id) {
 }
 
 /** Tìm ảnh theo khuôn mặt. Phải đồng ý thì mới chọn được ảnh; báo rõ đây là dữ liệu nhạy cảm. */
-const FACE = `<div class="face"><button class="btn main" id="fask" aria-expanded="false" aria-controls="fbox">Tìm ảnh có mặt bạn</button>
-<div id="fbox" hidden><p>Bạn gửi một ảnh selfie, trang sẽ tìm các ảnh có mặt bạn trong album này.</p>
-<p>Khuôn mặt là dữ liệu cá nhân nhạy cảm. Selfie chỉ dùng để tìm lần này, ngay trên máy chủ của đơn vị chụp ảnh, không lưu lại và không gửi cho bên khác. Bạn có thể không dùng tính năng này mà vẫn xem được cả album.</p>
+const faceBox = (url, where, rest) => `<div class="face"><button class="btn main" id="fask" aria-expanded="false" aria-controls="fbox">Tìm ảnh có mặt bạn</button>
+<div id="fbox" data-url="${url}" data-rest="${rest}" hidden><p>Bạn gửi một ảnh selfie, trang sẽ tìm các ảnh có mặt bạn trong ${where}.</p>
+<p>Khuôn mặt là dữ liệu cá nhân nhạy cảm. Selfie chỉ dùng để tìm lần này, ngay trên máy chủ của đơn vị chụp ảnh, không lưu lại và không gửi cho bên khác. Bạn có thể không dùng tính năng này mà vẫn xem được mọi ảnh.</p>
 <label class="ok"><input type="checkbox" id="fok"><span>Tôi đồng ý cho quét khuôn mặt trong ảnh tôi gửi để tìm ảnh của tôi. Nếu là ảnh trẻ em, tôi là cha mẹ hoặc người giám hộ.</span></label>
 <input class="pick" type="file" id="fcam" accept="image/*" capture="user" disabled><label class="btn main" for="fcam" aria-disabled="true">Chụp selfie</label>
 <input class="pick" type="file" id="ffile" accept="image/*" disabled><label class="btn plain" for="ffile" aria-disabled="true">Chọn ảnh có sẵn</label>
 <p id="fsay" role="status"></p></div></div><div class="hits" id="hits"></div>`
+
+/** Link chung của một khách hàng: các sự kiện của họ, và tìm khuôn mặt một lần trong mọi sự kiện đang bật. */
+export function customerPage(c, nonce) {
+  const day = (t) => new Date(t + 7 * 3600000).toISOString().slice(0, 10).split('-').reverse().join('/')
+  const list = c.events.map((e) => `<li><a href="/e/${e.id}">${e.cover ? `<img src="/a/${e.cover.id}/${e.cover.pic}" loading="lazy" alt="">` : '<span class="none"></span>'}<b>${esc(e.title || 'Album sự kiện')}</b>${e.count ? `${e.count} ảnh · ${day(e.first)}` : 'Chưa có ảnh'}</a></li>`).join('')
+  const body = `<h1>${esc(c.name)}</h1><p>${c.events.length} sự kiện. Bấm vào sự kiện để xem và lưu ảnh.</p>${c.faces ? faceBox(`/k/${c.id}/faces`, c.faces < c.events.length ? `${c.faces} trong ${c.events.length} sự kiện có bật tìm khuôn mặt` : 'tất cả sự kiện ở trang này', 'Các sự kiện') : ''}<ul class="grid events">${list}</ul>`
+  return shell(c.name, c.accent, body, c.faces ? `<script nonce="${nonce}">{const d=(${device})();(${faceClient})('', d, (${saveKit})(d))}</script>` : '', true)
+}
 
 /** Lưu nhiều ảnh về máy của khách, từng ảnh chứ không nén zip. Chạy trên máy của khách. */
 function saveKit({ ios, canShare }) {
@@ -434,7 +443,8 @@ function faceClient(id, _device, { saver, cancel }) {
       img.src = '/a/' + x.id + '/' + x.pic
       img.loading = 'lazy'
       img.alt = 'Ảnh chụp lúc ' + time(x.at)
-      a.append(img, clock ? time(x.at) : '')
+      // Tìm trong nhiều sự kiện thì ghi tên sự kiện dưới ảnh.
+      a.append(img, x.event || (clock ? time(x.at) : ''))
       const li = document.createElement('li')
       const tick = document.createElement('label')
       const check = Object.assign(document.createElement('input'), { type: 'checkbox', checked: x.on, onchange: () => {
@@ -458,7 +468,7 @@ function faceClient(id, _device, { saver, cancel }) {
     $('hits').replaceChildren()
     $('fsay').textContent = 'Đang tìm…'
     try {
-      const r = await fetch('/e/' + id + '/faces?dong-y=1', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: await shrink(file) })
+      const r = await fetch($('fbox').dataset.url + '?dong-y=1', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: await shrink(file) })
       const j = await r.json()
       if (!r.ok) throw new Error(j.error)
       const sure = j.items.filter((x) => x.sure)
@@ -472,7 +482,7 @@ function faceClient(id, _device, { saver, cancel }) {
       if (j.items.length) {
         const rest = document.createElement('h2')
         rest.className = 'rest'
-        rest.textContent = 'Cả album'
+        rest.textContent = $('fbox').dataset.rest
         $('hits').append(rest)
       }
       if (j.items.length) $('hits').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })

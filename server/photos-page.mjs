@@ -5,12 +5,12 @@ import { cameraKit } from './camera-client.mjs'
 const CSS = `:root{--bg:#131211;--card:#1e1c1b;--line:#383432;--ink:#f6f3f0;--soft:#b3aca6;--acc:#ff6a1a;--on:#1a0d04;--bad:#ff9d8f}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
-button,input,select{font:inherit;color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
 button,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;text-decoration:none;color:inherit}
 button:hover,.btn:hover{border-color:var(--soft)}button:disabled{opacity:.5;cursor:default}
 .pri{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:650}.bad{color:var(--bad)}
-input:not([type=checkbox]),select{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:#0c0b0b}
-input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc);flex:none;margin:0}
+input:not([type=checkbox],[type=radio]),select,textarea{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:#0c0b0b}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--acc);flex:none;margin:0}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 h1{font-size:clamp(26px,4vw,38px);line-height:1.12;margin:0;overflow-wrap:anywhere;text-wrap:balance}h2{font-size:20px;margin:0}p{margin:0}
 .soft{color:var(--soft)}.small{font-size:14px}
@@ -22,6 +22,7 @@ header button[aria-current]{background:var(--card);font-weight:650}header .out{m
 main{max-width:1500px;margin:0 auto;padding:28px max(16px,3vw) 120px;display:grid;gap:20px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row>.grow{flex:1 1 240px}.row>select{flex:0 1 240px}
 .events{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:18px}
+.cust{border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:22px}.cust>.row{margin-bottom:14px}.cust h2{margin:0;overflow-wrap:anywhere}
 .event{display:block;padding:0;text-align:left;overflow:hidden;border-radius:14px}
 .card{display:grid;gap:8px;align-content:start}.event{width:100%}
 .event img,.event .none{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;object-position:50% 25%;background:#0c0b0b}
@@ -40,7 +41,7 @@ main{max-width:1500px;margin:0 auto;padding:28px max(16px,3vw) 120px;display:gri
 .bar strong{margin-right:8px}
 .list{display:grid;gap:10px;max-width:900px}.item{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.item>div:first-child{flex:1 1 240px;overflow-wrap:anywhere}
 .login{max-width:380px;margin:0 auto;padding:14vh 20px 40px;display:grid;gap:16px}.login form,.form{display:grid;gap:14px}
-label.f{display:grid;gap:6px;font-weight:600}.f input{font-weight:400}.check{display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer}
+label.f{display:grid;gap:6px;font-weight:600}.f input,.f textarea{font-weight:400}.check{display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer}
 dialog{color:inherit;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}dialog::backdrop{background:rgba(0,0,0,.72)}
 .pick{display:grid;max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 12px}
 .view{width:min(1100px,calc(100vw - 16px));padding:14px}.view .files{display:flex;gap:14px;overflow-x:auto;margin:12px 0;padding-bottom:6px}
@@ -215,7 +216,7 @@ function client(cameraKit) {
     const main = h('main')
     app.replaceChildren(
       h('header', {}, h('b', {}, 'Ảnh ', h('i', {}, 'sự kiện')),
-        many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác')),
+        many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác'), me.owner && h('button', { onclick: () => (location.href = '/show') }, 'RonManager')),
         h('button', { class: 'out', onclick: async () => { if (cam) await cam.stop(); if (up) up.close(); await call('logout', {}).catch(() => {}); forget(); history.replaceState(null, '', location.pathname); login() } }, 'Đăng xuất')),
       main
     )
@@ -633,17 +634,126 @@ function client(cameraKit) {
     await drawCam()
   }
 
-  /** Tạo sự kiện mới, hoặc đổi tên khi có `ev`. */
+  /** Tốc độ tải và thời gian còn lại của một sự kiện đang lấy từ Drive. */
+  const paceOf = (d) => {
+    if (!d.rate) return ''
+    const min = Math.ceil(d.left / d.rate / 60)
+    return (d.rate / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' MB/giây, còn khoảng ' + (min < 60 ? min + ' phút' : Math.floor(min / 60) + ' giờ ' + (min % 60) + ' phút')
+  }
+  /**
+   * Dán link Google Drive. Có `event` thì mọi link vào sự kiện đó; không thì mỗi link một sự kiện, hoặc gộp vào một sự kiện mới.
+   * `change`: chỉ thay khoá Google, không cần dán link.
+   */
+  function driveForm(has, event, done, change) {
+    const ready = has && !change
+    if (!ready && !me.owner) return toast('Tài khoản chính cần cài khoá Google Drive trước.')
+    const links = h('textarea', { id: 'dl', required: !change, rows: 5, spellcheck: 'false', placeholder: 'https://drive.google.com/drive/folders/…' })
+    const key = h('input', { id: 'dk', required: true, autocomplete: 'off', spellcheck: 'false', placeholder: 'Tự điền khi chọn file, hoặc dán AIza…' })
+    /** File JSON của service account: đọc ngay trong trang rồi đưa vào ô khoá. */
+    const file = h('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'Chọn file JSON của service account', onchange: async () => { if (file.files[0]) key.value = (await file.files[0].text()).replace(/\s*\n\s*/g, ' ') } })
+    const title = h('input', { id: 'dt', maxlength: 150, placeholder: 'Ví dụ: Tiệc cuối năm' })
+    const name = h('label', { class: 'f', hidden: true }, 'Tên sự kiện', title)
+    const customer = customerField('')
+    const way = (value, text) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'dw', value, checked: value === 'each', onchange: () => { name.hidden = !(title.required = value === 'one') } }), text)
+    const say = h('div', { class: 'bad', role: 'alert' })
+    const go = h('button', { class: 'pri' }, change ? 'Lưu khoá' : ready ? 'Lấy ảnh' : 'Lưu và lấy ảnh')
+    const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener', style: 'color:var(--acc)' }, text)
+    const form = h('form', { class: 'form' }, h('h2', {}, change ? 'Đổi khoá Google' : 'Lấy ảnh từ Google Drive'),
+      !ready && h('div', { class: 'form' }, h('p', {}, change ? 'Khoá mới thay khoá cũ ngay, ảnh đang tải dở tự tải tiếp. Cách lấy khoá JSON:' : 'Lần đầu cần một khoá miễn phí của Google để NAS đọc được thư mục Drive. Chỉ làm một lần:'),
+        h('ol', { class: 'small', style: 'margin:0;padding-left:20px' }, h('li', {}, out('https://console.cloud.google.com/apis/library/drive.googleapis.com', 'Mở trang Google Drive API'), ', đăng nhập, tạo dự án nếu được hỏi, rồi bấm Enable (Bật).'), h('li', {}, out('https://console.cloud.google.com/iam-admin/serviceaccounts', 'Mở trang Service Accounts'), ', bấm Create service account, đặt tên bất kỳ rồi bấm Done.'), h('li', {}, 'Bấm vào tài khoản vừa tạo, mở Keys, bấm Add key, Create new key, chọn JSON. Chọn file vừa tải về ở đây.')),
+        file, h('p', { class: 'soft small' }, 'Không tạo được file JSON thì dùng API key ở ', out('https://console.cloud.google.com/apis/credentials', 'trang Credentials'), ', nhưng Google hay tạm chặn khi tải nhiều ảnh.'),
+        h('label', { class: 'f' }, 'Khoá Google (JSON hoặc API key)', key)),
+      !change && h('label', { class: 'f' }, 'Link thư mục Google Drive, mỗi link một dòng', links),
+      !event && !change && h('div', { role: 'radiogroup', 'aria-label': 'Cách chia sự kiện' }, way('each', 'Mỗi link một sự kiện riêng, lấy tên theo thư mục'), way('one', 'Gộp tất cả vào một sự kiện')), !event && !change && name, !event && !change && customer.box,
+      !change && h('p', { class: 'soft small' }, 'Tối đa 50 link mỗi lần. Trên Drive, thư mục phải để quyền "Bất kỳ ai có đường liên kết". NAS lấy ảnh JPG, PNG gốc, kể cả trong thư mục con. Ảnh trên Drive giữ nguyên.'), say,
+      h('div', { class: 'row' }, go, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ'), ready && me.owner && h('button', { type: 'button', onclick: () => { d.close(); driveForm(true, event, done, true) } }, 'Đổi khoá Google')))
+    let saved = ready
+    form.onsubmit = async (e) => {
+      e.preventDefault()
+      go.disabled = true
+      say.textContent = ''
+      try {
+        if (!saved) await call('drive-key', { key: key.value })
+        saved = true
+        if (change) {
+          d.close()
+          toast('Đã đổi khoá Google.')
+          return await done()
+        }
+        const r = event ? await call('drive', { event, links: links.value }) : await call('drive-many', { links: links.value, title: title.required ? title.value : '', customer: customer.input.value })
+        if (!event && r.failed.length) {
+          // Giữ hộp mở với đúng các link hỏng, để sửa quyền rồi bấm lại.
+          links.value = r.failed.map((x) => x.link).join('\n')
+          say.replaceChildren(h('p', {}, r.made.length ? 'Đã nhận ' + (title.required ? 'các link còn lại vào sự kiện' : r.made.length + ' link') + ', còn ' + r.failed.length + ' link chưa lấy được:' : 'Chưa lấy được link nào:'), ...r.failed.map((x) => h('p', { class: 'small' }, x.link + ': ' + x.error)))
+          go.disabled = title.required && r.made.length > 0
+          if (r.made.length) await done(r)
+          return
+        }
+        d.close()
+        await done(r)
+      } catch (err) {
+        say.textContent = err.message
+        go.disabled = false
+      }
+    }
+    const d = dialog('', form)
+    ;(ready ? links : key).focus()
+  }
+  /** Bật tìm khuôn mặt cho một sự kiện, hoặc mọi sự kiện của một khách hàng (`many`). */
+  function faceForm(ids, done, many) {
+    const yes = h('input', { id: 'fy', type: 'checkbox', required: true })
+    const say = h('p', { class: 'bad', role: 'alert' })
+    const form = h('form', { class: 'form' }, h('h2', {}, 'Bật tìm ảnh theo khuôn mặt'),
+      h('p', {}, 'Máy chủ sẽ quét khuôn mặt của mọi người trong ảnh của ' + (many ? ids.length + ' sự kiện của ' + many : 'sự kiện này') + '. Đây là dữ liệu cá nhân nhạy cảm, pháp luật yêu cầu người trong ảnh phải được báo và đồng ý.'),
+      h('p', { class: 'soft small' }, 'Ảnh được quét ngay trên NAS, không gửi ra ngoài. Dữ liệu khuôn mặt mất theo khi bạn xoá ảnh, tắt tính năng này, hoặc sau 30 ngày.'),
+      h('label', { class: 'check' }, yes, 'Khách trong ảnh đã được báo và đồng ý, trẻ em thì cha mẹ đồng ý.'), say,
+      h('div', { class: 'row' }, h('button', { class: 'pri' }, 'Bật và quét ảnh'), h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
+    form.onsubmit = async (e) => {
+      e.preventDefault()
+      try {
+        for (const id of ids) await call('faces', { event: id, on: true, agreed: yes.checked })
+        d.close()
+        await done()
+      } catch (err) {
+        say.textContent = err.message
+      }
+    }
+    const d = dialog('', form)
+  }
+  /** Ô nhập tên khách hàng, gợi ý các khách hàng đã có. */
+  function customerField(value) {
+    const input = h('input', { id: 'kh', maxlength: 150, autocomplete: 'off', list: 'khs', value: value || '', placeholder: 'Ví dụ: Công ty ABC' })
+    const names = [...new Set(events.filter((e) => e.customer).map((e) => e.customer.name))].sort()
+    return { input, box: h('label', { class: 'f' }, 'Khách hàng (không bắt buộc)', input, h('datalist', { id: 'khs' }, ...names.map((n) => h('option', { value: n }))), h('span', { class: 'soft small', style: 'font-weight:400' }, 'Các sự kiện cùng khách hàng được nhóm lại và có một link chung.')) }
+  }
+  function customerForm(c, done) {
+    const name = h('input', { id: 'kn', maxlength: 150, required: true, value: c.name })
+    const say = h('p', { class: 'bad', role: 'alert' })
+    const form = h('form', { class: 'form' }, h('h2', {}, 'Đổi tên khách hàng'), h('label', { class: 'f' }, 'Tên khách hàng', name), say, h('div', { class: 'row' }, h('button', { class: 'pri' }, 'Lưu'), h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
+    form.onsubmit = async (e) => {
+      e.preventDefault()
+      try {
+        await call('customer', { id: c.id, name: name.value })
+        d.close()
+        await done()
+      } catch (err) {
+        say.textContent = err.message
+      }
+    }
+    const d = dialog('', form)
+    name.focus()
+  }
   function eventForm(ev, done) {
+    const customer = customerField(ev && ev.customer && ev.customer.name)
     const name = h('input', { id: 'et', maxlength: 150, required: true, value: ev ? ev.title : '', placeholder: 'Ví dụ: Cưới Lan & Minh 26/12' })
     const say = h('p', { class: 'bad', role: 'alert' })
     const save = h('button', { class: 'pri' }, ev ? 'Lưu' : 'Tạo sự kiện')
-    const form = h('form', { class: 'form' }, h('h2', {}, ev ? 'Đổi tên sự kiện' : 'Tạo sự kiện mới'), !ev && h('p', { class: 'soft' }, 'Dành cho ảnh chụp thường, không qua booth. Tạo xong thì tải ảnh lên rồi gửi link cho khách.'), h('label', { class: 'f' }, 'Tên sự kiện', name), say, h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
+    const form = h('form', { class: 'form' }, h('h2', {}, ev ? 'Đổi tên, khách hàng' : 'Tạo sự kiện mới'), !ev && h('p', { class: 'soft' }, 'Dành cho ảnh chụp thường, không qua booth. Tạo xong thì tải ảnh lên rồi gửi link cho khách.'), h('label', { class: 'f' }, 'Tên sự kiện', name), customer.box, say, h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
     form.onsubmit = async (e) => {
       e.preventDefault()
       save.disabled = true
       try {
-        const r = await call('event', ev ? { action: 'rename', event: ev.id, title: name.value } : { action: 'create', title: name.value })
+        const r = await call('event', ev ? { action: 'rename', event: ev.id, title: name.value, customer: customer.input.value } : { action: 'create', title: name.value, customer: customer.input.value })
         d.close()
         await done(r)
       } catch (err) {
@@ -683,20 +793,67 @@ function client(cameraKit) {
     const mine = turn
     const main = frame('ds')
     const grid = h('div', { class: 'events' })
-    const q = h('input', { id: 'q', type: 'search', placeholder: 'Tìm tên sự kiện', 'aria-label': 'Tìm tên sự kiện' })
+    const groupsBox = h('div')
+    const q = h('input', { id: 'q', type: 'search', placeholder: 'Tìm tên sự kiện, khách hàng', 'aria-label': 'Tìm tên sự kiện, khách hàng' })
     const booth = h('select', { id: 'booth', 'aria-label': 'Lọc theo booth' })
     const total = h('p', { class: 'soft', role: 'status' })
     const draw = () => {
-      const list = events.filter((e) => plain(titleOf(e)).includes(plain(q.value.trim())) && (!booth.value || e.booth === booth.value))
-      total.textContent = events.length ? list.length + ' sự kiện · ' + [[' lượt chụp', false], [' ảnh tải lên', true]].map(([t, u]) => [list.reduce((s, e) => s + (e.up === u ? e.count : 0), 0), t]).filter(([n]) => n).map(([n, t]) => n.toLocaleString('vi-VN') + t).join(', ') : ''
-      grid.replaceChildren(...list.map((e) => {
+      const list = events.filter((e) => plain(titleOf(e) + ' ' + (e.customer ? e.customer.name : '')).includes(plain(q.value.trim())) && (!booth.value || e.booth === booth.value))
+      total.textContent = events.length ? [list.length + ' sự kiện', [[' lượt chụp', false], [' ảnh tải lên', true]].map(([t, u]) => [list.reduce((s, e) => s + (e.up === u ? e.count : 0), 0), t]).filter(([n]) => n).map(([n, t]) => n.toLocaleString('vi-VN') + t).join(', ')].filter(Boolean).join(' · ') : ''
+      const card = (e) => {
         const [a, b] = [e.first && dateOf(e.first), e.last && dateOf(e.last)]
         return h('div', { class: 'card' }, h('button', { class: 'event', onclick: () => (location.hash = 'e=' + e.id) },
           e.cover ? h('img', { src: '/a/' + e.cover.id + '/' + e.cover.pic, alt: '', loading: 'lazy' }) : h('span', { class: 'none' }, 'Chưa có ảnh'),
-          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth))),
+          h('div', {}, h('strong', {}, titleOf(e)), h('span', { class: 'soft small' }, e.count + unit(e) + (b ? ' · ' + (a === b ? b : a + ' đến ' + b) : '')), e.booth && h('span', { class: 'soft small' }, h('br'), e.booth), e.drive && h('span', { class: 'small', style: 'color:var(--acc)' }, h('br'), 'Google Drive: ' + (e.drive.state === 'error' ? e.drive.error : e.drive.state === 'wait' ? 'đang chờ tới lượt' : e.drive.state === 'calm' ? 'NAS tạm nghỉ (' + e.drive.done + '/' + (e.drive.total || '…') + ' ảnh)' : e.drive.state === 'pause' ? 'tạm dừng, tải tiếp lúc ' + timeOf(e.drive.until) + (e.drive.total ? ' (' + e.drive.done + '/' + e.drive.total + ' ảnh)' : '') : e.drive.done + '/' + (e.drive.total || '…') + ' ảnh' + (e.drive.rate ? ', ' + paceOf(e.drive) : ''))))),
           h('button', { 'aria-label': 'Chép link album ' + titleOf(e), onclick: () => copyLink(e) }, 'Chép link album'))
+      }
+      // Mỗi khách hàng một nhóm, sự kiện không có khách hàng nằm sau cùng.
+      const groups = new Map()
+      for (const e of list) if (e.customer) groups.set(e.customer.id, [...(groups.get(e.customer.id) || []), e])
+      const rest = list.filter((e) => !e.customer)
+      groupsBox.replaceChildren(...[...groups.values()].map((some) => {
+        const c = some[0].customer
+        const mineAll = events.filter((e) => e.customer && e.customer.id === c.id)
+        return h('section', { class: 'cust' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('h2', {}, c.name), h('span', { class: 'soft small' }, mineAll.length + ' sự kiện')),
+          h('button', { onclick: () => copy(new URL(c.link, location.origin).href, 'Đã chép link chung. Ai có link đều xem được mọi sự kiện của ' + c.name + '.') }, 'Chép link chung'),
+          me.owner && mineAll.some((e) => !e.faces) && h('button', { onclick: () => faceForm(mineAll.filter((e) => !e.faces).map((e) => e.id), refresh, c.name) }, 'Bật tìm khuôn mặt'),
+          h('button', { onclick: () => customerForm(c, refresh) }, 'Đổi tên')), h('div', { class: 'events' }, ...some.map(card)))
       }))
+      grid.replaceChildren(...(groups.size && rest.length ? [h('h2', { style: 'grid-column:1/-1;margin:0' }, 'Sự kiện khác')] : []), ...rest.map(card))
       if (!list.length) grid.append(h('p', { class: 'soft' }, events.length ? 'Không có sự kiện nào khớp.' : me.run ? 'Chưa có sự kiện nào. Bấm "Tạo sự kiện mới" để tải ảnh lên.' : 'Tài khoản này chưa có sự kiện nào. Hãy liên hệ người tổ chức.'))
+    }
+    /** Google chặn thì cả hàng cùng đợi: nói một lần ở đầu trang. */
+    const drawHeld = (kind) => {
+      const paused = events.find((e) => e.drive && e.drive.state === 'pause')
+      held.hidden = !paused
+      if (!paused) return
+      const n = events.filter((e) => e.drive && e.drive.state === 'wait').length
+      held.replaceChildren(h('div', {}, h('strong', {}, 'Google Drive đang tạm dừng'), h('p', { class: 'soft small', role: 'status' }, 'Google chặn lượt tải hoặc NAS mất kết nối. NAS tự tải tiếp "' + titleOf(paused) + '" lúc ' + timeOf(paused.drive.until) + (n ? ', sau đó tới ' + n + ' sự kiện đang chờ' : '') + '. Không cần dán lại link.' + (kind === 'key' ? ' NAS đang dùng API key, loại hay bị chặn khi tải nhiều ảnh. ' + (me.owner ? 'Hãy đổi sang khoá JSON, đổi xong NAS tải tiếp ngay.' : 'Tài khoản chính nên đổi sang khoá JSON.') : ''))),
+        me.owner && h('button', { onclick: () => driveForm(true, '', refresh, true) }, 'Đổi khoá Google'))
+    }
+    const held = h('div', { class: 'item', hidden: true })
+    /** Việc chạy nền và nhiệt độ NAS, chỉ tài khoản chính thấy. */
+    const work = h('div', { class: 'item', hidden: true })
+    const drawWork = (c) => {
+      work.hidden = !(c && (c.held || c.hot || c.scan || events.some((e) => e.drive && e.drive.state !== 'error')))
+      if (work.hidden) return
+      work.replaceChildren(h('div', {}, h('strong', {}, c.held ? 'Đã tạm dừng tải Google Drive và quét khuôn mặt' : c.hot ? 'NAS đang nóng, tạm nghỉ' : 'NAS đang chạy nền'), h('p', { class: 'soft small', role: 'status' }, (c.temp === null ? 'Không đọc được nhiệt độ CPU của NAS, hãy xem trong DSM.' : 'CPU ' + c.temp + '°C.') + (c.held ? ' Bấm Chạy tiếp thì NAS làm nốt phần còn lại, không tải lại ảnh đã có.' : c.hot ? ' Nguội xuống 70°C thì NAS tự làm tiếp.' : c.temp === null ? '' : ' Nóng tới 80°C thì NAS tự nghỉ.'))),
+        h('button', { class: c.held ? 'pri' : '', onclick: run(async () => { await call('calm', { hold: !c.held }); await refresh() }) }, c.held ? 'Chạy tiếp' : 'Tạm dừng tất cả'))
+    }
+    let hasKey = false
+    let soon = 0
+    async function refresh() {
+      clearTimeout(soon)
+      const r = await call('events')
+      if (mine !== turn) return
+      events = r.events
+      room = r.room
+      hasKey = r.driveReady === true
+      booths()
+      draw()
+      drawHeld(r.driveKind)
+      drawWork(r.calm)
+      if (!work.hidden || events.some((e) => e.drive && e.drive.state !== 'error')) soon = setTimeout(() => { if (mine === turn) refresh().catch(() => {}) }, 5000)
     }
     const booths = () => {
       const now = booth.value
@@ -704,7 +861,7 @@ function client(cameraKit) {
       booth.value = now
     }
     q.oninput = booth.onchange = draw
-    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.run && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), total, grid)
+    main.append(h('h1', {}, 'Sự kiện'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), me.owner && booth, me.run && h('button', { onclick: () => driveForm(hasKey, '', refresh) }, 'Dán link Google Drive'), me.run && h('button', { class: 'pri', onclick: () => eventForm(null, (r) => (location.hash = 'e=' + r.id)) }, 'Tạo sự kiện mới')), work, held, total, groupsBox, grid)
     booths()
     draw()
     if (me.edit) kept.all().then((rows) => {
@@ -716,12 +873,7 @@ function client(cameraKit) {
       }
     })
     try {
-      const r = await call('events')
-      if (mine !== turn) return
-      events = r.events
-      room = r.room
-      booths()
-      draw()
+      await refresh()
     } catch (e) {
       toast(e.message)
     }
@@ -752,12 +904,31 @@ function client(cameraKit) {
     const own = h('div', { class: 'drop', hidden: true })
     const lock = h('p', { class: 'soft small', hidden: true })
     const face = h('div', { class: 'item', hidden: true })
+    const drv = h('div', { class: 'item', hidden: true })
     const canDrop = (e) => ev && ev.up && me.edit && [...e.dataTransfer.types].includes('Files')
     main.ondragover = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.add('over') } }
     main.ondragleave = (e) => { if (!main.contains(e.relatedTarget)) own.classList.remove('over') }
     main.ondrop = (e) => { if (canDrop(e)) { e.preventDefault(); own.classList.remove('over'); upload(ev, [...e.dataTransfer.files]) } }
-    main.append(h('div', {}, title, meta), acts, own, lock, face, days, grid, empty, more, bar)
+    main.append(h('div', {}, title, meta), acts, own, lock, drv, face, days, grid, empty, more, bar)
     let again = 0
+    let drive = null
+    let look2 = 0
+    /** Lần lấy ảnh từ Drive gần nhất: đang tới đâu, thiếu gì. */
+    const drawDrive = (d) => {
+      clearTimeout(look2)
+      const fresh = drive && d && d.done !== drive.done
+      drive = d
+      drv.hidden = !(d && d.state)
+      if (drv.hidden) return
+      const on = ['run', 'wait', 'pause', 'calm'].includes(d.state)
+      const text = [d.state === 'pause' ? 'Đã tải ' + d.done + '/' + d.total + ' ảnh. Google đang tạm chặn lượt tải, NAS tự tải tiếp lúc ' + timeOf(d.until) + '. Bạn có thể đóng trang này.' + (d.kind === 'key' && me.owner ? ' Hay gặp thì đổi sang khoá service account trong hộp Lấy từ Google Drive.' : '') : d.state === 'wait' ? 'Đang chờ tới lượt. Bạn có thể đóng trang này.' : d.state === 'calm' ? 'Đã tải ' + d.done + '/' + (d.total || '…') + ' ảnh. NAS tạm nghỉ vì đang nóng hoặc đã được tạm dừng ở trang Sự kiện.' : on && !d.total ? 'Đang đọc danh sách ảnh.' : on ? 'Đang tải về NAS ' + d.done + '/' + d.total + ' ảnh' + (d.rate ? ', ' + paceOf(d) : '') + '. Bạn có thể đóng trang này, NAS vẫn làm tiếp.' + (d.kind === 'key' && me.owner ? ' NAS đang dùng API key nên tải từng ảnh một. Đổi sang khoá JSON thì tải nhanh hơn.' : '') : d.state === 'done' ? 'Đã xong: thêm ' + d.added + ' ảnh mới.' : d.state === 'stop' || (d.state === 'error' && d.total) ? 'Đã dừng ở ' + d.done + '/' + d.total + ' ảnh.' : '',
+        d.old && d.old + ' ảnh đã có từ trước.', d.trash && d.trash + ' ảnh đang nằm trong Thùng rác.', d.skipped && 'Bỏ qua ' + d.skipped + ' file không phải JPG, PNG hoặc quá lớn (ví dụ HEIC, RAW, video).', d.failed && d.failed + ' ảnh tải lỗi, bấm Lấy lại để thử tiếp.'].filter(Boolean).join(' ')
+      drv.replaceChildren(h('div', {}, h('strong', {}, 'Google Drive: ' + d.name), h('p', { class: 'soft small', role: 'status' }, text), d.error && h('p', { class: 'bad small' }, d.error), (d.unread || []).length > 0 && h('p', { class: 'bad small' }, 'Không mở được: ' + d.unread.join(', ') + '. Hãy chia sẻ thư mục cho "Bất kỳ ai có đường liên kết" rồi bấm Lấy lại.')),
+        on ? h('button', { onclick: run(async () => { await call('drive', { event: id, action: 'stop' }); await load(true) }) }, 'Dừng') : h('button', { onclick: run(async () => { await call('drive', { event: id }); await load(true) }) }, 'Lấy lại'))
+      if (fresh || (!on && look2)) uploaded(id)
+      if (on) look2 = setTimeout(async () => { if (mine === turn) try { drawDrive((await call('shots', { event: id, skip: 1e9 })).drive) } catch (e) { /* lần tải sau vẽ lại */ } }, 4000)
+      else look2 = 0
+    }
     /** Tìm theo khuôn mặt: mọi người dùng được khi đang bật, chỉ tài khoản chính bật tắt được. */
     const drawFaces = (f) => {
       clearTimeout(again)
@@ -768,28 +939,8 @@ function client(cameraKit) {
       face.replaceChildren(h('div', {}, h('strong', {}, 'Tìm ảnh theo khuôn mặt'), h('p', { class: 'soft small', role: 'status' }, text), f.trouble && me.owner && h('p', { class: 'bad small' }, f.trouble)),
         ...[f.on && h('a', { class: 'btn', href: ev.link + '#mat', target: '_blank', rel: 'noopener' }, 'Tìm bằng selfie'),
           me.owner && f.on && h('button', { class: 'bad', onclick: run(async () => { if (await ask('Tắt tìm theo khuôn mặt?', 'Dữ liệu khuôn mặt của sự kiện này sẽ bị xoá ngay. Ảnh vẫn còn nguyên.', 'Tắt và xoá dữ liệu')) { await call('faces', { event: id, on: false }); await load(true) } }) }, 'Tắt'),
-          me.owner && !f.on && h('button', { onclick: faceForm }, 'Bật')].filter(Boolean))
+          me.owner && !f.on && h('button', { onclick: () => faceForm([id], () => load(true)) }, 'Bật')].filter(Boolean))
       if (busy) again = setTimeout(async () => { if (mine === turn) try { drawFaces((await call('shots', { event: id, skip: 1e9 })).faces) } catch (e) { /* lần tải sau vẽ lại */ } }, 5000)
-    }
-    function faceForm() {
-      const yes = h('input', { id: 'fy', type: 'checkbox', required: true })
-      const say = h('p', { class: 'bad', role: 'alert' })
-      const form = h('form', { class: 'form' }, h('h2', {}, 'Bật tìm ảnh theo khuôn mặt'),
-        h('p', {}, 'Máy chủ sẽ quét khuôn mặt của mọi người trong ảnh của sự kiện này. Đây là dữ liệu cá nhân nhạy cảm, pháp luật yêu cầu người trong ảnh phải được báo và đồng ý.'),
-        h('p', { class: 'soft small' }, 'Ảnh được quét ngay trên NAS, không gửi ra ngoài. Dữ liệu khuôn mặt mất theo khi bạn xoá ảnh, tắt tính năng này, hoặc sau 30 ngày.'),
-        h('label', { class: 'check' }, yes, 'Khách trong ảnh đã được báo và đồng ý, trẻ em thì cha mẹ đồng ý.'), say,
-        h('div', { class: 'row' }, h('button', { class: 'pri' }, 'Bật và quét ảnh'), h('button', { type: 'button', onclick: () => d.close() }, 'Huỷ')))
-      form.onsubmit = async (e) => {
-        e.preventDefault()
-        try {
-          await call('faces', { event: id, on: true, agreed: yes.checked })
-          d.close()
-          await load(true)
-        } catch (err) {
-          say.textContent = err.message
-        }
-      }
-      const d = dialog('', form)
     }
     /** Ô tải ảnh lên và các nút chỉ có ở sự kiện tự tạo. */
     /** Giờ chụp dưới ảnh trong link album của khách. */
@@ -805,9 +956,9 @@ function client(cameraKit) {
       lock.hidden = !(ev.up && me.run)
       lock.textContent = ev.lock === 'off' ? 'Khách chỉ xem và lưu từng ảnh, chưa được tải tất cả hay xoá. Đặt mật khẩu để mở lại.' : 'Trong link album, khách nhập mật khẩu để tải tất cả hoặc xoá ảnh. ' + (ev.lock === 'default' ? 'Mật khẩu đang là 123456, ai có link cũng dễ đoán ra. Hãy đổi nếu link được gửi cho nhiều người.' : 'Mật khẩu đã được đổi, không còn là 123456.')
       if (own.hidden || own.childElementCount) return
-      own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('button', { onclick: () => (location.hash = 'may=' + id) }, 'Chụp từ máy ảnh'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
+      own.append(pick, h('button', { class: 'pri', onclick: () => pick.click() }, 'Tải ảnh lên'), h('button', { onclick: () => (location.hash = 'may=' + id) }, 'Chụp từ máy ảnh'), me.run && h('button', { onclick: () => driveForm(Boolean(drive && drive.ready), id, () => load(true)) }, 'Lấy từ Google Drive'), h('p', { class: 'soft small' }, 'Hoặc kéo thả ảnh JPG, PNG vào trang này. Giữ nguyên file gốc. NAS còn chỗ cho ' + gb(room) + '.'),
         ...(me.run ? [h('button', { onclick: () => lockForm(ev, () => load(true)) }, 'Mật khẩu cho khách'),
-        h('button', { onclick: () => eventForm(ev, () => load(true)) }, 'Đổi tên'),
+        h('button', { onclick: () => eventForm(ev, () => load(true)) }, 'Đổi tên, khách hàng'),
         h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá sự kiện này?', 'Chỉ xoá được khi sự kiện đã hết ảnh. Link album sẽ không mở được nữa.', 'Xoá sự kiện')) { await call('event', { action: 'remove', event: id }); location.hash = 'ds' } }) }, 'Xoá sự kiện')] : []))
     }
     // Có ảnh mới tải lên: vẽ lại, trừ khi đang chọn ảnh hoặc đang cuộn xem trang sau.
@@ -853,6 +1004,7 @@ function client(cameraKit) {
       meta.textContent = [ev.count + unit(ev), ev.booth].filter(Boolean).join(' · ')
       drawOwn()
       drawFaces(r.faces)
+      drawDrive(r.drive)
       const chip = (value, text) => h('button', { 'aria-pressed': String(day === value), onclick: run(async () => { day = value; picked.clear(); await load(true) }) }, text)
       days.hidden = r.days.length < 2
       days.replaceChildren(chip('', 'Tất cả'), ...r.days.map((d) => chip(d.day, d.day.split('-').reverse().slice(0, 2).join('/') + ' (' + d.count + ')')))

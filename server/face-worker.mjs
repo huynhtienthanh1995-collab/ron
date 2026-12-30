@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import sharp from 'sharp'
 import { createEngine } from './face-engine.mjs'
 
 const SIZE = 128
@@ -10,25 +11,33 @@ const SIZE = 128
 const SECOND = 0.6
 
 os.setPriority(19)
-const engine = await createEngine()
+/** Nạp mô hình khi cần nhận mặt lần đầu: chỉ thu nhỏ ảnh thì không tốn bộ nhớ cho nó. */
+let engine = null
+const faces = async (x) => (await (engine ??= createEngine())).faces(x)
 
 const jobs = {
   /** Mọi mặt trong các ảnh của một lượt, nối liền nhau, mỗi mặt 128 số. */
   async scan({ files }) {
     const list = []
-    for (const f of files) list.push(...(await engine.faces(f)).map((x) => x.v))
+    for (const f of files) list.push(...(await faces(f)).map((x) => x.v))
     const out = new Float32Array(list.length * SIZE)
     list.forEach((v, i) => out.set(v, i * SIZE))
     return Buffer.from(out.buffer)
   },
+  /** Ảnh vừa để xem và ảnh nhỏ cho lưới, như trình duyệt vẫn làm khi tải lên tay. */
+  async shrink({ file }) {
+    const make = (from, side, quality) => sharp(from, { limitInputPixels: 200e6 }).rotate().resize(side, side, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality }).toBuffer()
+    const view = await make(file, 2048, 85)
+    return { 'xem.jpg': view, 'thumb.jpg': await make(view, 480, 80) }
+  },
   /** So selfie với các lượt đã quét, trả về độ giống cao nhất của từng lượt từ `min` trở lên. */
   async search({ image, shots, min }) {
-    const found = await engine.faces(Buffer.from(image)).catch(() => null)
+    const found = await faces(Buffer.from(image)).catch(() => null)
     if (!found) return { problem: 'unreadable' }
-    const faces = found.sort((a, b) => b.w * b.h - a.w * a.h)
-    if (!faces.length) return { problem: 'none' }
-    if (faces[1] && faces[1].w * faces[1].h > SECOND * faces[0].w * faces[0].h) return { problem: 'many' }
-    const me = faces[0].v
+    const list = found.sort((a, b) => b.w * b.h - a.w * a.h)
+    if (!list.length) return { problem: 'none' }
+    if (list[1] && list[1].w * list[1].h > SECOND * list[0].w * list[0].h) return { problem: 'many' }
+    const me = list[0].v
     const hits = []
     for (const [id, dir, name] of shots) {
       const b = await fs.promises.readFile(path.join(dir, name)).catch(() => null)

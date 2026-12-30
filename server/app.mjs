@@ -11,8 +11,11 @@ import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './alb
 import { createCompanies } from './companies.mjs'
 import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
-import { createFaces, SELFIE_MAX } from './faces.mjs'
+import { createDrive } from './drive.mjs'
+import { createFaces, createRunner, SELFIE_MAX } from './faces.mjs'
 import { createPhotos } from './photos.mjs'
+import { createCalm } from './calm.mjs'
+import { createShows } from './shows.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createPresets } from './presets.mjs'
 import { createLockout, createRemote, isQuiet } from './remote.mjs'
@@ -93,10 +96,23 @@ export function createApp(opts) {
     oldAlbums: (email) => albums.events().filter((e) => e.email === email).length,
     left: (email, machines) => machines.forEach((m) => presets.cancel(email, m))
   })
-  const faces = createFaces({ now, albums, runner: opts.faceRunner })
+  const runner = opts.faceRunner ?? createRunner()
+  const calm = createCalm({
+    temp: opts.cpuTemp,
+    held: () => cfg.hold === true,
+    hold: (on) => {
+      cfg.hold = on
+      db.save()
+    }
+  })
+  const faces = createFaces({ now, albums, calm, runner })
+  const drive = createDrive({ now, albums, runner, calm, api: opts.driveApi, tokenUrl: opts.driveToken, wait: opts.driveWait, key: () => cfg.driveKey ?? '', setKey: (k) => {
+    cfg.driveKey = k
+    db.save()
+  } })
   /** Trang quản lý ảnh sự kiện /anh: chủ phần mềm vào bằng mật khẩu quản lý, khách vào bằng tài khoản được cấp. */
   const photos = createPhotos({
-    db, now, albums, faces, hashPw, pwOk, readBody,
+    db, now, albums, faces, drive, calm, hashPw, pwOk, readBody,
     ownerOk: (pw) => (cfg.adminHash ? pwOk(pw, cfg.adminHash) : Boolean(opts.adminPassword) && sha(pw) === sha(opts.adminPassword)),
     ownerMark: () => sha(`anh:${cfg.adminHash ?? opts.adminPassword ?? ''}`),
     // Ảnh của công ty mua phần mềm không hiện ở đây: chủ phần mềm mở từ trang quản lý, có ghi nhật ký cho công ty đó.
@@ -105,6 +121,8 @@ export function createApp(opts) {
     guestUrl: () => cfg.guestUrl ?? '',
     appDir: opts.appDir
   })
+  /** Lịch show và lợi nhuận /show, dùng chung đăng nhập với /anh nhưng có thêm tài khoản nhân sự riêng. */
+  const shows = createShows({ dir: path.join(opts.dataDir, 'so-show'), now, readBody, hashPw, pwOk, session: photos.session, ownerLogin: photos.login })
   const overQuota = (email) => {
     const org = companies.orgOf(email)
     return Boolean(org) && companies.full(org)
@@ -797,17 +815,22 @@ export function createApp(opts) {
     const wish = ['GET', 'POST'].includes(req.method) && /^\/m\/[\w-]{22}$/.test(url.pathname)
     const unlock = req.method === 'POST' ? /^\/e\/([^/]+)\/(key|trash)$/.exec(url.pathname) : null
     const selfie = req.method === 'POST' ? /^\/e\/([\w-]{22})\/faces$/.exec(url.pathname) : null
+    const customer = ['GET', 'POST'].includes(req.method) ? /^\/k\/([\w-]{22})(\/faces)?$/.exec(url.pathname) : null
+    const allFaces = req.method === 'POST' && customer?.[2] ? customer[1] : null
     if (photos.owns(url.pathname)) return photos.handle(req, res, url, send)
+    if (shows.owns(url.pathname)) return shows.handle(req, res, url, send)
     // Tên miền của khách chỉ mở trang ảnh và trang gửi ảnh, không mở trang quản lý hay đường của booth.
-    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !wish && !unlock && !selfie) return albums.nothing(res)
+    if (isGuestHost(host) && !(req.method === 'GET' && /^\/[ae]\//.test(url.pathname)) && !toUpload && !wish && !unlock && !selfie && !customer) return albums.nothing(res)
     if (toUpload) return guestUpload(req, res, url, send)
     if (wish) return guestWish(req, res, url, send)
-    if (selfie) {
+    if (customer && !customer[2] && req.method === 'GET') return albums.serveCustomer(customer[1], photos.customerName(customer[1]), res)
+    if (selfie || allFaces) {
       res.setHeader('cache-control', 'no-store')
-      if (!faces.ready(selfie[1])) return send(404, { error: 'Album này không bật tìm theo khuôn mặt.' })
+      const events = selfie ? [selfie[1]].filter(faces.ready) : photos.customerName(allFaces) ? albums.customerEvents(allFaces).filter((e) => e.faces).map((e) => e.id) : []
+      if (!events.length) return send(404, { error: 'Album này không bật tìm theo khuôn mặt.' })
       if (url.searchParams.get('dong-y') !== '1') return send(400, { error: 'Cần đồng ý trước khi gửi ảnh khuôn mặt.' })
       const image = await readBody(req, SELFIE_MAX)
-      return image?.length ? send(...(await faces.search(selfie[1], image))) : send(413, { error: 'Ảnh quá lớn.' })
+      return image?.length ? send(...(await faces.searchAll(events, image))) : send(413, { error: 'Ảnh quá lớn.' })
     }
     if (unlock) {
       const text = await readBody(req, 80000)
@@ -942,6 +965,10 @@ export function createApp(opts) {
   }
   /** Quét ảnh mới của các sự kiện đang bật tìm theo khuôn mặt. */
   handle.faces = faces.kick
+  /** Làm tiếp các lần lấy ảnh từ Drive còn dở khi máy chủ khởi động lại. */
+  handle.drive = drive.resume
+  /** Lần đầu chạy bản có phần giữ mát thì tạm dừng sẵn việc chạy nền. */
+  handle.firstHold = () => cfg.hold === undefined && calm.hold(true)
   handle.stop = faces.stop
   return handle
 }

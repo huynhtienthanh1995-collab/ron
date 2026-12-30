@@ -184,6 +184,26 @@ Tên miền này chỉ mở trang ảnh và trang `/anh`, không mở trang qu�
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh trên web (`albums`, `album-events`) và ảnh khách gửi (`khach-gui`). Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.
 
+## Lấy ảnh từ Google Drive
+
+Ở trang `/anh`, mở sự kiện tự tạo, bấm **Lấy từ Google Drive** rồi dán link thư mục. Tài khoản chính và nhân viên dùng được, freelancer thì không.
+
+- Muốn dán nhiều link: ở danh sách sự kiện bấm **Dán link Google Drive**, mỗi link một dòng, tối đa 50 link. Mỗi link thành một sự kiện mang tên thư mục, hoặc gộp tất cả vào một sự kiện. Dán nhiều link trong một sự kiện cũng được. NAS tải lần lượt từng sự kiện.
+- Lần đầu, tài khoản chính nhập khoá Google (miễn phí) của dự án đã bật Google Drive API: file JSON của service account (nên dùng), hoặc API key. Google hay tạm chặn API key khi tải nhiều ảnh; lúc đó NAS tự đợi từ 5 phút tới 1 giờ rồi tải tiếp, các sự kiện sau cùng đợi. Bấm **Đổi khoá Google** để thay khoá, đổi xong NAS tải tiếp ngay. Khoá lưu trong `data/db.json`, không gửi ra trình duyệt.
+- Thư mục phải để quyền **Bất kỳ ai có đường liên kết**. Chỉ lấy JPG, PNG tới 150 MB, kể cả trong thư mục con, tối đa 10.000 ảnh. Ảnh trên Drive không bị đổi.
+- NAS tải ở nền: khoá JSON tải hai ảnh cùng lúc và có nghỉ, bị Google chặn thì về từng ảnh một rồi tăng dần; API key luôn tải từng ảnh. Trang hiện tốc độ và thời gian còn lại. Máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+
+## NAS nóng
+
+Tải Google Drive và quét khuôn mặt chạy nền, có nghỉ giữa các ảnh. CPU nóng tới 80°C thì hai việc này tự nghỉ, nguội xuống 70°C thì làm tiếp. Ở đầu trang `/anh`, tài khoản chính thấy nhiệt độ và nút **Tạm dừng tất cả**; đã tạm dừng thì khởi động lại vẫn dừng tới khi bấm **Chạy tiếp**. Trang báo không đọc được nhiệt độ thì phải tự xem trong DSM. Chụp, in và xem ảnh không bị ảnh hưởng.
+
+## Khách hàng có nhiều sự kiện
+
+Khi tạo hoặc sửa sự kiện, hoặc khi dán link Google Drive, nhập tên khách hàng. Các sự kiện cùng tên khách hàng nằm chung một nhóm ở trang `/anh`.
+
+- **Chép link chung** cho link `/k/<mã>`: ai có link đều xem được mọi sự kiện của khách hàng. Link riêng của từng sự kiện vẫn dùng được. Freelancer và khách có tài khoản không thấy link chung.
+- Selfie ở link chung tìm trong mọi sự kiện đang bật tìm khuôn mặt. Tài khoản chính bật cho cả nhóm bằng nút **Bật tìm khuôn mặt**.
+
 ## Tìm ảnh theo khuôn mặt
 
 Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.
@@ -208,3 +228,14 @@ Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn 
 - Dòng **Ảnh tạo bằng AI** ở góc ảnh mặc định tắt, bật lại theo từng sự kiện. Ảnh gốc vẫn được lưu cùng lượt chụp.
 - **Nhân vật đặt riêng** (khách thuê booth đặt trước): `/admin` → **Khách** → **Nhân vật đặt riêng**. Nhập tên, mô tả, tối đa 3 ảnh mẫu tham khảo, tạo ảnh thử trên người mẫu không có thật, rồi đánh dấu nhân vật trong sự kiện. Ảnh nằm trong `data/ai-nhan-vat`.
 - Mất mạng thì nút không hiện, booth vẫn chụp và in bình thường.
+
+## RonManager: lịch show, phân công, lợi nhuận
+Mở `/show` trên tên miền trang ảnh, đăng nhập bằng `admin` và mật khẩu quản lý. Nhân sự đăng nhập bằng tài khoản riêng, tạo ở mục Phân công, chỉ thấy lịch được xếp cho mình. Máy chủ không gửi số tiền, khách hàng và ghi chú riêng cho tài khoản nhân sự. Tài khoản trang ảnh `/anh` không mở được RonManager.
+
+- **Lịch**: thêm, sửa, nhân bản show; báo khi một người bị xếp hai show trùng giờ; chép lịch dạng chữ (không có số tiền) để gửi nhân sự.
+- **Phân công**: bảng tuần theo từng người, ai rảnh, ai trùng giờ, show nào chưa có người. Bấm vào show để xếp.
+- **Lợi nhuận**: doanh thu trừ chi phí từng show và chi phí chung. Show giữ chỗ và đã huỷ không tính. Show được tính vào tháng diễn ra, dù khách trả tiền lúc nào.
+- **Công nợ**: các show đã làm mà chưa thu đủ, gộp theo khách hàng.
+- **Nhập từ Sheets**: dán các dòng chép từ bảng Google Sheets. Dán lại không bị trùng.
+- **Trên điện thoại**: iPhone mở bằng Safari, bấm Chia sẻ → Thêm vào MH chính. Android mở bằng Chrome, bấm menu → Thêm vào màn hình chính.
+- Dữ liệu nằm trong `data/so-show`, giữ thêm 60 bản cũ, mỗi ngày có sửa một bản. Xoá nhầm thì bấm **Lấy lại** ngay sau khi xoá.

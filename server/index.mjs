@@ -39,4 +39,7 @@ const sweep = () => void app.sweep().catch((e) => console.error('[dọn ảnh]',
 sweep()
 setInterval(sweep, 3600000)
 setInterval(app.faces, 30000)
+// Bản đầu tiên có phần giữ mát: NAS vừa tắt vì nóng, nên đợi chủ bấm Chạy tiếp.
+app.firstHold()
+app.drive()
 console.log(`RonBooth license server chạy ở cổng ${port}`)
