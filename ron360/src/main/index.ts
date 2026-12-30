@@ -3,11 +3,12 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { AppState, Clip, EventConfig, RenderJob } from '@shared/types'
+import type { AppState, CameraId, Clip, EventConfig, RenderJob } from '@shared/types'
 import { newEvent } from '@shared/types'
 import { makeTimeline, slowWarning } from '@shared/timeline'
 import { Ffmpeg } from './ffmpeg'
 import { GoPro, goproAddresses } from './gopro'
+import { PhoneCamera } from './phone'
 import { LanServer, lanIps } from './server'
 import { newId, safeName, Store } from './store'
 
@@ -33,6 +34,18 @@ let quitting = false
 let gopro: GoPro | null = null
 const live: Pick<AppState, 'gopro' | 'rec'> = { gopro: { connected: false }, rec: { phase: 'idle', left: 0, progress: 0 } }
 
+const phone = new PhoneCamera(() => push())
+/** Sự kiện đang chạy lúc bấm quay, để clip sang muộn vẫn vào đúng sự kiện. */
+const recordedFor = new Map<string, EventConfig>()
+
+/** Máy được chọn nếu đang nối, không thì máy nào đang nối. */
+function activeCamera(): CameraId | null {
+  const on = { gopro: !!gopro, phone: phone.connected }
+  const want = store.data.camera
+  if (want && on[want]) return want
+  return on.phone ? 'phone' : on.gopro ? 'gopro' : null
+}
+
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -40,7 +53,8 @@ function state(): AppState {
   const ips = lanIps()
   const base = server?.port && ips[0] ? `http://${ips[0]}:${server.port}` : undefined
   return {
-    events: store.data.events, activeEventId: store.event.id, clips: store.data.clips, ...live,
+    events: store.data.events, activeEventId: store.event.id, clips: store.data.clips, ...live, camera: activeCamera(),
+    phone: { connected: phone.connected, ready: phone.connected && !!phone.info?.ready, name: phone.info?.name, battery: phone.info?.battery, fps: phone.info?.fps },
     share: { base, phoneUrl: base && `${base}/gui/${store.data.token}`, ip: ips[0], ips }, outputDir: store.data.outputDir
   }
 }
@@ -168,7 +182,8 @@ async function findGopro(): Promise<void> {
       live.gopro = { connected: true, address: a, battery: s.battery }
       return
     } catch (e) {
-      live.gopro = { connected: false, error: message(e) }
+      const why = message(e)
+      live.gopro = { connected: false, error: why.startsWith('GoPro') ? why : 'Thấy mạng của GoPro nhưng máy quay chưa trả lời.' }
     }
   }
   if (!tries.length) live.gopro = { connected: false }
@@ -195,8 +210,9 @@ async function watchGopro(): Promise<void> {
 let cancelCountdown = false
 async function record(): Promise<void> {
   if (live.rec.phase !== 'idle') return
+  const which = activeCamera()
   const cam = gopro
-  if (!cam) throw new Error('Chưa kết nối GoPro.')
+  if (!which) throw new Error('Chưa nối máy quay nào.')
   const event = { ...store.event }
   cancelCountdown = false
   try {
@@ -211,36 +227,58 @@ async function record(): Promise<void> {
     }
     live.rec = { phase: 'recording', left: event.recordSec, progress: 0 }
     push()
-    let tick: NodeJS.Timeout | undefined
-    let file: { key: string; size: number }
-    try {
-      file = await cam.record(event.recordSec, () => {
-        const start = Date.now()
-        tick = setInterval(() => {
-          const s = (Date.now() - start) / 1000
-          live.rec.left = Math.max(0, Math.ceil(event.recordSec - s))
-          live.rec.progress = Math.min(1, s / event.recordSec)
-          push()
-        }, 100)
-      })
-    } finally {
-      clearInterval(tick)
-    }
-    live.rec = { phase: 'transfer', left: 0, progress: 0 }
-    push()
-    const dir = sourceDir()
-    fs.mkdirSync(dir, { recursive: true })
-    const dest = path.join(dir, `gopro-${Date.now()}-${path.basename(file.key)}`)
-    await cam.download(file, dest, (p) => {
-      live.rec.progress = p
-      push()
-    })
+    const dest = which === 'phone' ? await recordPhone(event) : await recordGopro(cam!, event)
     live.rec = { phase: 'idle', left: 0, progress: 0 }
     addClip(dest, event)
   } catch (e) {
     live.rec = { phase: 'idle', left: 0, progress: 0, error: message(e) }
   } finally {
     push()
+  }
+}
+/** Đếm giây trên màn hình từ lúc máy quay thật sự chạy. */
+function countRecording(seconds: number): NodeJS.Timeout {
+  const start = Date.now()
+  return setInterval(() => {
+    const s = (Date.now() - start) / 1000
+    if (live.rec.phase === 'recording') {
+      if (s >= seconds) live.rec = { phase: 'transfer', left: 0, progress: 0 }
+      else Object.assign(live.rec, { left: Math.ceil(seconds - s), progress: s / seconds })
+      push()
+    }
+  }, 100)
+}
+
+async function recordGopro(cam: GoPro, event: EventConfig): Promise<string> {
+  let tick: NodeJS.Timeout | undefined
+  let file: { key: string; size: number }
+  try {
+    file = await cam.record(event.recordSec, () => (tick = countRecording(event.recordSec)))
+  } finally {
+    clearInterval(tick)
+  }
+  live.rec = { phase: 'transfer', left: 0, progress: 0 }
+  push()
+  fs.mkdirSync(sourceDir(), { recursive: true })
+  const dest = path.join(sourceDir(), `gopro-${Date.now()}-${path.basename(file.key)}`)
+  await cam.download(file, dest, (p) => {
+    live.rec.progress = p
+    push()
+  })
+  return dest
+}
+
+async function recordPhone(event: EventConfig): Promise<string> {
+  const id = newId()
+  recordedFor.set(id, event)
+  let tick: NodeJS.Timeout | undefined
+  try {
+    return await phone.record(event.recordSec, id, () => (tick = countRecording(event.recordSec)), (p) => {
+      live.rec = { phase: 'transfer', left: 0, progress: p }
+      push()
+    })
+  } finally {
+    clearInterval(tick)
   }
 }
 const sourceDir = (): string => path.join(store.data.outputDir, 'Clip goc')
@@ -264,6 +302,11 @@ function handlers(): void {
 
   on('state', () => state())
   on('record', () => record())
+  on('camera', (c: CameraId) => {
+    store.data.camera = c
+    store.save()
+    push()
+  })
   on('cancel', () => void (cancelCountdown = true))
   on('event:save', (ev: EventConfig) => {
     store.data.events = store.data.events.map((e) => (e.id === ev.id ? ev : e))
@@ -361,6 +404,12 @@ void app.whenReady().then(async () => {
     {
       get uploadDir() { return sourceDir() },
       onClip: (f) => addClip(f),
+      phone,
+      onPreview: (jpeg) => win?.webContents.send('preview', jpeg),
+      onLateClip: (id, f) => {
+        live.rec.error = undefined
+        addClip(f, recordedFor.get(id))
+      },
       find: (id) => {
         const c = store.data.clips.find((x) => x.id === id)
         return c?.output ? { file: c.output, title: store.data.events.find((e) => e.id === c.eventId)?.title ?? 'Ron360' } : null

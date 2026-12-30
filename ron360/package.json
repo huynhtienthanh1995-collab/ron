@@ -1,7 +1,7 @@
 {
   "name": "ron360",
   "productName": "Ron360",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Ron360 - quay và tự dựng video 360 cho sự kiện",
   "author": "Ron Entertainment",
   "main": "./out/main/index.js",
@@ -15,7 +15,9 @@
     "dist:win": "node scripts/fetch-ffmpeg.mjs win32 x64 && electron-vite build && electron-builder --win --x64 --publish never",
     "dist:mac": "node scripts/fetch-ffmpeg.mjs darwin && electron-vite build && electron-builder --mac --publish never"
   },
-  "dependencies": { "qrcode": "^1.5.4" },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
   "devDependencies": {
     "@fontsource/be-vietnam-pro": "^5.2.0",
     "@fontsource/great-vibes": "^5.2.0",

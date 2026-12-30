@@ -6,6 +6,7 @@ import ffmpeg from 'ffmpeg-static'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Ffmpeg } from '../src/main/ffmpeg'
 import { GoPro, goproAddresses } from '../src/main/gopro'
+import { PhoneCamera } from '../src/main/phone'
 import { LanServer, lanIps } from '../src/main/server'
 import { safeName, Store } from '../src/main/store'
 import { fakeGopro } from './fake-gopro'
@@ -75,7 +76,7 @@ test('nhận ra GoPro qua Wi-Fi hoặc cáp USB, và không đưa mạng đó v�
 
 test('trang tải video: phát từng đoạn cho Safari, nhận clip từ điện thoại, chặn mã sai', async () => {
   const got: string[] = []
-  const srv = new LanServer({ uploadDir: path.join(dir, 'up'), onClip: (f) => got.push(f), find: (id) => (id === 'clip12345' ? { file: clip, title: '<b>Tiệc</b>' } : null) }, 'ma-bi-mat')
+  const srv = new LanServer({ uploadDir: path.join(dir, 'up'), phone: new PhoneCamera(() => undefined), onPreview: () => undefined, onLateClip: () => undefined, onClip: (f) => got.push(f), find: (id) => (id === 'clip12345' ? { file: clip, title: '<b>Tiệc</b>' } : null) }, 'ma-bi-mat')
   await srv.start(38600)
   const base = `http://127.0.0.1:${srv.port}`
   const size = fs.statSync(clip).size
@@ -103,4 +104,48 @@ test('tên thư mục an toàn trên Windows, file cài đặt hỏng không là
   fs.writeFileSync(path.join(d, 'ron360.json'), '{hỏng')
   new Store(d, dir)
   expect(fs.readdirSync(d).some((f) => f.includes('.hong-'))).toBe(true)
+})
+
+test('iPhone: nhận lệnh quay, clip tự sang, gửi trùng không tạo thêm clip, clip muộn vẫn được nhận', async () => {
+  const cam = new PhoneCamera(() => undefined, { poll: 300, lost: 200, start: 500, stall: 400 })
+  const late: string[] = []
+  const previews: Buffer[] = []
+  const srv = new LanServer({ uploadDir: path.join(dir, 'ip'), phone: cam, onPreview: (b) => previews.push(b), onLateClip: (id) => late.push(id), onClip: () => undefined, find: () => null }, 'ma-bi-mat')
+  await srv.start(38700)
+  const base = `http://127.0.0.1:${srv.port}/may/ma-bi-mat`
+  const poll = async () => (await (await fetch(`${base}/cho?ten=iPhone&san=1&fps=120&pin=80`)).json()) as { cmd: string; id: string; giay: number }
+  const post = (p: string, body?: BodyInit) => fetch(`${base}/${p}`, { method: 'POST', body })
+  const bytes = fs.readFileSync(clip)
+
+  expect((await fetch(`http://127.0.0.1:${srv.port}/may/sai/cho`)).status).toBe(404)
+  await expect(cam.record(1, 'chua-noi-1', () => undefined, () => undefined)).rejects.toThrow('chưa sẵn sàng')
+  expect((await poll()).cmd).toBe('nghi')
+
+  let started = 0
+  const wait = poll()
+  await expect.poll(() => cam.connected).toBe(true)
+  const file = cam.record(0.1, 'lan-quay-1', () => started++, () => undefined)
+  expect(await wait).toEqual({ cmd: 'quay', id: 'lan-quay-1', giay: 0.1 })
+  await post('bat-dau?id=lan-quay-1')
+  await post('hinh', new Uint8Array([0xff, 0xd8, 1]))
+  expect((await post('clip?id=lan-quay-1', bytes)).status).toBe(200)
+  expect(fs.readFileSync(await file).equals(bytes)).toBe(true)
+  expect((await post('clip?id=lan-quay-1', bytes)).status).toBe(200)
+  expect([started, previews.length, late.length, fs.readdirSync(path.join(dir, 'ip')).length]).toEqual([1, 1, 0, 1])
+
+  const mute = cam.record(0.1, 'lan-quay-2', () => undefined, () => undefined)
+  await expect(mute).rejects.toThrow('không trả lời')
+  expect((await poll()).cmd).toBe('nghi')
+
+  const w3 = poll()
+  await expect.poll(() => cam.connected).toBe(true)
+  const slow = cam.record(0.1, 'lan-quay-3', () => undefined, () => undefined)
+  const failed = expect(slow).rejects.toThrow('tự gửi lại')
+  await w3
+  await post('bat-dau?id=lan-quay-3')
+  await failed
+  await post('clip?id=lan-quay-3', bytes)
+  expect(late).toEqual(['lan-quay-3'])
+  await expect.poll(() => cam.connected, { timeout: 2000 }).toBe(false)
+  srv.stop()
 })

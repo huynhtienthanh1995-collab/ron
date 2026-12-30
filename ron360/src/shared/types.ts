@@ -91,12 +91,16 @@ export interface Clip {
   look: LookId
 }
 
+export type CameraId = 'gopro' | 'phone'
 export type RecPhase = 'idle' | 'countdown' | 'recording' | 'transfer'
 export interface AppState {
   events: EventConfig[]
   activeEventId: string
   clips: Clip[]
   gopro: { connected: boolean; address?: string; battery?: number; error?: string }
+  phone: { connected: boolean; ready: boolean; name?: string; battery?: number; fps?: number }
+  /** Máy sẽ quay khi bấm nút. */
+  camera: CameraId | null
   rec: { phase: RecPhase; left: number; progress: number; error?: string }
   share: { base?: string; phoneUrl?: string; ip?: string; ips: string[] }
   outputDir: string

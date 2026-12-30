@@ -48,6 +48,7 @@ jobs:
           npm i --no-save playwright@1 >/dev/null
           node -e "require('child_process').execFileSync(require('ffmpeg-static'),['-v','error','-y','-f','lavfi','-i','testsrc2=s=1080x1920:r=120:d=4','-pix_fmt','yuv420p','thu.mp4'])"
           SEC=5 node --experimental-strip-types tests/e2e.cjs thu.mp4 ket-qua "$APP"
+          CAMERA=phone SEC=5 node --experimental-strip-types tests/e2e.cjs thu.mp4 ket-qua/iphone "$APP"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'ron360-ket-qua-${{ matrix.id }}', path: ron360/ket-qua/*.*, retention-days: 7 }

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppState, EventConfig, LookId, MotionId, RenderJob } from '@shared/types'
+import type { AppState, CameraId, EventConfig, LookId, MotionId, RenderJob } from '@shared/types'
 
 const api = {
   state: (): Promise<AppState> => ipcRenderer.invoke('state'),
@@ -8,6 +8,12 @@ const api = {
     ipcRenderer.on('state', h)
     return () => ipcRenderer.off('state', h)
   },
+  onPreview: (fn: (jpeg: Uint8Array<ArrayBuffer>) => void): (() => void) => {
+    const h = (_: unknown, b: Uint8Array<ArrayBuffer>): void => fn(b)
+    ipcRenderer.on('preview', h)
+    return () => ipcRenderer.off('preview', h)
+  },
+  useCamera: (c: CameraId): Promise<void> => ipcRenderer.invoke('camera', c),
   record: (): Promise<void> => ipcRenderer.invoke('record'),
   cancel: (): Promise<void> => ipcRenderer.invoke('cancel'),
   saveEvent: (e: EventConfig): Promise<void> => ipcRenderer.invoke('event:save', e),

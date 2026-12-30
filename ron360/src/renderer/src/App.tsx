@@ -4,7 +4,7 @@ import '@fontsource/be-vietnam-pro/700.css'
 import './style.css'
 import QRCode from 'qrcode'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { EFFECTS, FRAMES, LOOKS, MOTIONS, type AppState, type Clip, type EventConfig, type LookId, type MotionId } from '@shared/types'
+import { EFFECTS, FRAMES, LOOKS, MOTIONS, type AppState, type CameraId, type Clip, type EventConfig, type LookId, type MotionId } from '@shared/types'
 import { makeTimeline } from '@shared/timeline'
 import { openGoproWifi } from './ble'
 
@@ -75,22 +75,20 @@ export function App() {
             <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{name}</button>
           ))}
         </nav>
-        <span className={s.gopro.connected ? 'cam ok' : 'cam'}>
-          {s.gopro.connected ? `GoPro đã nối${s.gopro.battery != null ? `, pin ${s.gopro.battery}%` : ''}` : 'Chưa nối GoPro'}
-        </span>
+        <CameraStatus s={s} run={run} />
         <button className="ghost" onClick={() => setGuest(true)}>Màn hình khách</button>
       </header>
       {problem && <div className="problem" role="alert">{problem}</div>}
       {tab === 'shoot' && (
         <main className="shoot">
-          <Stage s={s} clip={clip} />
+          <Stage s={s} clip={clip} finder />
           <section className="panel">
             <h1>{event.title || 'Sự kiện chưa đặt tên'}</h1>
             <div className="actions">
               {s.rec.phase === 'countdown' ? (
                 <button className="big stop" onClick={() => run(window.ron.cancel())}>Huỷ</button>
               ) : (
-                <button className="big" disabled={!s.gopro.connected || s.rec.phase !== 'idle'} onClick={() => { setPicked(null); run(window.ron.record()) }}>
+                <button className="big" disabled={!s.camera || (s.camera === 'phone' && !s.phone.ready) || s.rec.phase !== 'idle'} onClick={() => { setPicked(null); run(window.ron.record()) }}>
                   Quay {event.recordSec} giây
                 </button>
               )}
@@ -98,7 +96,7 @@ export function App() {
             </div>
             {clip && <Detail key={clip.id} clip={clip} base={s.share.base} run={run} onRedo={() => setPicked(null)} />}
             <h2>Clip đã quay</h2>
-            {clips.length === 0 && <p className="dim">Chưa có clip nào. Nối GoPro rồi bấm Quay, hoặc gửi clip từ iPhone ở mục Thiết bị.</p>}
+            {clips.length === 0 && <p className="dim">Chưa có clip nào. Nối iPhone hoặc GoPro ở mục Thiết bị rồi bấm Quay.</p>}
             <ul className="clips">
               {clips.map((c) => (
                 <li key={c.id}>
@@ -122,16 +120,60 @@ export function App() {
 const statusText = (c: Clip): string =>
   ({ waiting: 'Chờ dựng', working: `Đang dựng ${Math.round(c.progress * 100)}%`, done: 'Xong', error: 'Lỗi' })[c.status]
 
-function Stage({ s, clip }: { s: AppState; clip?: Clip }) {
+const CAMERA: Record<CameraId, string> = { gopro: 'GoPro', phone: 'iPhone' }
+
+function CameraStatus({ s, run }: { s: AppState; run: (p: Promise<unknown>) => void }) {
+  if (!s.camera) return <span className="cam">Chưa nối máy quay</span>
+  const pin = s.camera === 'phone' ? s.phone.battery : s.gopro.battery
+  const note = s.camera === 'phone' && !s.phone.ready ? 'đang mở camera' : pin != null ? `pin ${pin}%` : 'sẵn sàng'
+  if (s.phone.connected && s.gopro.connected) {
+    return (
+      <label className="cam ok">Quay bằng{' '}
+        <select value={s.camera} onChange={(e) => run(window.ron.useCamera(e.target.value as CameraId))}>
+          <option value="phone">iPhone</option><option value="gopro">GoPro</option>
+        </select>{' '}{note}
+      </label>
+    )
+  }
+  return <span className="cam ok">{CAMERA[s.camera]} đã nối, {note}</span>
+}
+
+/** Hình ngắm từ iPhone, vài hình mỗi giây, để canh khung trên máy tính. */
+function Finder({ corner }: { corner?: boolean }) {
+  const ref = useRef<HTMLImageElement>(null)
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    let url = ''
+    let quiet: number | undefined
+    const off = window.ron.onPreview((b) => {
+      const old = url
+      url = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }))
+      if (ref.current) ref.current.src = url
+      URL.revokeObjectURL(old)
+      setOn(true)
+      clearTimeout(quiet)
+      quiet = window.setTimeout(() => setOn(false), 3000)
+    })
+    return () => {
+      off()
+      clearTimeout(quiet)
+      URL.revokeObjectURL(url)
+    }
+  }, [])
+  return <img ref={ref} alt="Hình ngắm từ iPhone" className={corner ? 'finder corner' : 'finder'} hidden={!on} />
+}
+
+function Stage({ s, clip, finder }: { s: AppState; clip?: Clip; finder?: boolean }) {
   const { rec } = s
   return (
     <div className="stage">
-      {rec.phase === 'countdown' ? <div className="count">{rec.left}</div>
+      {rec.phase === 'countdown' ? <><Finder /><div className="count">{rec.left}</div></>
         : rec.phase === 'recording' ? <div className="msg"><i className="dot" /><b>{rec.left}</b>Đang quay</div>
-        : rec.phase === 'transfer' ? <div className="msg">Đang lấy video từ GoPro<progress max={1} value={rec.progress} /></div>
+        : rec.phase === 'transfer' ? <div className="msg">Đang nhận clip từ {s.camera ? CAMERA[s.camera] : 'máy quay'}<progress max={1} value={rec.progress} /></div>
         : clip?.output ? <video key={clip.id} src={`clip://v/${clip.id}`} autoPlay loop controls />
         : clip?.status === 'working' || clip?.status === 'waiting' ? <div className="msg">Đang dựng video<progress max={1} value={clip.progress} /></div>
         : <div className="msg dim">Video dựng xong sẽ hiện ở đây</div>}
+      {rec.phase === 'idle' && finder && s.camera === 'phone' && <Finder corner={!!clip} />}
     </div>
   )
 }
@@ -271,8 +313,9 @@ function Gear({ s, run }: { s: AppState; run: (p: Promise<unknown>) => void }) {
         <h2>iPhone</h2>
         {s.share.phoneUrl ? (
           <>
-            <p>Quét mã bằng iPhone chung Wi-Fi với máy tính. Quay bằng app Camera rồi chọn clip để gửi, máy tính tự dựng.</p>
+            <p className={s.phone.connected ? 'good' : 'dim'}>{s.phone.connected ? `${s.phone.name} đã nối${s.phone.fps ? `, quay ${s.phone.fps} hình/giây` : ''}. Bấm Quay trên máy tính, clip tự sang.` : 'Mở app Ron360 trên iPhone, cho iPhone và máy tính vào chung Wi-Fi, rồi quét mã này một lần.'}</p>
             <Qr text={s.share.phoneUrl} size={200} />
+            <p className="dim">Chỗ không có Wi-Fi: bật Điểm truy cập cá nhân trên iPhone rồi nối máy tính vào đó. iPhone chưa có app thì quét bằng Camera để gửi clip bằng tay.</p>
             <p className="dim">Địa chỉ máy tính: {s.share.ips.join(', ')}</p>
           </>
         ) : <p className="dim">Máy tính chưa vào mạng Wi-Fi hoặc mạng dây nào.</p>}

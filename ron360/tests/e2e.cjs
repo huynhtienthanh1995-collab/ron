@@ -5,6 +5,23 @@ const fs = require('fs'), path = require('path'), os = require('os')
 const [, , clip, out, exe] = process.argv
 const root = path.resolve(__dirname, '..')
 
+/** Làm đúng những gì app iPhone làm: chờ lệnh, gửi hình ngắm, báo bắt đầu quay, gửi clip. */
+async function fakePhone(base, clip, preview) {
+  let recording = false
+  if (preview) setInterval(() => { if (!recording) void fetch(base + '/hinh', { method: 'POST', body: fs.readFileSync(preview) }).catch(() => {}) }, 200)
+  for (;;) {
+    const r = await fetch(base + '/cho?ten=iPhone&san=1&fps=120&pin=76').catch(() => null)
+    if (!r) return
+    const c = await r.json()
+    if (c.cmd !== 'quay') continue
+    recording = true
+    await fetch(`${base}/bat-dau?id=${c.id}`, { method: 'POST' })
+    await new Promise((r) => setTimeout(r, c.giay * 1000))
+    recording = false
+    await fetch(`${base}/clip?id=${c.id}`, { method: 'POST', body: fs.readFileSync(clip), headers: { 'X-Name': 'a.mov' } })
+  }
+}
+
 ;(async () => {
   fs.mkdirSync(out, { recursive: true })
   const { fakeGopro } = await import(require('url').pathToFileURL(path.join(root, 'tests/fake-gopro.ts')).href)
@@ -19,16 +36,24 @@ const root = path.resolve(__dirname, '..')
   }))
   const app = await _electron.launch({
     ...(exe ? { executablePath: exe, args: [] } : { executablePath: require(path.join(root, 'node_modules/electron')), args: ['--no-sandbox', root] }),
-    env: { ...process.env, RON360_DATA: data, RON360_GOPRO: cam.address }
+    env: { ...process.env, RON360_DATA: data, RON360_GOPRO: process.env.CAMERA ? '127.0.0.1:9' : cam.address }
   })
   app.process().stderr.on('data', (d) => { if (/Error|lỗi/i.test(d)) process.stderr.write(d) })
+  const phone = ['phone', 'sim'].includes(process.env.CAMERA)
   const page = await app.firstWindow()
   page.on('pageerror', (e) => console.log('LỖI GIAO DIỆN', e.message))
   const shot = (n) => page.screenshot({ path: path.join(out, n + '.png') })
-  await page.getByText('GoPro đã nối').waitFor({ timeout: 20000 })
+  if (phone) {
+    const { share } = await page.evaluate(() => window.ron.state())
+    // sim: app iPhone thật chạy trong máy ảo đang mở, đã cài sẵn.
+    if (process.env.CAMERA === 'sim') require('child_process').execFileSync('xcrun', ['simctl', 'launch', '--terminate-running-process', 'booted', 'com.ronentertainment.ron360', '-may', share.phoneUrl])
+    else fakePhone(share.phoneUrl.replace('/gui/', '/may/'), path.resolve(clip), process.env.PREVIEW)
+  }
+  await page.getByText(phone ? /iPhone.* đã nối/ : 'GoPro đã nối').first().waitFor({ timeout: 20000 })
   await page.getByRole('button', { name: 'Sự kiện', exact: true }).click(); await shot('su-kien')
   await page.getByRole('button', { name: 'Thiết bị' }).click(); await shot('thiet-bi')
   await page.getByRole('button', { name: 'Quay', exact: true }).click()
+  if (phone) { await page.waitForTimeout(800); await shot('ngam') }
   await page.getByRole('button', { name: /^Quay \d+ giây/ }).click()
   await page.getByText('Đang quay').waitFor(); await shot('dang-quay')
   await page.getByText(/Đang dựng \d+%/).waitFor({ timeout: 30000 }); const t0 = Date.now()

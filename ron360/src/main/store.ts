@@ -1,13 +1,14 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { newEvent, type Clip, type EventConfig } from '@shared/types'
+import { newEvent, type CameraId, type Clip, type EventConfig } from '@shared/types'
 
 interface Saved {
   events: EventConfig[]
   activeEventId: string
   clips: Clip[]
   token: string
+  camera?: CameraId
   outputDir: string
 }
 
