@@ -258,10 +258,22 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       if (m?.keep) bury(x.id, m, 'removed')
     }
     const ids = await fs.promises.readdir(dir).catch(() => [])
+    /** Ảnh có mặt trong từng sự kiện tự tạo. */
+    const listed = new Map()
     for (const id of ids) {
       if (!ID_RE.test(id)) continue
       try {
         const seen = JSON.parse(await fs.promises.readFile(metaFile(id), 'utf8').catch(() => 'null'))
+        // Bộ cập nhật khôi phục danh sách sự kiện cũ khi cài lỗi: ảnh tải lên trong lúc đó còn trên ổ đĩa mà mất khỏi album, đưa lại vào.
+        if (seen?.event && !seen.gone && !seen.pending) {
+          if (!listed.has(seen.event)) {
+            const e = readEvent(seen.event)
+            listed.set(seen.event, e?.up && !e.gone ? new Set(e.items.map((x) => x.id)) : null)
+          }
+          const has = listed.get(seen.event)
+          const m = has && !has.has(id) ? read(id) : null
+          if (m && !m.gone && !m.pending) addItem(id, m)
+        }
         if (seen?.pending && now() - seen.createdAt > UPLOAD_LIFE) {
           dropItem(seen.event, id)
           fs.rmSync(path.join(dir, id), { recursive: true, force: true })

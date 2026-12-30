@@ -70,6 +70,7 @@ const google = http.createServer(async (req, res) => {
 
 let dir = ''
 let srv: any
+let app: any
 let base = ''
 let owner = ''
 let event = ''
@@ -79,7 +80,7 @@ const call = async (name: string, body?: object, token = owner): Promise<{ statu
   return { status: r.status, j: await r.json() }
 }
 const start = async (wait = 1) => {
-  const app = createApp({
+  app = createApp({
     dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => room, sendMail: async () => {}, cpuTemp: () => null,
     faceRunner: { run: async () => ({ 'xem.jpg': jpeg(1), 'thumb.jpg': jpeg(2) }) }, driveApi: `http://127.0.0.1:${(google.address() as AddressInfo).port}/files`, driveToken: `http://127.0.0.1:${(google.address() as AddressInfo).port}/token`, driveWait: wait
   })
@@ -247,6 +248,22 @@ describe('lấy ảnh từ Google Drive', () => {
     expect((await settle(hai)).state).toBe('stop')
   })
 
+  it('danh sách sự kiện bị khôi phục bản cũ: ảnh đã tải được đưa lại vào album, ảnh trong Thùng rác thì không', async () => {
+    await call('drive-key', { key: KEY })
+    const files = path.join(dir, 'album-events')
+    const old = fs.readdirSync(files).map((f) => [f, fs.readFileSync(path.join(files, f))] as const)
+    await call('drive', { event, link })
+    await settle()
+    const { items } = (await call('shots', { event })).j
+    await call('trash', { event, ids: [items[0].id] })
+    for (const [f, b] of old) fs.writeFileSync(path.join(files, f), b)
+    expect((await call('shots', { event })).j.items).toHaveLength(0)
+    await app.sweep()
+    await app.sweep()
+    const ids = (await call('shots', { event })).j.items.map((x: any) => x.id).sort()
+    expect(ids).toEqual([items[1].id, items[2].id].sort())
+  })
+
   it('thư mục chỉ có video thì nói rõ ngay ở danh sách', async () => {
     await call('drive-key', { key: KEY })
     folders['thu-muc-hai-789'] = [{ id: 'phim-0000001', name: 'b.mp4', mimeType: 'video/mp4', size: '5' }]
@@ -294,7 +311,7 @@ describe('lấy ảnh từ Google Drive', () => {
     const now = JSON.parse(fs.readFileSync(path.join(file, running[0]), 'utf8'))
     expect(now.drive.running).toBe(false)
     fs.writeFileSync(path.join(file, running[0]), JSON.stringify({ ...now, drive: { ...now.drive, running: true } }))
-    const app = await start()
+    await start()
     app.drive()
     await new Promise((r) => setTimeout(r, 50))
     expect((await settle()).state).toBe('done')
