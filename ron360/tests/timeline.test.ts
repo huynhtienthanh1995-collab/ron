@@ -43,4 +43,8 @@ test('nhắc khi clip gốc quá ít hình cho đoạn chậm', () => {
   const tl = makeTimeline('ramp', 10, 12)
   expect(slowWarning(tl, 30, 30)).toContain('Nên quay 100')
   expect(slowWarning(tl, 120, 30)).toBeUndefined()
+  // Clip ngắn kéo dài cần hơn 120 hình, nhưng máy quay không quay hơn được nên không nhắc.
+  const short = makeTimeline('ramp', 4, 12)
+  expect(slowWarning(short, 120, 30)).toBeUndefined()
+  expect(slowWarning(short, 30, 30)).toContain('Nên quay 120')
 })

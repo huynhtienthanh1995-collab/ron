@@ -91,9 +91,9 @@ export function framesFor(
   return [{ index: clamp(Math.round(pos)), weight: 1 }]
 }
 
-/** Nhắc khi máy quay quay quá ít hình mỗi giây cho đoạn chậm. */
+/** Nhắc khi máy quay quay quá ít hình mỗi giây cho đoạn chậm. GoPro và app iPhone đều quay tối đa 100-120 hình, nên không đòi hơn mức đó. */
 export function slowWarning(tl: Timeline, sourceFps: number, outFps: number): string | undefined {
-  if (tl.slowest * sourceFps >= outFps * 0.95) return undefined
-  const need = [60, 100, 120, 200, 240].find((f) => f * tl.slowest >= outFps * 0.95) ?? 240
+  if (sourceFps >= 95 || tl.slowest * sourceFps >= outFps * 0.95) return undefined
+  const need = [60, 100, 120].find((f) => f * tl.slowest >= outFps * 0.95) ?? 120
   return `Clip gốc chỉ có ${Math.round(sourceFps)} hình/giây nên đoạn chậm chưa mượt. Nên quay ${need} hình/giây.`
 }
