@@ -1,0 +1,396 @@
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { AppState, Clip, EventConfig, RenderJob } from '@shared/types'
+import { newEvent } from '@shared/types'
+import { makeTimeline, slowWarning } from '@shared/timeline'
+import { Ffmpeg } from './ffmpeg'
+import { GoPro, goproAddresses } from './gopro'
+import { LanServer, lanIps } from './server'
+import { newId, safeName, Store } from './store'
+
+const WIDTH = 1080
+const HEIGHT = 1920
+const OUT_FPS = 30
+/** Đủ cho đoạn chậm 1/4 mà không phải tách quá nhiều ảnh. */
+const MAX_SOURCE_FPS = 120
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'clip', privileges: { stream: true, supportFetchAPI: true, bypassCSP: true } }])
+// Máy có card đồ hoạ cũ bị Chromium chặn vẫn dựng được, dù chậm hơn.
+app.commandLine.appendSwitch('ignore-gpu-blocklist')
+app.commandLine.appendSwitch('enable-unsafe-swiftshader')
+if (process.env.RON360_DATA) app.setPath('userData', process.env.RON360_DATA)
+if (!app.requestSingleInstanceLock()) app.quit()
+
+let store: Store
+let ff: Ffmpeg
+let server: LanServer
+let win: BrowserWindow | null = null
+let renderWin: BrowserWindow | null = null
+let quitting = false
+let gopro: GoPro | null = null
+const live: Pick<AppState, 'gopro' | 'rec'> = { gopro: { connected: false }, rec: { phase: 'idle', left: 0, progress: 0 } }
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+function state(): AppState {
+  const ips = lanIps()
+  const base = server?.port && ips[0] ? `http://${ips[0]}:${server.port}` : undefined
+  return {
+    events: store.data.events, activeEventId: store.event.id, clips: store.data.clips, ...live,
+    share: { base, phoneUrl: base && `${base}/gui/${store.data.token}`, ip: ips[0], ips }, outputDir: store.data.outputDir
+  }
+}
+let pushTimer: NodeJS.Timeout | null = null
+function push(): void {
+  pushTimer ??= setTimeout(() => {
+    pushTimer = null
+    if (win && !win.isDestroyed()) win.webContents.send('state', state())
+  }, 60)
+}
+
+function load(w: BrowserWindow, hash: string): void {
+  const dev = process.env.ELECTRON_RENDERER_URL
+  if (dev) void w.loadURL(`${dev}#${hash}`)
+  else void w.loadFile(path.join(__dirname, '../renderer/index.html'), { hash })
+}
+const prefs = { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false }
+
+// ---------- Hàng đợi dựng video ----------
+let current: { clip: Clip; job: RenderJob; dir: string; enc?: ReturnType<Ffmpeg['encode']>; finish: (e?: Error) => void } | null = null
+let pumping = false
+
+function addClip(source: string, event: EventConfig = store.event): void {
+  store.data.clips.unshift({
+    id: newId(), eventId: event.id, createdAt: Date.now(), source, status: 'waiting', progress: 0, motion: event.motion, look: event.look
+  })
+  store.save()
+  push()
+  void pump()
+}
+
+async function pump(): Promise<void> {
+  if (pumping) return
+  pumping = true
+  try {
+    for (;;) {
+      // Ai quay trước dựng trước.
+      const clip = [...store.data.clips].reverse().find((c) => c.status === 'waiting')
+      if (!clip) return
+      Object.assign(clip, { status: 'working', progress: 0, error: undefined, note: undefined })
+      push()
+      try {
+        await build(clip)
+        Object.assign(clip, { status: 'done', progress: 1 })
+      } catch (e) {
+        Object.assign(clip, { status: 'error', error: message(e) })
+      }
+      store.save()
+      push()
+    }
+  } finally {
+    pumping = false
+  }
+}
+
+async function build(clip: Clip): Promise<void> {
+  const ev = store.data.events.find((e) => e.id === clip.eventId) ?? store.event
+  const event: EventConfig = { ...ev, motion: clip.motion, look: clip.look }
+  if (!fs.existsSync(clip.source)) throw new Error('Không còn clip gốc để dựng.')
+  if (event.music && !fs.existsSync(event.music)) throw new Error('Không thấy file nhạc của sự kiện. Hãy chọn lại nhạc.')
+  const dir = path.join(app.getPath('temp'), `ron360-${clip.id}`)
+  const out = path.join(store.data.outputDir, safeName(event.title), `${new Date(clip.createdAt).toISOString().slice(0, 10)}-${clip.id}.mp4`)
+  const tmp = `${out}.dang-dung.mp4`
+  try {
+    const info = await ff.probe(clip.source)
+    const fps = Math.min(MAX_SOURCE_FPS, Math.round(info.fps))
+    const maxSec = Math.max(4, event.recordSec + 5)
+    const frameCount = await ff.extract(clip.source, dir, info, { width: WIDTH, height: HEIGHT, fps, maxSec, rotate: event.rotate }, (p) => {
+      clip.progress = p * 0.4
+      push()
+    })
+    clip.note = slowWarning(makeTimeline(event.motion, frameCount / fps, event.outputSec), fps, OUT_FPS)
+    const read = (f?: string): Uint8Array | undefined => (f && fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : undefined)
+    const job: RenderJob = {
+      id: clip.id, event, frameCount, fps, width: WIDTH, height: HEIGHT, outFps: OUT_FPS, outFrames: Math.round(event.outputSec * OUT_FPS),
+      framePng: read(event.framePng), logo: read(event.logo)
+    }
+    fs.mkdirSync(path.dirname(out), { recursive: true })
+    const enc = ff.encode(tmp, { width: WIDTH, height: HEIGHT, fps: OUT_FPS, seconds: event.outputSec, music: event.music, musicStart: event.musicStart })
+    const w = await renderWindow()
+    try {
+      await new Promise<void>((ok, bad) => {
+        current = { clip, job, dir, enc, finish: (e) => (e ? bad(e) : ok()) }
+        enc.done.catch(bad)
+        w.webContents.send('render', job)
+      })
+      enc.proc.stdin!.end()
+      await enc.done
+    } catch (e) {
+      enc.proc.kill('SIGKILL')
+      await enc.done.catch(() => undefined)
+      throw e
+    } finally {
+      current = null
+    }
+    fs.renameSync(tmp, out)
+    clip.output = out
+  } finally {
+    fs.rmSync(tmp, { force: true })
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function renderWindow(): Promise<BrowserWindow> {
+  if (renderWin && !renderWin.isDestroyed() && !renderWin.webContents.isCrashed()) return renderWin
+  renderWin?.destroy()
+  const w = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: prefs })
+  renderWin = w
+  w.webContents.on('render-process-gone', () => current?.finish(new Error('Phần dựng hình bị dừng đột ngột. Bấm Dựng lại.')))
+  const ready = new Promise<void>((r) => ipcMain.once('render-ready', () => r()))
+  load(w, 'render')
+  await ready
+  return w
+}
+
+// ---------- Quay bằng GoPro ----------
+async function findGopro(): Promise<void> {
+  const tries = process.env.RON360_GOPRO ? [process.env.RON360_GOPRO] : goproAddresses()
+  for (const a of tries) {
+    const g = new GoPro(a)
+    try {
+      const s = await g.status()
+      await g.prepare()
+      gopro = g
+      live.gopro = { connected: true, address: a, battery: s.battery }
+      return
+    } catch (e) {
+      live.gopro = { connected: false, error: message(e) }
+    }
+  }
+  if (!tries.length) live.gopro = { connected: false }
+}
+
+async function watchGopro(): Promise<void> {
+  while (!quitting) {
+    if (live.rec.phase === 'idle') {
+      if (gopro) {
+        try {
+          await gopro.keepAlive()
+          live.gopro.battery = (await gopro.status()).battery
+        } catch {
+          gopro = null
+          live.gopro = { connected: false, error: 'Mất kết nối với GoPro.' }
+        }
+      } else await findGopro()
+      push()
+    }
+    await wait(3000)
+  }
+}
+
+let cancelCountdown = false
+async function record(): Promise<void> {
+  if (live.rec.phase !== 'idle') return
+  const cam = gopro
+  if (!cam) throw new Error('Chưa kết nối GoPro.')
+  const event = { ...store.event }
+  cancelCountdown = false
+  try {
+    for (let i = event.countdown; i > 0; i--) {
+      live.rec = { phase: 'countdown', left: i, progress: 0 }
+      push()
+      await wait(1000)
+      if (cancelCountdown) {
+        live.rec = { phase: 'idle', left: 0, progress: 0 }
+        return
+      }
+    }
+    live.rec = { phase: 'recording', left: event.recordSec, progress: 0 }
+    push()
+    let tick: NodeJS.Timeout | undefined
+    let file: { key: string; size: number }
+    try {
+      file = await cam.record(event.recordSec, () => {
+        const start = Date.now()
+        tick = setInterval(() => {
+          const s = (Date.now() - start) / 1000
+          live.rec.left = Math.max(0, Math.ceil(event.recordSec - s))
+          live.rec.progress = Math.min(1, s / event.recordSec)
+          push()
+        }, 100)
+      })
+    } finally {
+      clearInterval(tick)
+    }
+    live.rec = { phase: 'transfer', left: 0, progress: 0 }
+    push()
+    const dir = sourceDir()
+    fs.mkdirSync(dir, { recursive: true })
+    const dest = path.join(dir, `gopro-${Date.now()}-${path.basename(file.key)}`)
+    await cam.download(file, dest, (p) => {
+      live.rec.progress = p
+      push()
+    })
+    live.rec = { phase: 'idle', left: 0, progress: 0 }
+    addClip(dest, event)
+  } catch (e) {
+    live.rec = { phase: 'idle', left: 0, progress: 0, error: message(e) }
+  } finally {
+    push()
+  }
+}
+const sourceDir = (): string => path.join(store.data.outputDir, 'Clip goc')
+
+// ---------- Lệnh từ giao diện ----------
+function handlers(): void {
+  const on = <A extends unknown[]>(name: string, fn: (...a: A) => unknown): void =>
+    ipcMain.handle(name, async (e, ...a) => {
+      if (e.sender !== win?.webContents && e.sender !== renderWin?.webContents) throw new Error('từ chối')
+      return fn(...(a as A))
+    })
+  const pick = async (name: string, extensions: string[]): Promise<string | null> => {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name, extensions }] })
+    return r.filePaths[0] ?? null
+  }
+  const clipOf = (id: string): Clip => {
+    const c = store.data.clips.find((x) => x.id === id)
+    if (!c) throw new Error('Không còn clip này.')
+    return c
+  }
+
+  on('state', () => state())
+  on('record', () => record())
+  on('cancel', () => void (cancelCountdown = true))
+  on('event:save', (ev: EventConfig) => {
+    store.data.events = store.data.events.map((e) => (e.id === ev.id ? ev : e))
+    store.save()
+    push()
+  })
+  on('event:new', () => {
+    const e = { ...newEvent(newId()), ...store.event, id: newId(), title: 'Sự kiện mới', subtitle: '' }
+    store.data.events.push(e)
+    store.data.activeEventId = e.id
+    store.save()
+    push()
+  })
+  on('event:use', (id: string) => {
+    store.data.activeEventId = id
+    store.save()
+    push()
+  })
+  on('pick', (kind: 'image' | 'music') =>
+    kind === 'image' ? pick('Ảnh PNG', ['png']) : pick('Nhạc', ['mp3', 'm4a', 'wav', 'aac', 'flac', 'ogg'])
+  )
+  on('clip:import', async () => {
+    const f = await pick('Video', ['mp4', 'mov', 'm4v', 'mkv', 'webm'])
+    if (f) addClip(f)
+  })
+  on('clip:redo', (id: string, motion: Clip['motion'], look: Clip['look']) => {
+    const c = clipOf(id)
+    if (c.status === 'working' || c.status === 'waiting') return
+    // Bản đã xong giữ nguyên cho khách đang tải; kiểu mới ra một clip mới.
+    if (c.status === 'done') {
+      store.data.clips.unshift({ ...c, id: newId(), createdAt: Date.now(), output: undefined, status: 'waiting', progress: 0, motion, look })
+    } else Object.assign(c, { status: 'waiting', progress: 0, motion, look })
+    store.save()
+    push()
+    void pump()
+  })
+  on('clip:show', (id: string) => {
+    const c = clipOf(id)
+    if (c.output) shell.showItemInFolder(c.output)
+  })
+  on('folder:pick', async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: store.data.outputDir })
+    if (r.filePaths[0]) store.data.outputDir = r.filePaths[0]
+    store.save()
+    push()
+  })
+  on('fullscreen', () => win?.setFullScreen(!win.isFullScreen()))
+
+  on('render:frame', (id: string, i: number) => {
+    if (current?.job.id !== id) throw new Error('Việc này đã dừng.')
+    return fs.promises.readFile(path.join(current.dir, `${String(Number(i) + 1).padStart(6, '0')}.jpg`))
+  })
+  on('render:write', async (id: string, n: number, data: Uint8Array) => {
+    const c = current
+    if (c?.job.id !== id || !c.enc) throw new Error('Việc này đã dừng.')
+    if (data.byteLength !== WIDTH * HEIGHT * 4) throw new Error('Khung hình sai cỡ.')
+    if (!c.enc.proc.stdin!.write(Buffer.from(data.buffer, data.byteOffset, data.byteLength))) {
+      await Promise.race([new Promise((r) => c.enc!.proc.stdin!.once('drain', r)), c.enc.done])
+    }
+    c.clip.progress = 0.4 + (0.6 * (n + 1)) / c.job.outFrames
+    push()
+  })
+  on('render:end', (id: string, error?: string) => {
+    if (current?.job.id === id) current.finish(error ? new Error(error) : undefined)
+  })
+}
+
+/** Web Bluetooth: giao diện của Electron không có bảng chọn máy, nên tự chọn GoPro đầu tiên thấy được. */
+function bluetooth(w: BrowserWindow): void {
+  let answer: ((id: string) => void) | null = null
+  let timer: NodeJS.Timeout | undefined
+  w.webContents.on('select-bluetooth-device', (e, devices, cb) => {
+    e.preventDefault()
+    if (!answer) timer = setTimeout(() => { answer?.(''); answer = null }, 20000)
+    answer = cb
+    const d = devices.find((x) => /gopro/i.test(x.deviceName))
+    if (d) {
+      clearTimeout(timer)
+      answer = null
+      cb(d.deviceId)
+    }
+  })
+  session.defaultSession.setBluetoothPairingHandler((d, cb) => cb({ confirmed: d.pairingKind !== 'providePin' }))
+}
+
+app.on('second-instance', () => {
+  win?.show()
+  win?.focus()
+})
+void app.whenReady().then(async () => {
+  store = new Store(app.getPath('userData'), process.env.RON360_OUT ?? path.join(app.getPath('videos'), 'Ron360'))
+  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+  ff = new Ffmpeg(app.isPackaged ? path.join(process.resourcesPath, 'ffmpeg', exe) : (createRequire(__filename)('ffmpeg-static') as string))
+  server = new LanServer(
+    {
+      get uploadDir() { return sourceDir() },
+      onClip: (f) => addClip(f),
+      find: (id) => {
+        const c = store.data.clips.find((x) => x.id === id)
+        return c?.output ? { file: c.output, title: store.data.events.find((e) => e.id === c.eventId)?.title ?? 'Ron360' } : null
+      }
+    },
+    store.data.token
+  )
+  protocol.handle('clip', (req) => {
+    const c = store.data.clips.find((x) => x.id === new URL(req.url).pathname.slice(1))
+    if (!c?.output) return new Response(null, { status: 404 })
+    return net.fetch(pathToFileURL(c.output).href, { headers: req.headers })
+  })
+  handlers()
+  await server.start(3600).catch((e) => (live.rec.error = `Không mở được trang tải video: ${message(e)}`))
+  win = new BrowserWindow({
+    width: 1280, height: 820, minWidth: 980, minHeight: 640, backgroundColor: '#17110e', autoHideMenuBar: true, title: 'Ron360', webPreferences: prefs
+  })
+  bluetooth(win)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.on('closed', () => {
+    win = null
+    app.quit()
+  })
+  load(win, '')
+  void watchGopro()
+})
+app.on('before-quit', () => {
+  quitting = true
+  renderWin?.destroy()
+  ff?.killAll()
+  server?.stop()
+})
+app.on('window-all-closed', () => app.quit())

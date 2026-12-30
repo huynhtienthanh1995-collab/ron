@@ -1,0 +1,30 @@
+appId: vn.ronbooth.ron360
+productName: Ron360
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: resources/ffmpeg
+    to: ffmpeg
+    filter: ["**/*"]
+win:
+  target: nsis
+  icon: resources/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: Ron360-Setup-${version}.${ext}
+  shortcutName: Ron360
+mac:
+  target: dmg
+  icon: resources/icon.png
+  category: public.app-category.video
+  artifactName: Ron360-${version}-${arch}.${ext}
+  # Ký tạm (ad-hoc): chưa có tài khoản nhà phát triển Apple, máy Mac chip M vẫn đòi app phải có chữ ký.
+  identity: "-"
+  extendInfo:
+    NSBluetoothAlwaysUsageDescription: Ron360 dùng Bluetooth để bật Wi-Fi trên GoPro.
+    NSLocalNetworkUsageDescription: Ron360 nhận video từ GoPro và điện thoại trong cùng mạng.

@@ -1,0 +1,55 @@
+# Ron360: kiểm thử, đóng gói, cài thử rồi quay và dựng một clip với GoPro giả lập trên Windows và Mac thật.
+name: Ron360
+on:
+  pull_request:
+    paths: ['ron360/**', '.github/workflows/ron360.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ron360-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run: { shell: bash, working-directory: ron360 }
+jobs:
+  app:
+    name: ${{ matrix.id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: windows, os: windows-latest, dist: 'dist:win' }
+          - { id: mac-m, os: macos-15, dist: 'dist:mac' }
+          - { id: mac-intel, os: macos-15-intel, dist: 'dist:mac' }
+    env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1, CSC_IDENTITY_AUTO_DISCOVERY: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: ron360/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - run: npm run ${{ matrix.dist }}
+      - name: Cài app
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -Command "Start-Process (Get-Item dist/Ron360-Setup-*.exe).FullName -ArgumentList '/S' -Wait"
+            echo "APP=$(cygpath -m "$LOCALAPPDATA")/Programs/ron360/Ron360.exe" >> "$GITHUB_ENV"
+            ls "$(cygpath "$LOCALAPPDATA")/Programs"
+          else
+            hdiutil attach dist/Ron360-*.dmg -mountpoint /tmp/dmg -nobrowse
+            cp -R /tmp/dmg/Ron360.app /tmp/Ron360.app
+            codesign --verify --deep --strict /tmp/Ron360.app
+            echo "APP=/tmp/Ron360.app/Contents/MacOS/Ron360" >> "$GITHUB_ENV"
+          fi
+      - name: Quay và dựng thử bằng app đã cài
+        run: |
+          npm i --no-save playwright@1 >/dev/null
+          node -e "require('child_process').execFileSync(require('ffmpeg-static'),['-v','error','-y','-f','lavfi','-i','testsrc2=s=1080x1920:r=120:d=4','-pix_fmt','yuv420p','thu.mp4'])"
+          SEC=5 node --experimental-strip-types tests/e2e.cjs thu.mp4 ket-qua "$APP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'ron360-ket-qua-${{ matrix.id }}', path: ron360/ket-qua/*.*, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: 'ron360-${{ matrix.id }}', path: 'ron360/dist/Ron360-*.*', retention-days: 14 }
