@@ -32,6 +32,13 @@ let owner = ''
 const show = (name: string, body?: object): Promise<Res> => call(owner, `/api/show/${name}`, body)
 const all = async (): Promise<any> => (await show('all')).j
 
+/** Tài khoản khách phải có một sự kiện để xem. */
+const asGuest = async (name: string, password = 'matkhau123'): Promise<string> => {
+  const { id } = (await call(owner, '/api/photos/event', { action: 'create', title: 'Cưới' })).j
+  expect((await call(owner, '/api/photos/accounts', { action: 'create', name, password, events: [id] })).status).toBe(200)
+  return login(name, password)
+}
+
 beforeEach(async () => {
   t = Date.UTC(2026, 11, 20)
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'show-'))
@@ -44,15 +51,19 @@ afterEach(() => {
 })
 
 describe('sổ show', () => {
-  it('chỉ tài khoản chính mở được, tài khoản trang ảnh và người lạ thì không', async () => {
+  it('chỉ tài khoản chính sửa được, tài khoản khách và người lạ không mở được', async () => {
     await call(owner, '/api/photos/accounts', { action: 'create', name: 'nhanvien', password: 'matkhau123', staff: true })
     const staff = await login('nhanvien', 'matkhau123')
-    expect(staff).toBeTruthy()
-    for (const [who, code] of [[staff, 403], ['', 401], ['x'.repeat(32), 401]] as const) {
-      expect((await call(who, '/api/show/all')).status).toBe(code)
+    const guest = await asGuest('khach')
+    // Nhân viên chưa được gắn tên thì vào được nhưng không thấy show nào.
+    expect((await call(staff, '/api/show/all')).j).toEqual({ owner: false, name: '', login: 'nhanvien', shows: [] })
+    for (const [who, code] of [[staff, 403], [guest, 403], ['', 401], ['x'.repeat(32), 401]] as const) {
       expect((await call(who, '/api/show/show', { date: '2026-12-20', title: 'A' })).status).toBe(code)
       expect((await call(who, '/api/show/import', { what: 'thu', rows: [] })).status).toBe(code)
+      expect((await call(who, '/api/show/crew', { action: 'update', login: 'nhanvien', name: 'Huy' })).status).toBe(code)
     }
+    expect((await call(guest, '/api/show/all')).status).toBe(403)
+    expect((await call('', '/api/show/login', { name: 'khach', password: 'matkhau123' })).status).toBe(403)
     expect((await all()).shows).toEqual([])
     expect((await fetch(`${base}/show`)).status).toBe(200)
     expect((await (await fetch(`${base}/show/app.json`)).json()).start_url).toBe('/show')
@@ -85,30 +96,65 @@ describe('sổ show', () => {
     expect((await show('crew', { action: 'create', login: 'huy', name: 'Huy', password: 'ngan' })).status).toBe(400)
     expect((await show('crew', { action: 'create', login: 'huy', name: 'huy', password: 'matkhau123' })).status).toBe(200)
     expect(JSON.stringify(await all())).not.toMatch(/"pw"|sessions/)
-    const crew = async (token: string, p: string, body?: object): Promise<{ status: number; text: string }> => {
-      const r = await fetch(`${base}/api/show/${p}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Crew ${token}` }, body: body && JSON.stringify(body) })
-      return { status: r.status, text: await r.text() }
-    }
-    const enter = (password: string): Promise<Res> => call('', '/api/show/login', { name: 'Huy', password })
-    expect((await enter('saimatkhau')).status).toBe(401)
-    const { token, owner: isOwner } = (await enter('matkhau123')).j
+    // Tạo ở RonManager cũng là tài khoản trang ảnh: freelancer chưa được giao sự kiện nào.
+    expect((await show('crew', { action: 'create', login: 'huy', name: 'An', password: 'matkhau123' })).status).toBe(409)
+    expect((await call('', '/api/show/login', { name: 'huy', password: 'saimatkhau' })).status).toBe(401)
+    const { token, owner: isOwner } = (await call('', '/api/show/login', { name: 'Huy', password: 'matkhau123' })).j
     expect(isOwner).toBe(false)
-    const { text } = await crew(token, 'all')
-    expect(JSON.parse(text).shows.map((s: any) => s.title)).toEqual(['Tiệc'])
-    expect(Object.keys(JSON.parse(text).shows[0]).sort()).toEqual(['brief', 'contact', 'createdAt', 'date', 'end', 'id', 'place', 'staff', 'start', 'status', 'title', 'type'])
-    expect(text).not.toMatch(/BIMAT|7654321|1234567|765432|654321|543210|pay|price|paid|costs|goal/)
-    for (const p of ['show', 'collect', 'cost', 'goal', 'import', 'crew', 'mine']) expect((await crew(token, p, { name: 'An' })).status).toBe(403)
-    // Phiên nhân sự không dùng được ở trang ảnh, phiên trang ảnh giả làm nhân sự cũng không.
-    expect((await call(token, '/api/photos/events')).status).toBe(401)
+    const mine = (await call(token, '/api/show/all')).j
+    expect(mine.shows.map((s: any) => s.title)).toEqual(['Tiệc'])
+    expect(Object.keys(mine.shows[0]).sort()).toEqual(['brief', 'contact', 'createdAt', 'date', 'end', 'id', 'place', 'staff', 'start', 'status', 'title', 'type'])
+    expect(JSON.stringify(mine)).not.toMatch(/BIMAT|7654321|1234567|765432|654321|543210|pay|price|paid|costs|goal/)
+    for (const p of ['show', 'collect', 'cost', 'goal', 'import', 'crew', 'mine']) expect((await call(token, `/api/show/${p}`, { name: 'An' })).status).toBe(403)
+    const me = (await call(token, '/api/photos/events')).j
+    expect([me.person, me.limited, me.events]).toEqual(['huy', true, []])
+    // Đổi mật khẩu ở trang ảnh giữ nguyên tên trong lịch, và máy đang đăng nhập phải vào lại ở cả hai trang.
+    expect((await call(owner, '/api/photos/accounts', { action: 'update', name: 'huy', password: 'matkhaumoi1', limited: true, events: [] })).status).toBe(200)
     expect((await call(token, '/api/show/all')).status).toBe(401)
-    expect((await crew(owner, 'all')).status).toBe(401)
-    await show('crew', { action: 'update', login: 'huy', password: 'matkhaumoi1' })
-    expect((await crew(token, 'all')).status).toBe(401)
-    const again = (await enter('matkhaumoi1')).j.token
-    expect((await crew(again, 'all')).status).toBe(200)
+    const again = await login('huy', 'matkhaumoi1')
+    expect((await call(again, '/api/show/all')).j.shows).toHaveLength(1)
+    await show('crew', { action: 'update', login: 'huy', name: 'An' })
+    expect((await call(again, '/api/show/all')).j.shows).toHaveLength(2)
     await show('crew', { action: 'remove', login: 'huy' })
-    expect((await crew(again, 'all')).status).toBe(401)
+    expect((await call(again, '/api/show/all')).j.shows).toEqual([])
+    expect((await call(again, '/api/photos/events')).status).toBe(200)
     expect((await call('', '/api/show/login', { name: 'admin', password: 'admin12345' })).j.owner).toBe(true)
+  })
+
+  it('tài khoản tạo riêng trong RonManager trước đây chuyển sang trang ảnh, không đụng tài khoản khách trùng tên', async () => {
+    await show('crew', { action: 'create', login: 'mau', name: 'Mẫu', password: 'matkhau123' })
+    await show('show', { date: '2026-12-21', title: 'Tiệc', staff: [{ name: 'Huy' }, { name: 'An' }] })
+    await asGuest('huy', 'matkhaukhach')
+    stop()
+    const pw = JSON.parse(fs.readFileSync(path.join(dir, 'db.json'), 'utf8')).photos.accounts.mau.pw
+    const old = JSON.parse(fs.readFileSync(file(), 'utf8'))
+    fs.writeFileSync(file(), JSON.stringify({ ...old, crew: { huy: { name: 'Huy', pw, sessions: [] }, an: { name: 'An', pw, sessions: [] } } }))
+    await start()
+    const enter = async (name: string, password: string): Promise<Res> => call('', '/api/show/login', { name, password })
+    expect((await enter('huy', 'matkhaukhach')).status).toBe(403)
+    for (const name of ['huy-lich', 'an']) expect((await call((await enter(name, 'matkhau123')).j.token, '/api/show/all')).j.shows).toHaveLength(1)
+    expect(JSON.parse(fs.readFileSync(file(), 'utf8')).crew).toBeUndefined()
+  })
+
+  it('ảnh đại diện: chủ đổi được của mọi người, nhân sự chỉ đổi được của mình', async () => {
+    const jpg = (n: number): string => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(n, 1)]).toString('base64')
+    await show('show', { date: '2026-12-21', title: 'Tiệc', staff: [{ name: 'Huy' }, { name: 'An' }] })
+    await show('crew', { action: 'create', login: 'huy', name: 'Huy', password: 'matkhau123' })
+    for (const data of ['', 5, Buffer.from('<svg onload=alert(1)>'.repeat(20)).toString('base64'), jpg(300000)]) expect((await show('face', { name: 'Huy', data })).status).toBe(400)
+    for (const name of ['An', 'Người Khác']) expect((await show('face', { name, data: jpg(500) })).status).toBe(200)
+    const huy = await login('huy', 'matkhau123')
+    expect((await call(huy, '/api/show/face', { name: 'An', data: jpg(900) })).status).toBe(200)
+    const { faces } = await all()
+    expect(Object.keys(faces).sort()).toEqual(['an', 'huy', 'người khác'])
+    // Nhân sự chỉ nhận ảnh của mình và người làm cùng.
+    expect((await call(huy, '/api/show/all')).j.faces).toEqual({ huy: faces.huy, an: faces.an })
+    const pic = (id: string): Promise<Response> => fetch(`${base}/show/anh/${id}`)
+    const r = await pic(faces.huy)
+    expect([r.status, r.headers.get('content-type'), (await r.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', 903])
+    for (const id of ['x'.repeat(22), '..%2fso-show.json', '']) expect((await pic(id)).status).toBe(404)
+    await call(huy, '/api/show/face', { action: 'remove' })
+    expect((await pic(faces.huy)).status).toBe(404)
+    expect(Object.keys((await all()).faces).sort()).toEqual(['an', 'người khác'])
   })
 
   it('từ chối ngày sai, tiền sai và mã lạ', async () => {

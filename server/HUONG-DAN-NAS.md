@@ -166,6 +166,7 @@ Mở `/anh` trên địa chỉ máy chủ hoặc trên tên miền trang ảnh c
 - **Chụp từ máy ảnh, ảnh tự lên web (bản thử):** mở `/anh` bằng Chrome trên điện thoại Android, vào sự kiện tự tạo, bấm **Chụp từ máy ảnh**, cắm cáp Type-C rồi bấm **Kết nối máy ảnh**. Viết cho Sony A7 IV và Lumix S5IIX, cách đặt máy ảnh có ghi ngay trên trang. Trang chỉ gửi JPEG. Phải để màn hình sáng và mở trang. Rớt mạng thì ảnh nằm chờ trong điện thoại, có mạng lại thì tự lên. Ảnh chụp lúc rút cáp chỉ có trên thẻ nhớ. iPhone không dùng được phần này. Lỗi thì bấm **Chép nhật ký khi gặp lỗi** và gửi lại.
 - **Khách tải tất cả hoặc xoá ảnh (chỉ sự kiện tự tạo):** trong link album có nút **Tải tất cả ảnh** và **Chọn ảnh**. Bấm **Chọn ảnh** để đánh dấu vài ảnh rồi tải hoặc xoá, bấm lại vào ảnh để bỏ chọn. Tải và xoá đều hỏi mật khẩu. Mật khẩu có sẵn là `123456`; tài khoản chính và nhân viên đổi cho từng sự kiện bằng nút **Mật khẩu cho khách**. Nhập sai 20 lần thì album khoá phần này 15 phút. Ảnh khách xoá nằm trong Thùng rác, ghi rõ **Khách xoá**. Album của booth vẫn dùng mật khẩu đặt trên booth, và khách không xoá được ảnh.
 - **Album tự hiện ảnh mới:** khách mở link album rồi để nguyên, khoảng 10 giây trang tự hỏi ảnh mới một lần (mở lâu thì thưa hơn, tắt màn hình thì dừng). Ảnh mới nằm ngoài màn hình thì có nút **Có … ảnh mới**.
+- **Khách tải tất cả ảnh trên điện thoại:** ảnh gốc vào thẳng máy, không qua file zip. iPhone (iOS 17 trở lên, mở bằng Safari) chia từng đợt khoảng 200 MB, mỗi đợt khách bấm nút rồi chọn **Lưu … hình ảnh**. iPhone có thêm lựa chọn **Ảnh nhẹ 2048px**, ít đợt hơn nhiều; dùng bản xem có sẵn nên NAS không phải thu nhỏ lại. Android tự tải lần lượt. Dừng giữa chừng thì mở lại album, bấm **Tải tất cả ảnh** để lưu tiếp phần còn lại. Máy tính vẫn tải file zip.
 - **Album là một trang cuộn dài:** cuộn tới đâu ảnh hiện tới đó. Ảnh giữ nguyên tỉ lệ và xếp sát nhau. Bấm **Ẩn giờ chụp trong album** trong sự kiện để bỏ dòng giờ dưới mỗi ảnh cho gọn, bấm lại để hiện.
 - **Nhân viên:** vào **Tài khoản**, bấm **Tạo tài khoản**, chọn loại **Nhân viên**. Nhân viên tạo sự kiện, tải lên và xoá ảnh chụp thường của mọi sự kiện loại này; không thấy ảnh booth, không tạo được tài khoản.
 - **Freelancer:** chọn loại **Freelancer** rồi đánh dấu các sự kiện được giao. Họ chỉ thấy các sự kiện đó, kể cả trong app điện thoại; tải ảnh lên và xoá ảnh (vào Thùng rác) được, không tạo, đổi tên, xoá sự kiện hay đổi mật khẩu khách. Bấm **Sửa** để giao thêm hoặc bỏ bớt, có hiệu lực ngay.
@@ -209,7 +210,7 @@ Khi tạo hoặc sửa sự kiện, hoặc khi dán link Google Drive, nhập t�
 Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.
 
 - Ảnh được quét ngay trên NAS trong một tiến trình phụ, ưu tiên thấp nhất, dùng một nhân CPU và khoảng 350 MB RAM. Tiến trình tự tắt sau một phút hết việc.
-- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, mỗi lần tối đa 10 ảnh; Android tải thẳng từng ảnh.
+- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, chia từng đợt; Android tải thẳng từng ảnh.
 - Selfie chỉ nằm trong bộ nhớ lúc so, không lưu. Dữ liệu khuôn mặt nằm ở `data/albums/<mã>/faces.bin`, bị xoá khi xoá ảnh (kể cả khi mới chuyển vào Thùng rác), khi bấm **Tắt**, và tự xoá sau 30 ngày.
 - Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.
 
@@ -230,10 +231,11 @@ Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn 
 - Mất mạng thì nút không hiện, booth vẫn chụp và in bình thường.
 
 ## RonManager: lịch show, phân công, lợi nhuận
-Mở `/show` trên tên miền trang ảnh, đăng nhập bằng `admin` và mật khẩu quản lý. Nhân sự đăng nhập bằng tài khoản riêng, tạo ở mục Phân công, chỉ thấy lịch được xếp cho mình. Máy chủ không gửi số tiền, khách hàng và ghi chú riêng cho tài khoản nhân sự. Tài khoản trang ảnh `/anh` không mở được RonManager.
+Mở `/show` trên tên miền trang ảnh, đăng nhập bằng `admin` và mật khẩu quản lý. Nhân viên và freelancer dùng chung một tài khoản cho trang ảnh `/anh` và RonManager. Muốn ai xem được lịch thì vào mục Phân công, bấm **Cho xem lịch** ở tài khoản đó và chọn tên trong lịch; họ chỉ thấy show được xếp cho mình. Máy chủ không gửi số tiền, khách hàng và ghi chú riêng cho họ. Tài khoản khách không mở được RonManager.
 
-- **Lịch**: thêm, sửa, nhân bản show; báo khi một người bị xếp hai show trùng giờ; chép lịch dạng chữ (không có số tiền) để gửi nhân sự.
+- **Lịch**: show đã thu đủ tiền có màu xanh lá; thêm, sửa, nhân bản show; báo khi một người bị xếp hai show trùng giờ; chép lịch dạng chữ (không có số tiền) để gửi nhân sự.
 - **Phân công**: bảng tuần theo từng người, ai rảnh, ai trùng giờ, show nào chưa có người. Bấm vào show để xếp.
+- **Ảnh đại diện**: bấm vào vòng tròn cạnh tên ở mục Phân công để chọn ảnh. Nhân sự tự đổi được ảnh của mình. Ảnh nằm trong `data/so-show/anh`.
 - **Lợi nhuận**: doanh thu trừ chi phí từng show và chi phí chung. Show giữ chỗ và đã huỷ không tính. Show được tính vào tháng diễn ra, dù khách trả tiền lúc nào.
 - **Công nợ**: các show đã làm mà chưa thu đủ, gộp theo khách hàng.
 - **Nhập từ Sheets**: dán các dòng chép từ bảng Google Sheets. Dán lại không bị trùng.

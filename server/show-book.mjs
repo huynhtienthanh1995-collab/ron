@@ -1,16 +1,16 @@
 // Sổ show: lịch, tiền thu, tiền chi. Chỉ tính trên dữ liệu được đưa vào, không đụng tới file hay mạng.
 // Bản dùng thử chạy nguyên hàm này trong trình duyệt nên nó phải tự đủ, không import gì.
 
-/** data: { shows, costs, goal, crew } bị sửa tại chỗ; save() gọi sau mỗi lần sửa; newId() trả về mã mới; hashPw() băm mật khẩu. */
-export function showBook({ data, now, newId, save, hashPw }) {
+/** data: { shows, costs, goal } bị sửa tại chỗ; save() gọi sau mỗi lần sửa; newId() trả về mã mới; crew giữ tài khoản nhân sự (list, save); pics giữ file ảnh đại diện (add trả về mã ảnh hoặc null, remove). */
+export function showBook({ data, now, newId, save, crew, pics }) {
   const MONEY_MAX = 1e11
   const SHOWS_MAX = 20000
   const KEEP = 30 * 86400000
   data.shows ??= {}
   data.costs ??= {}
   data.goal ??= 0
-  /** Tài khoản nhân sự: { tên đăng nhập: { name: tên trong lịch, pw, sessions } }. */
-  data.crew ??= {}
+  /** Ảnh đại diện: { tên viết thường: mã ảnh }. */
+  data.faces ??= {}
   const fail = (error, status = 400) => [status, { error }]
   const line = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
   const has = (o, id) => typeof id === 'string' && Object.hasOwn(o, id)
@@ -60,34 +60,31 @@ export function showBook({ data, now, newId, save, hashPw }) {
   function mine(name) {
     const from = new Date(now() - 60 * 86400000).toISOString().slice(0, 10)
     const shows = live(data.shows).filter((s) => s.status !== 'huy' && s.date >= from && s.staff.some((p) => low(p.name) === low(name)))
-    return { owner: false, name, shows: shows.map((s) => ({ id: s.id, date: s.date, start: s.start, end: s.end, title: s.title, type: s.type, status: s.status, place: s.place, contact: s.contact, brief: s.brief ?? '', createdAt: s.createdAt, staff: s.staff.map((p) => ({ name: p.name })) })) }
+    const seen = new Set([name, ...shows.flatMap((s) => s.staff.map((p) => p.name))].map(low))
+    const faces = Object.fromEntries(Object.entries(data.faces).filter(([n]) => seen.has(n)))
+    return { owner: false, name, faces, shows: shows.map((s) => ({ id: s.id, date: s.date, start: s.start, end: s.end, title: s.title, type: s.type, status: s.status, place: s.place, contact: s.contact, brief: s.brief ?? '', createdAt: s.createdAt, staff: s.staff.map((p) => ({ name: p.name })) })) }
   }
-  const crewList = () => Object.entries(data.crew).map(([login, a]) => ({ login, name: a.name, lastLogin: a.lastLogin ?? 0 })).sort((a, b) => a.name.localeCompare(b.name, 'vi'))
   const full = (n) => Object.keys(data.shows).length + n > SHOWS_MAX
   return {
-    'GET all': () => [200, { owner: true, shows: live(data.shows), costs: live(data.costs), goal: data.goal, crew: crewList() }],
+    'GET all': () => [200, { owner: true, shows: live(data.shows), costs: live(data.costs), goal: data.goal, crew: crew.list(), faces: data.faces }],
     /** Chủ xem trước màn hình của một nhân sự. */
     'POST mine': (b) => [200, mine(line(b.name, 60))],
-    'POST crew'(b) {
-      const login = String(b.login ?? '').trim().toLowerCase()
-      const old = has(data.crew, login) ? data.crew[login] : null
-      if (b.action !== 'create' && !old) return fail('Không có tài khoản này.', 404)
-      if (b.action === 'remove') {
-        delete data.crew[login]
-        save()
-        return [200, { ok: true }]
-      }
-      if (!old && !/^[a-z0-9][a-z0-9._-]{2,39}$/.test(login)) return fail('Tên đăng nhập cần 3 đến 40 ký tự: chữ không dấu, số, dấu chấm hoặc gạch nối.')
-      if (b.action === 'create' && (old || login === 'admin')) return fail('Tên đăng nhập này đã có, hãy chọn tên khác.', 409)
-      const name = line(b.name, 60) || old?.name
+    /** Đổi hoặc bỏ ảnh đại diện của một người. `data` là JPEG dạng base64, trang đã thu nhỏ sẵn. */
+    'POST face'(b) {
+      const name = low(line(b.name, 60))
       if (!name) return fail('Hãy chọn nhân sự.')
-      const password = String(b.password ?? '')
-      if ((!old || password) && (password.length < 8 || password.length > 100)) return fail('Mật khẩu cần ít nhất 8 ký tự.')
-      // Đổi mật khẩu thì mọi máy đang đăng nhập phải vào lại.
-      data.crew[login] = { ...(old ?? { createdAt: now() }), name, ...(password ? { pw: hashPw(password), sessions: [] } : {}) }
+      const old = has(data.faces, name) ? data.faces[name] : null
+      if (b.action === 'remove') delete data.faces[name]
+      else {
+        const id = pics.add(b.data)
+        if (!id) return fail('Ảnh này không dùng được. Hãy chọn ảnh khác.')
+        data.faces[name] = id
+      }
       save()
+      if (old) pics.remove(old)
       return [200, { ok: true }]
     },
+    'POST crew': (b) => crew.save(b),
     /** Tạo (kèm `days` để lặp nhiều ngày liền), sửa, xoá, lấy lại. */
     'POST show'(b) {
       if (b.action === 'remove' || b.action === 'restore') return mark(data.shows, b)

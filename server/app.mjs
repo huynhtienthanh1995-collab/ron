@@ -122,7 +122,7 @@ export function createApp(opts) {
     appDir: opts.appDir
   })
   /** Lịch show và lợi nhuận /show, dùng chung đăng nhập với /anh nhưng có thêm tài khoản nhân sự riêng. */
-  const shows = createShows({ dir: path.join(opts.dataDir, 'so-show'), now, readBody, hashPw, pwOk, session: photos.session, ownerLogin: photos.login })
+  const shows = createShows({ dir: path.join(opts.dataDir, 'so-show'), now, readBody, session: photos.session, login: photos.login, crew: photos.crew })
   const overQuota = (email) => {
     const org = companies.orgOf(email)
     return Boolean(org) && companies.full(org)

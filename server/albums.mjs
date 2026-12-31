@@ -705,8 +705,8 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       fs.renameSync(path.join(dir, id, `${FACES}.tmp`), path.join(dir, id, FACES))
     },
     faceShots: (id) => showing(readEvent(id)).map((x) => [x.id, path.join(dir, x.id), FACES]),
-    /** `files`: các ảnh để khách lưu về máy, không gồm ảnh động (lẫn GIF thì iPhone không lưu cả loạt được). */
-    faceItems: (id, want) => showing(readEvent(id)).filter((x) => want.has(x.id)).map((x) => ({ id: x.id, pic: x.pic, at: x.at, files: (read(x.id)?.files ?? []).filter((f) => !aside(f) && !f.endsWith('.gif') && has(x.id, f)).map((f) => ({ name: f, size: sizeOf(path.join(dir, x.id, f)) })) })),
+    /** `view`: cỡ của bản nhẹ 2048px (xem.jpg), có sẵn từ lúc tải ảnh lên. `files`: các ảnh để khách lưu về máy, không gồm ảnh động (lẫn GIF thì iPhone không lưu cả loạt được). */
+    faceItems: (id, want) => sorted(readEvent(id)).filter((x) => want.has(x.id)).map((x) => ({ id: x.id, pic: x.pic, at: x.at, files: (read(x.id)?.files ?? []).filter((f) => !aside(f) && !f.endsWith('.gif') && has(x.id, f)).map((f) => ({ name: f, size: sizeOf(path.join(dir, x.id, f)) })), ...(has(x.id, VIEW) ? { view: sizeOf(path.join(dir, x.id, VIEW)) } : {}) })),
 
     /** Đặt, đổi hoặc bỏ (chuỗi trống) mật khẩu tải tất cả. `who` null: từ trang quản lý. */
     password(who, id, password) {
@@ -718,6 +718,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
     /**
      * POST /e/<mã>/key { password } hoặc { key }: nhập đúng mật khẩu thì trả về chìa khoá và danh sách các phần để tải.
      * `small`: điện thoại, chia phần nhỏ hơn để dễ tải và giải nén. `ids`: chỉ tải các lượt này.
+     * `items`: điện thoại lưu thẳng từng ảnh gốc, nên cần tên và cỡ của mọi ảnh.
      */
     async unlock(id, b) {
       const e = guarded(id)
@@ -726,12 +727,12 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
       const max = b.small === true ? partMax : undefined
       if (b.key !== undefined) {
         if (!keyOk(id, e, b.key)) return [403, { error: 'Hãy nhập lại mật khẩu.', again: true }]
-        if (b.ids === undefined) return [200, { key: b.key, parts: await sizes(e, max) }]
+        if (b.ids === undefined) return [200, { key: b.key, parts: await sizes(e, max), ...(b.items === true ? { items: this.faceItems(id, new Set(e.items.map((x) => x.id))) } : {}) }]
         const ids = chosen(b.ids)
         for (const [k, x] of picks) if (x.exp <= now() || picks.size >= PICKS_MAX) picks.delete(k)
         const token = crypto.randomBytes(16).toString('base64url')
         picks.set(token, { id, ids, exp: now() + KEY_LIFE })
-        return [200, { key: b.key, pick: token, parts: await sizes(pick(id, ids), max), items: ids.size <= PICK_ITEMS ? this.faceItems(id, ids) : [] }]
+        return [200, { key: b.key, pick: token, parts: await sizes(pick(id, ids), max), items: b.items === true || ids.size <= PICK_ITEMS ? this.faceItems(id, ids) : [] }]
       }
       const w = wrong.get(id)
       if (w && now() - w.at >= WRONG_LOCK) wrong.delete(id)
