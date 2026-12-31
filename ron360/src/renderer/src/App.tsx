@@ -4,9 +4,10 @@ import '@fontsource/be-vietnam-pro/700.css'
 import './style.css'
 import QRCode from 'qrcode'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { EFFECTS, FRAMES, LOOKS, MOTIONS, type AppState, type CameraId, type Clip, type EventConfig, type LookId, type MotionId } from '@shared/types'
-import { makeTimeline } from '@shared/timeline'
+import { EFFECTS, FRAMES, LOOKS, MOTIONS, type AppState, type CameraId, type Clip, type EventConfig, type LookId, type Template } from '@shared/types'
+import { customTimeline, isMotion, makeTimeline, sourceNeeded, templateSec } from '@shared/timeline'
 import { openGoproWifi } from './ble'
+import { Editor } from './Editor'
 
 const message = (e: unknown): string => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const fileName = (p?: string): string => p?.split(/[\\/]/).pop() ?? ''
@@ -23,9 +24,10 @@ function Qr({ text, size }: { text: string; size: number }) {
 }
 
 /** Đường vận tốc của kiểu nhịp: nhô cao là nhanh, dưới vạch giữa là tua ngược. */
-function Curve({ motion }: { motion: MotionId }) {
-  const tl = makeTimeline(motion, 10, 12)
-  const pts = Array.from({ length: 81 }, (_, i) => `${i},${(18 - tl.speed((i / 80) * 12) * 4).toFixed(1)}`).join(' ')
+function Curve({ motion, templates }: { motion: string; templates: Template[] }) {
+  const t = templates.find((x) => x.id === motion)
+  const tl = t ? customTimeline(t, sourceNeeded(t)) : makeTimeline(isMotion(motion) ? motion : 'ramp', 10, 12)
+  const pts = Array.from({ length: 81 }, (_, i) => `${i},${Math.min(35, Math.max(1, 18 - tl.speed((i / 80) * tl.duration) * 4)).toFixed(1)}`).join(' ')
   return (
     <svg viewBox="0 0 80 36" className="curve" aria-hidden="true">
       <line x1="0" y1="18" x2="80" y2="18" />
@@ -34,9 +36,12 @@ function Curve({ motion }: { motion: MotionId }) {
   )
 }
 
+export const motionName = (id: string, templates: Template[]): string =>
+  MOTIONS.find((m) => m.id === id)?.name ?? templates.find((t) => t.id === id)?.name ?? 'Mẫu đã xoá'
+
 export function App() {
   const [s, setS] = useState<AppState | null>(null)
-  const [tab, setTab] = useState<'shoot' | 'event' | 'gear'>('shoot')
+  const [tab, setTab] = useState<'shoot' | 'edit' | 'event' | 'gear'>('shoot')
   const [guest, setGuest] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [err, setErr] = useState('')
@@ -71,7 +76,7 @@ export function App() {
       <header>
         <strong>Ron360</strong>
         <nav>
-          {([['shoot', 'Quay'], ['event', 'Sự kiện'], ['gear', 'Thiết bị']] as const).map(([id, name]) => (
+          {([['shoot', 'Quay'], ['edit', 'Chỉnh nhịp'], ['event', 'Sự kiện'], ['gear', 'Thiết bị']] as const).map(([id, name]) => (
             <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{name}</button>
           ))}
         </nav>
@@ -94,7 +99,7 @@ export function App() {
               )}
               <button onClick={() => { setPicked(null); run(window.ron.importClip()) }}>Mở clip có sẵn</button>
             </div>
-            {clip && <Detail key={clip.id} clip={clip} base={s.share.base} run={run} onRedo={() => setPicked(null)} />}
+            {clip && <Detail key={clip.id} clip={clip} base={s.share.base} run={run} templates={s.templates} onRedo={() => setPicked(null)} onEdit={() => setTab('edit')} />}
             <h2>Clip đã quay</h2>
             {clips.length === 0 && <p className="dim">Chưa có clip nào. Nối iPhone hoặc GoPro ở mục Thiết bị rồi bấm Quay.</p>}
             <ul className="clips">
@@ -102,7 +107,7 @@ export function App() {
                 <li key={c.id}>
                   <button className={c.id === clip?.id ? 'on' : ''} onClick={() => setPicked(c.id)}>
                     <b>{time(c.createdAt)}</b>
-                    <span>{MOTIONS.find((m) => m.id === c.motion)?.name}, {LOOKS.find((l) => l.id === c.look)?.name.toLowerCase()}</span>
+                    <span>{motionName(c.motion, s.templates)}, {LOOKS.find((l) => l.id === c.look)?.name.toLowerCase()}</span>
                     <em className={c.status}>{statusText(c)}</em>
                   </button>
                 </li>
@@ -111,7 +116,8 @@ export function App() {
           </section>
         </main>
       )}
-      {tab === 'event' && <EventForm key={event.id} s={s} event={event} run={run} />}
+      {tab === 'edit' && <Editor s={s} event={event} clips={clips} clip={clip} onClip={setPicked} run={run} onRendered={() => { setPicked(null); setTab('shoot') }} />}
+      {tab === 'event' && <EventForm key={event.id} s={s} event={event} run={run} onEdit={() => setTab('edit')} />}
       {tab === 'gear' && <Gear s={s} run={run} />}
     </div>
   )
@@ -178,8 +184,8 @@ function Stage({ s, clip, finder }: { s: AppState; clip?: Clip; finder?: boolean
   )
 }
 
-function Detail({ clip, base, run, onRedo }: { clip: Clip; base?: string; run: (p: Promise<unknown>) => void; onRedo: () => void }) {
-  const [motion, setMotion] = useState(clip.motion)
+function Detail({ clip, base, run, templates, onRedo, onEdit }: { clip: Clip; base?: string; run: (p: Promise<unknown>) => void; templates: Template[]; onRedo: () => void; onEdit: () => void }) {
+  const [motion, setMotion] = useState(isMotion(clip.motion) || templates.some((t) => t.id === clip.motion) ? clip.motion : 'ramp')
   const [look, setLook] = useState(clip.look)
   const busy = clip.status === 'working' || clip.status === 'waiting'
   return (
@@ -192,10 +198,11 @@ function Detail({ clip, base, run, onRedo }: { clip: Clip; base?: string; run: (
         {clip.note && <p className="note">{clip.note}</p>}
         {!busy && (
           <>
-            <label>Kiểu nhịp<select value={motion} onChange={(e) => setMotion(e.target.value as MotionId)}>{MOTIONS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+            <label>Kiểu nhịp<select value={motion} onChange={(e) => setMotion(e.target.value)}>{[...templates, ...MOTIONS].map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
             <label>Màu<select value={look} onChange={(e) => setLook(e.target.value as LookId)}>{LOOKS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
             <div className="row">
               <button onClick={() => { onRedo(); run(window.ron.redo(clip.id, motion, look)) }}>Dựng lại</button>
+              <button onClick={onEdit}>Chỉnh từng đoạn</button>
               {clip.output && <button onClick={() => run(window.ron.showFile(clip.id))}>Mở thư mục</button>}
             </div>
           </>
@@ -209,8 +216,9 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>
 }
 
-function EventForm({ s, event, run }: { s: AppState; event: EventConfig; run: (p: Promise<unknown>) => void }) {
+function EventForm({ s, event, run, onEdit }: { s: AppState; event: EventConfig; run: (p: Promise<unknown>) => void; onEdit: () => void }) {
   const [ev, setEv] = useState(event)
+  const custom = !isMotion(ev.motion)
   const set = (p: Partial<EventConfig>): void => {
     const n = { ...ev, ...p }
     setEv(n)
@@ -244,22 +252,27 @@ function EventForm({ s, event, run }: { s: AppState; event: EventConfig; run: (p
       <h2>Kiểu nhịp</h2>
       <div className="cards">
         {MOTIONS.map((m) => (
-          <button key={m.id} className={ev.motion === m.id ? 'on' : ''} onClick={() => set({ motion: m.id })}><Curve motion={m.id} /><b>{m.name}</b><span>{m.hint}</span></button>
+          <button key={m.id} className={ev.motion === m.id ? 'on' : ''} onClick={() => set({ motion: m.id })}><Curve motion={m.id} templates={[]} /><b>{m.name}</b><span>{m.hint}</span></button>
         ))}
+        {s.templates.map((t) => (
+          <button key={t.id} className={ev.motion === t.id ? 'on' : ''} onClick={() => set({ motion: t.id })}><Curve motion={t.id} templates={s.templates} /><b>{t.name}</b><span>Mẫu của bạn, {t.segments.length} đoạn, {templateSec(t).toFixed(1).replace('.', ',')} giây</span></button>
+        ))}
+        <button className="add" onClick={onEdit}><b>Tự chỉnh từng đoạn</b><span>Đặt tốc độ và hiệu ứng riêng cho mỗi đoạn</span></button>
       </div>
+      {custom && <p className="dim">Mẫu của bạn tự mang hiệu ứng và thời lượng riêng, nên phần hiệu ứng và thời lượng thành phẩm bên dưới không áp dụng.</p>}
       <div className="cols">
         <section>
           <h2>Màu và hiệu ứng</h2>
           <div className="chips">{LOOKS.map((l) => <button key={l.id} className={ev.look === l.id ? 'on' : ''} onClick={() => set({ look: l.id })}>{l.name}</button>)}</div>
           <div className="checks">
             {EFFECTS.map((f) => (
-              <label key={f.id}><input type="checkbox" checked={ev.effects[f.id]} onChange={(e) => set({ effects: { ...ev.effects, [f.id]: e.target.checked } })} />{f.name}</label>
+              <label key={f.id}><input type="checkbox" disabled={custom} checked={ev.effects[f.id]} onChange={(e) => set({ effects: { ...ev.effects, [f.id]: e.target.checked } })} />{f.name}</label>
             ))}
           </div>
           <h2>Thời lượng</h2>
           <div className="grid">
             <Field label="Quay (giây)">{num('recordSec', 4, 30)}</Field>
-            <Field label="Video thành phẩm (giây)">{num('outputSec', 5, 30)}</Field>
+            {!custom && <Field label="Video thành phẩm (giây)">{num('outputSec', 5, 30)}</Field>}
             <Field label="Đếm ngược (giây)">{num('countdown', 0, 10)}</Field>
             <Field label="Xoay hình">
               <select value={ev.rotate} onChange={(e) => set({ rotate: Number(e.target.value) as EventConfig['rotate'] })}>

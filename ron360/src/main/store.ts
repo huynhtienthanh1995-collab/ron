@@ -1,10 +1,12 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { newEvent, type CameraId, type Clip, type EventConfig } from '@shared/types'
+import { newEvent, NO_EFFECTS, type CameraId, type Clip, type EventConfig, type Template } from '@shared/types'
+import { cleanTemplate } from '@shared/timeline'
 
 interface Saved {
   events: EventConfig[]
+  templates: Template[]
   activeEventId: string
   clips: Clip[]
   token: string
@@ -21,12 +23,13 @@ export class Store {
     fs.mkdirSync(dir, { recursive: true })
     this.file = path.join(dir, 'ron360.json')
     const first = newEvent(newId())
-    this.data = { events: [first], activeEventId: first.id, clips: [], token: newId(), outputDir }
+    this.data = { events: [first], templates: [], activeEventId: first.id, clips: [], token: newId(), outputDir }
     if (fs.existsSync(this.file)) {
       try {
         const old = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<Saved>
         this.data = { ...this.data, ...old }
-        this.data.events = this.data.events.map((e) => ({ ...newEvent(e.id), ...e }))
+        this.data.events = this.data.events.map((e) => ({ ...newEvent(e.id), ...e, effects: { ...NO_EFFECTS, ...(e.effects ?? first.effects) } }))
+        this.data.templates = this.data.templates.map(cleanTemplate)
       } catch {
         // File hỏng: giữ lại để cứu, không ghi đè.
         fs.renameSync(this.file, `${this.file}.hong-${Date.now()}`)

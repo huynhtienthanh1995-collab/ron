@@ -17,3 +17,11 @@ export const LOOK: Record<LookId, Look> = {
   film: { gain: [0.96, 0.92, 0.84], lift: [0.05, 0.042, 0.045], sat: 0.82, con: 0.25, gam: 0.97, grain: 0.06, vign: 0.35 },
   mono: { gain: [1.02, 1.02, 1.02], lift: [0, 0, 0], sat: 0, con: 0.45, gam: 0.95, grain: 0.035, vign: 0.3 }
 }
+
+/** Pha màu theo tỉ lệ, để chỗ nối hai đoạn khác màu chuyển êm. */
+export function mixLooks(parts: [Look, number][]): Look {
+  if (parts.length === 1) return parts[0][0]
+  const sum = (f: (l: Look) => number): number => parts.reduce((a, [l, w]) => a + f(l) * w, 0)
+  const rgb = (k: 'gain' | 'lift'): Look['gain'] => [sum((l) => l[k][0]), sum((l) => l[k][1]), sum((l) => l[k][2])]
+  return { gain: rgb('gain'), lift: rgb('lift'), sat: sum((l) => l.sat), con: sum((l) => l.con), gam: sum((l) => l.gam), grain: sum((l) => l.grain), vign: sum((l) => l.vign) }
+}

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppState, CameraId, EventConfig, LookId, MotionId, RenderJob } from '@shared/types'
+import type { AppState, CameraId, EventConfig, LookId, MotionId, RenderJob, Template } from '@shared/types'
 
 const api = {
   state: (): Promise<AppState> => ipcRenderer.invoke('state'),
@@ -21,7 +21,15 @@ const api = {
   useEvent: (id: string): Promise<void> => ipcRenderer.invoke('event:use', id),
   pick: (kind: 'image' | 'music'): Promise<string | null> => ipcRenderer.invoke('pick', kind),
   importClip: (): Promise<void> => ipcRenderer.invoke('clip:import'),
-  redo: (id: string, motion: MotionId, look: LookId): Promise<void> => ipcRenderer.invoke('clip:redo', id, motion, look),
+  redo: (id: string, motion: string, look: LookId): Promise<void> => ipcRenderer.invoke('clip:redo', id, motion, look),
+  newTemplate: (from: MotionId): Promise<string> => ipcRenderer.invoke('template:new', from),
+  copyTemplate: (id: string): Promise<string> => ipcRenderer.invoke('template:copy', id),
+  saveTemplate: (t: Template): Promise<void> => ipcRenderer.invoke('template:save', t),
+  deleteTemplate: (id: string): Promise<void> => ipcRenderer.invoke('template:delete', id),
+  /** Tách clip thành ảnh nhỏ để xem trước ngay khi chỉnh. */
+  openPreview: (clipId: string): Promise<{ key: string; count: number; fps: number }> => ipcRenderer.invoke('preview:open', clipId),
+  previewFrame: (key: string, i: number): Promise<Uint8Array<ArrayBuffer>> => ipcRenderer.invoke('preview:frame', key, i),
+  overlay: (eventId: string): Promise<{ framePng?: Uint8Array; logo?: Uint8Array }> => ipcRenderer.invoke('preview:overlay', eventId),
   showFile: (id: string): Promise<void> => ipcRenderer.invoke('clip:show', id),
   pickFolder: (): Promise<void> => ipcRenderer.invoke('folder:pick'),
   fullscreen: (): Promise<void> => ipcRenderer.invoke('fullscreen'),

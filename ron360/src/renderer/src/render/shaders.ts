@@ -30,9 +30,12 @@ export const FINAL = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
 uniform sampler2D img, bloom, over;
 uniform vec2 res; uniform float time, zoom, spin, glow, flash, rgb, sparkle, leak, grain, vign;
-uniform vec3 gain, lift; uniform float sat, con, gam;
+uniform vec3 gain, lift; uniform float sat, con, gam; uniform float mirror; uniform vec2 shake;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+// Soi gương: người ở giữa hiện thành hai người đối xứng.
+vec2 fold(vec2 q){ return mirror>.5 ? vec2(abs(q.x-.5)+.25, q.y) : q; }
 vec3 pick(vec2 q){
+  q = fold(q);
   if(rgb<=0.) return texture(img,q).rgb;
   vec2 d = (q-.5)*rgb;
   return vec3(texture(img,q+d).r, texture(img,q).g, texture(img,q-d).b);
@@ -48,7 +51,7 @@ float stars(vec2 q, float n, float seed){
   return (cross_ + .012/(dot(f,f)*60.+.02)*smoothstep(.3,0.,length(f)))*tw;
 }
 void main(){
-  vec2 q = (uv-.5)/zoom + .5;
+  vec2 q = (uv-.5)/zoom + .5 + shake;
   vec3 c;
   if(spin>0.){
     // Nhoè toả từ tâm: giữa hình còn rõ, mép hình kéo vệt.
@@ -57,7 +60,7 @@ void main(){
     for(int i=0;i<12;i++){ float k = (float(i)+.5+j)/12.-.5; c += pick(vec2(.5,.52)+d*(1.+k*spin*r)); }
     c /= 12.;
   } else c = pick(q);
-  if(glow>0.){ vec3 b = texture(bloom,q).rgb*glow; c = 1.-(1.-c)*(1.-min(b,1.)); }
+  if(glow>0.){ vec3 b = texture(bloom,fold(q)).rgb*glow; c = 1.-(1.-c)*(1.-min(b,1.)); }
   c = pow(max(c*gain+lift,0.), vec3(gam));
   c = mix(vec3(dot(c,vec3(.2126,.7152,.0722))), c, sat);
   c = clamp(c,0.,1.); c = mix(c, c*c*(3.-2.*c), con);

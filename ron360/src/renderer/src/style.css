@@ -46,3 +46,19 @@ ol{padding-left:20px}li{margin-bottom:6px}dl{display:grid;grid-template-columns:
 .stage{position:relative}.finder{width:100%;height:100%;object-fit:cover;grid-area:1/1}.finder[hidden]{display:none}.count{grid-area:1/1;text-shadow:0 4px 30px #000;z-index:1}
 .finder.corner{position:absolute;right:12px;top:12px;width:30%;height:auto;aspect-ratio:9/16;border-radius:10px;border:2px solid #fff}
 .cam select{width:auto;padding:5px 8px;color:var(--ink)}.qr+p{margin-top:12px}
+.edit{display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;overflow:hidden}
+.look{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:12px;min-height:0}.look .stage{height:100%;justify-self:start}.preview{width:100%;height:100%;grid-area:1/1}.msg.cover{grid-area:1/1;z-index:1;background:#000c;width:100%;height:100%;align-content:center}
+.play select,.fit{width:auto!important}.play select{flex:1}
+.bench{overflow:auto;padding:2px 8px 2px 2px}.bench h2{margin:0 0 10px}h3{font-size:14px;font-weight:600;margin:16px 0 8px;color:var(--dim)}
+.track{margin:18px 0 12px}.segs{position:relative;display:flex;height:110px}.scrub{width:100%;margin:0 0 6px;display:block}
+input[type=range]{accent-color:var(--hot);padding:0;border:0;background:none;height:24px;cursor:pointer}input[type=range]:disabled{opacity:.4}
+.block{position:relative;flex:none;padding-right:3px}.block>button{position:relative;width:100%;height:100%;padding:8px 2px;overflow:hidden;display:grid;align-content:space-between;justify-items:center;border-radius:6px;white-space:nowrap}
+.block i{position:absolute;left:0;right:0;bottom:0;background:#6b3a1c}.block.back i{background:#28506b}.block b,.block span{position:relative;font-size:13.5px;text-shadow:0 1px 3px #000}
+.block.on>button{border:2px solid #ffb27d;background:var(--card)}.block.on i{background:#b84508}.block.on.back i{background:#2f7aa8}
+.grip{position:absolute;right:-5px;top:0;bottom:0;width:14px;cursor:ew-resize;z-index:2;touch-action:none}.grip:hover,.grip:focus-visible{background:#ffb27d80;border-radius:4px}
+.head{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff;pointer-events:none;z-index:3}
+.tools button{padding:7px 12px}.seg{background:var(--card);border-radius:12px;padding:18px;margin:16px 0}.seg button:not(.on){background:#17110e}.seg .chips button{padding:7px 13px}
+.slide{display:grid;gap:4px}.slide>span{color:var(--dim)}.slide b{color:var(--ink)}.quick{margin-top:10px}.whole{gap:0 24px;align-items:start}
+button.main{background:var(--hot);border-color:var(--hot);font-weight:600}button.danger{background:#5a1c10;border-color:#8a2f1c}
+.add{border-style:dashed}
+.cards+p{margin-top:12px}

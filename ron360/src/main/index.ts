@@ -3,9 +3,9 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { AppState, CameraId, Clip, EventConfig, RenderJob } from '@shared/types'
+import type { AppState, CameraId, Clip, EventConfig, MotionId, RenderJob, Template } from '@shared/types'
 import { newEvent } from '@shared/types'
-import { makeTimeline, slowWarning } from '@shared/timeline'
+import { cleanTemplate, customTimeline, isMotion, makeTimeline, segmentsOf, slowWarning, sourceNeeded, templateSec } from '@shared/timeline'
 import { Ffmpeg } from './ffmpeg'
 import { GoPro, goproAddresses } from './gopro'
 import { PhoneCamera } from './phone'
@@ -15,6 +15,8 @@ import { newId, safeName, Store } from './store'
 const WIDTH = 1080
 const HEIGHT = 1920
 const OUT_FPS = 30
+const PREVIEW_W = 360
+const PREVIEW_H = 640
 /** Đủ cho đoạn chậm 1/4 mà không phải tách quá nhiều ảnh. */
 const MAX_SOURCE_FPS = 120
 
@@ -53,7 +55,7 @@ function state(): AppState {
   const ips = lanIps()
   const base = server?.port && ips[0] ? `http://${ips[0]}:${server.port}` : undefined
   return {
-    events: store.data.events, activeEventId: store.event.id, clips: store.data.clips, ...live, camera: activeCamera(),
+    events: store.data.events, templates: store.data.templates, activeEventId: store.event.id, clips: store.data.clips, ...live, camera: activeCamera(),
     phone: { connected: phone.connected, ready: phone.connected && !!phone.info?.ready, name: phone.info?.name, battery: phone.info?.battery, fps: phone.info?.fps },
     share: { base, phoneUrl: base && `${base}/gui/${store.data.token}`, ip: ips[0], ips }, outputDir: store.data.outputDir
   }
@@ -112,7 +114,10 @@ async function pump(): Promise<void> {
 
 async function build(clip: Clip): Promise<void> {
   const ev = store.data.events.find((e) => e.id === clip.eventId) ?? store.event
-  const event: EventConfig = { ...ev, motion: clip.motion, look: clip.look }
+  const template = store.data.templates.find((t) => t.id === clip.motion)
+  if (!template && !isMotion(clip.motion)) throw new Error('Mẫu nhịp của clip này đã bị xoá. Chọn kiểu nhịp khác rồi bấm Dựng lại.')
+  const outputSec = template ? templateSec(template) : ev.outputSec
+  const event: EventConfig = { ...ev, motion: clip.motion, look: clip.look, outputSec }
   if (!fs.existsSync(clip.source)) throw new Error('Không còn clip gốc để dựng.')
   if (event.music && !fs.existsSync(event.music)) throw new Error('Không thấy file nhạc của sự kiện. Hãy chọn lại nhạc.')
   const dir = path.join(app.getPath('temp'), `ron360-${clip.id}`)
@@ -121,19 +126,22 @@ async function build(clip: Clip): Promise<void> {
   try {
     const info = await ff.probe(clip.source)
     const fps = Math.min(MAX_SOURCE_FPS, Math.round(info.fps))
-    const maxSec = Math.max(4, event.recordSec + 5)
+    const maxSec = Math.max(4, event.recordSec + 5, template ? sourceNeeded(template) + 1 : 0)
     const frameCount = await ff.extract(clip.source, dir, info, { width: WIDTH, height: HEIGHT, fps, maxSec, rotate: event.rotate }, (p) => {
       clip.progress = p * 0.4
       push()
     })
-    clip.note = slowWarning(makeTimeline(event.motion, frameCount / fps, event.outputSec), fps, OUT_FPS)
-    const read = (f?: string): Uint8Array | undefined => (f && fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : undefined)
+    const source = frameCount / fps
+    const custom = template && customTimeline(template, source)
+    clip.note = custom && custom.squeeze < 0.97
+      ? `Mẫu cần ${viNum(sourceNeeded(template!) - template!.trim)} giây clip gốc nhưng clip chỉ có ${viNum(source)} giây, nên mọi đoạn được làm chậm lại cho vừa.`
+      : slowWarning(custom ?? makeTimeline(event.motion as MotionId, source, outputSec), fps, OUT_FPS)
     const job: RenderJob = {
-      id: clip.id, event, frameCount, fps, width: WIDTH, height: HEIGHT, outFps: OUT_FPS, outFrames: Math.round(event.outputSec * OUT_FPS),
+      id: clip.id, event, template, frameCount, fps, width: WIDTH, height: HEIGHT, outFps: OUT_FPS, outFrames: Math.round(outputSec * OUT_FPS),
       framePng: read(event.framePng), logo: read(event.logo)
     }
     fs.mkdirSync(path.dirname(out), { recursive: true })
-    const enc = ff.encode(tmp, { width: WIDTH, height: HEIGHT, fps: OUT_FPS, seconds: event.outputSec, music: event.music, musicStart: event.musicStart })
+    const enc = ff.encode(tmp, { width: WIDTH, height: HEIGHT, fps: OUT_FPS, seconds: Math.round(outputSec * OUT_FPS) / OUT_FPS, music: event.music, musicStart: event.musicStart })
     const w = await renderWindow()
     try {
       await new Promise<void>((ok, bad) => {
@@ -155,6 +163,36 @@ async function build(clip: Clip): Promise<void> {
   } finally {
     fs.rmSync(tmp, { force: true })
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const read = (f?: string): Uint8Array | undefined => (f && fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : undefined)
+const viNum = (n: number): string => n.toFixed(1).replace('.', ',')
+
+// ---------- Xem trước khi chỉnh ----------
+let preview: { key: string; dir: string } | null = null
+let previewTurn = 0
+function closePreview(): void {
+  if (preview) fs.rmSync(preview.dir, { recursive: true, force: true })
+  preview = null
+}
+async function openPreview(clip: Clip): Promise<{ key: string; count: number; fps: number }> {
+  if (!fs.existsSync(clip.source)) throw new Error('Không còn clip gốc để xem trước.')
+  const turn = ++previewTurn
+  const ev = store.data.events.find((e) => e.id === clip.eventId) ?? store.event
+  const key = newId()
+  const dir = path.join(app.getPath('temp'), `ron360-xem-${key}`)
+  try {
+    const info = await ff.probe(clip.source)
+    const fps = Math.min(60, Math.round(info.fps))
+    const count = await ff.extract(clip.source, dir, info, { width: PREVIEW_W, height: PREVIEW_H, fps, maxSec: Math.max(20, ev.recordSec + 5), rotate: ev.rotate }, () => undefined)
+    if (turn !== previewTurn) throw new Error('Đã chuyển sang clip khác.')
+    closePreview()
+    preview = { key, dir }
+    return { key, count, fps }
+  } catch (e) {
+    fs.rmSync(dir, { recursive: true, force: true })
+    throw e
   }
 }
 
@@ -343,6 +381,43 @@ function handlers(): void {
     push()
     void pump()
   })
+  const addTemplate = (name: string, trim: number, segments: Template['segments']): string => {
+    const t = cleanTemplate({ id: newId(), name, trim, segments })
+    store.data.templates.push(t)
+    store.save()
+    push()
+    return t.id
+  }
+  on('template:new', (from: MotionId) => {
+    const n = store.data.templates.length + 1
+    return addTemplate(`Mẫu ${n}`, 0, segmentsOf(from, store.event.recordSec, store.event.outputSec, store.event.effects))
+  })
+  on('template:copy', (id: string) => {
+    const t = store.data.templates.find((x) => x.id === id)
+    if (!t) throw new Error('Không còn mẫu này.')
+    return addTemplate(`${t.name.slice(0, 30)} (bản sao)`, t.trim, t.segments)
+  })
+  on('template:save', (t: Template) => {
+    store.data.templates = store.data.templates.map((x) => (x.id === t.id ? cleanTemplate(t) : x))
+    store.save()
+    push()
+  })
+  on('template:delete', (id: string) => {
+    store.data.templates = store.data.templates.filter((t) => t.id !== id)
+    // Sự kiện đang dùng mẫu này quay về kiểu mặc định để lần quay sau vẫn dựng được.
+    for (const e of store.data.events) if (e.motion === id) e.motion = 'ramp'
+    store.save()
+    push()
+  })
+  on('preview:open', (id: string) => openPreview(clipOf(id)))
+  on('preview:frame', (key: string, i: number) => {
+    if (preview?.key !== key) throw new Error('Bản xem trước này đã đóng.')
+    return fs.promises.readFile(path.join(preview.dir, `${String(Number(i) + 1).padStart(6, '0')}.jpg`))
+  })
+  on('preview:overlay', (id: string) => {
+    const e = store.data.events.find((x) => x.id === id)
+    return { framePng: read(e?.framePng), logo: read(e?.logo) }
+  })
   on('clip:show', (id: string) => {
     const c = clipOf(id)
     if (c.output) shell.showItemInFolder(c.output)
@@ -438,6 +513,7 @@ void app.whenReady().then(async () => {
 })
 app.on('before-quit', () => {
   quitting = true
+  closePreview()
   renderWin?.destroy()
   ff?.killAll()
   server?.stop()

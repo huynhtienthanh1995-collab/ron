@@ -72,6 +72,47 @@ async function fakePhone(base, clip, preview) {
     console.log(`tải qua ${st.share.base}: ${(b.length / 1e6).toFixed(1)} MB`)
   }
   fs.copyFileSync(c.output, path.join(out, 'ket-qua.mp4'))
+
+  // Tự chỉnh từng đoạn trên clip vừa quay, dựng lại bằng mẫu đó.
+  await page.getByRole('button', { name: 'Thoát màn hình khách' }).click()
+  await page.getByRole('button', { name: 'Chỉnh nhịp' }).click()
+  await page.getByRole('button', { name: /^Nhanh chậm/ }).click()
+  const press = (n) => page.getByRole('button', { name: n, exact: true }).click()
+  const pick = (n) => page.getByRole('button', { name: new RegExp(`^Đoạn ${n},`) }).click()
+  const seen = () => page.evaluate(() => { const c = document.querySelector('canvas.preview'); const g = Object.assign(document.createElement('canvas'), { width: 36, height: 64 }).getContext('2d'); g.drawImage(c, 0, 0, 36, 64); return [...g.getImageData(0, 0, 36, 64).data].filter((v, i) => i % 4 < 3 && v > 40).length })
+  await page.locator('canvas.preview').waitFor()
+  await page.getByText('Đang mở clip để xem trước').waitFor({ state: 'detached', timeout: 60000 })
+  for (let i = 0; !(await seen()); i++) {
+    if (i > 60) { await shot('loi-xem-truoc'); throw new Error('Xem trước bị đen') }
+    await page.waitForTimeout(500)
+  }
+  await pick(2); await press('0,5×'); await press('Lấp lánh'); await press('Tiến gần'); await press('Vàng ấm')
+  await pick(3); await press('Tua ngược'); await press('Lưu bóng')
+  await pick(4); await press('Cắt đôi'); await press('Soi gương'); await press('Đen trắng')
+  const grip = await page.getByRole('slider', { name: 'Thời lượng đoạn 2' }).boundingBox()
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 60); await page.mouse.down(); await page.mouse.move(grip.x - 60, grip.y + 60, { steps: 5 }); await page.mouse.up()
+  await press('Tạm dừng')
+  await pick(5); await page.waitForTimeout(1200)
+  await shot('chinh-nhip')
+  const plan = async () => (await page.evaluate(() => window.ron.state())).templates[0]
+  await page.waitForTimeout(500)
+  const t = await plan()
+  if (t.segments.length !== 5 || t.segments[1].speed !== 0.5 || !(t.segments[2].speed < 0) || !t.segments[4].fx.mirror || t.segments[4].look !== 'mono') throw new Error('Mẫu lưu sai: ' + JSON.stringify(t))
+  await press('Xoá đoạn'); await press('Hoàn tác'); await page.waitForTimeout(500)
+  if (JSON.stringify((await plan()).segments) !== JSON.stringify(t.segments)) throw new Error('Hoàn tác không trả lại như cũ')
+  await press('Dùng cho mọi clip của sự kiện')
+  await press('Dựng clip này')
+  for (let i = 0; i < 1200; i++) {
+    const { clips } = await page.evaluate(() => window.ron.state())
+    if (clips.length > 1 && ['done', 'error'].includes(clips[0].status)) break
+    await page.waitForTimeout(500)
+  }
+  const again = await page.evaluate(() => window.ron.state())
+  if (again.clips[0].status !== 'done') throw new Error(again.clips[0].error || 'Dựng quá lâu')
+  if (again.events[0].motion !== t.id) throw new Error('Sự kiện chưa dùng mẫu')
+  console.log(`mẫu tự chỉnh dựng xong; ${again.clips[0].note || 'không có cảnh báo'}`)
+  fs.copyFileSync(again.clips[0].output, path.join(out, 'tu-chinh.mp4'))
+  await press('Sự kiện'); await shot('su-kien-mau')
   await app.close()
   cam.close()
   fs.rmSync(data, { recursive: true, force: true })

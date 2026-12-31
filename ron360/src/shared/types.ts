@@ -36,6 +36,17 @@ export interface Effects {
   rgb: boolean
   /** Vệt sáng màu lướt qua. */
   leak: boolean
+  /** Khung hình tiến gần dần. */
+  zoom: boolean
+  /** Rung khung hình. */
+  shake: boolean
+  /** Vệt bóng của người còn lưu lại phía sau. */
+  ghost: boolean
+  /** Hai nửa hình soi gương nhau, thành hai người. */
+  mirror: boolean
+}
+export const NO_EFFECTS: Effects = {
+  blur: false, glow: false, flash: false, sparkle: false, rgb: false, leak: false, zoom: false, shake: false, ghost: false, mirror: false
 }
 export const EFFECTS: { id: keyof Effects; name: string }[] = [
   { id: 'blur', name: 'Nhoè chuyển động' },
@@ -43,14 +54,38 @@ export const EFFECTS: { id: keyof Effects; name: string }[] = [
   { id: 'flash', name: 'Chớp sáng đổi nhịp' },
   { id: 'sparkle', name: 'Lấp lánh' },
   { id: 'rgb', name: 'Tách màu' },
-  { id: 'leak', name: 'Vệt sáng màu' }
+  { id: 'leak', name: 'Vệt sáng màu' },
+  { id: 'zoom', name: 'Tiến gần' },
+  { id: 'shake', name: 'Rung' },
+  { id: 'ghost', name: 'Lưu bóng' },
+  { id: 'mirror', name: 'Soi gương' }
 ]
+
+/** Một đoạn của video thành phẩm trong mẫu tự chỉnh. */
+export interface Segment {
+  /** Đoạn này dài mấy giây trong video thành phẩm. */
+  sec: number
+  /** 1 là bình thường, 0,5 là chậm một nửa, 0 là đứng hình, số âm là tua ngược. */
+  speed: number
+  /** Bỏ trống thì theo màu của sự kiện. */
+  look?: LookId
+  fx: Effects
+}
+export interface Template {
+  id: string
+  name: string
+  /** Bỏ mấy giây đầu clip gốc, lúc tay quay chưa đủ đà. */
+  trim: number
+  segments: Segment[]
+}
+export const LIMITS = { segments: 16, minSec: 0.2, maxSec: 12, minSpeed: 0.1, maxSpeed: 6, total: 60, trim: 10 }
 
 export interface EventConfig {
   id: string
   title: string
   subtitle: string
-  motion: MotionId
+  /** Kiểu có sẵn, hoặc mã của một mẫu tự chỉnh. */
+  motion: string
   look: LookId
   effects: Effects
   frame: FrameId
@@ -70,7 +105,7 @@ export interface EventConfig {
 export function newEvent(id: string, title = 'Year End Party'): EventConfig {
   return {
     id, title, subtitle: '', motion: 'ramp', look: 'vivid',
-    effects: { blur: true, glow: true, flash: true, sparkle: false, rgb: false, leak: false },
+    effects: { ...NO_EFFECTS, blur: true, glow: true, flash: true },
     frame: 'classic', musicStart: 0, recordSec: 10, outputSec: 12, countdown: 3, rotate: 0
   }
 }
@@ -87,7 +122,7 @@ export interface Clip {
   note?: string
   error?: string
   /** Kiểu đã dùng cho lần dựng này. */
-  motion: MotionId
+  motion: string
   look: LookId
 }
 
@@ -95,6 +130,7 @@ export type CameraId = 'gopro' | 'phone'
 export type RecPhase = 'idle' | 'countdown' | 'recording' | 'transfer'
 export interface AppState {
   events: EventConfig[]
+  templates: Template[]
   activeEventId: string
   clips: Clip[]
   gopro: { connected: boolean; address?: string; battery?: number; error?: string }
@@ -110,6 +146,7 @@ export interface AppState {
 export interface RenderJob {
   id: string
   event: EventConfig
+  template?: Template
   frameCount: number
   fps: number
   width: number
