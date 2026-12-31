@@ -1,0 +1,82 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		B0000000000000000000000B = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ron360.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0000000000000000000000C = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		B00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B0000000000000000000000D = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B0000000000000000000000E = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B0000000000000000000000F = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B0000000000000000000000A = {isa = PBXNativeTarget; buildConfigurationList = B00000000000000000000010; buildPhases = (B0000000000000000000000D, B0000000000000000000000E, B0000000000000000000000F); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (B0000000000000000000000C); name = Ron360; productName = Ron360; productReference = B0000000000000000000000B; productType = "com.apple.product-type.application"; };
+		B00000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {
+			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			GENERATE_INFOPLIST_FILE = YES;
+			INFOPLIST_FILE = Info.plist;
+			INFOPLIST_KEY_CFBundleDisplayName = Ron360;
+			INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+			INFOPLIST_KEY_NSCameraUsageDescription = "Để quét mã nối với máy tính và quay video 360.";
+			INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+			INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			PRODUCT_BUNDLE_IDENTIFIER = com.ronentertainment.ron360;
+			PRODUCT_NAME = Ron360;
+		}; name = Debug; };
+		B00000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {
+			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			GENERATE_INFOPLIST_FILE = YES;
+			INFOPLIST_FILE = Info.plist;
+			INFOPLIST_KEY_CFBundleDisplayName = Ron360;
+			INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+			INFOPLIST_KEY_NSCameraUsageDescription = "Để quét mã nối với máy tính và quay video 360.";
+			INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+			INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			PRODUCT_BUNDLE_IDENTIFIER = com.ronentertainment.ron360;
+			PRODUCT_NAME = Ron360;
+		}; name = Release; };
+		B00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000011, B00000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B00000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {
+			ALWAYS_SEARCH_USER_PATHS = NO;
+			CLANG_ENABLE_MODULES = YES;
+			CODE_SIGN_STYLE = Automatic;
+			CURRENT_PROJECT_VERSION = 1;
+			ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			MARKETING_VERSION = 0.2.0;
+			SDKROOT = iphoneos;
+			SWIFT_VERSION = 5.0;
+			TARGETED_DEVICE_FAMILY = 1;
+			DEBUG_INFORMATION_FORMAT = dwarf;
+			ONLY_ACTIVE_ARCH = YES;
+			SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+			SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+		}; name = Debug; };
+		B00000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {
+			ALWAYS_SEARCH_USER_PATHS = NO;
+			CLANG_ENABLE_MODULES = YES;
+			CODE_SIGN_STYLE = Automatic;
+			CURRENT_PROJECT_VERSION = 1;
+			ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			MARKETING_VERSION = 0.2.0;
+			SDKROOT = iphoneos;
+			SWIFT_VERSION = 5.0;
+			TARGETED_DEVICE_FAMILY = 1;
+			DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			SWIFT_COMPILATION_MODE = wholemodule;
+			VALIDATE_PRODUCT = YES;
+		}; name = Release; };
+		B00000000000000000000007 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000005, B00000000000000000000006); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B00000000000000000000004 = {isa = PBXGroup; children = (B0000000000000000000000B); name = Products; sourceTree = "<group>"; };
+		B00000000000000000000002 = {isa = PBXGroup; children = (B0000000000000000000000C, B00000000000000000000003, B00000000000000000000004); sourceTree = "<group>"; };
+		B00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1640; }; buildConfigurationList = B00000000000000000000007; developmentRegion = vi; hasScannedForEncodings = 0; knownRegions = (vi, Base); mainGroup = B00000000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = B00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (B0000000000000000000000A); };
+	};
+	rootObject = B00000000000000000000001;
+}
