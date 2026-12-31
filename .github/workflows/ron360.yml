@@ -23,7 +23,8 @@ jobs:
           - { id: windows, os: windows-latest, dist: 'dist:win' }
           - { id: mac-m, os: macos-15, dist: 'dist:mac' }
           - { id: mac-intel, os: macos-15-intel, dist: 'dist:mac' }
-    env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1, CSC_IDENTITY_AUTO_DISCOVERY: false }
+    # Bản dựng từ PR mặc định bỏ qua việc ký; ở đây chỉ ký tạm, không dùng khoá bí mật nào.
+    env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1, CSC_IDENTITY_AUTO_DISCOVERY: false, CSC_FOR_PULL_REQUEST: true }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
