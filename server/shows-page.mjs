@@ -27,6 +27,7 @@ main{max-width:1400px;margin:0 auto;padding:24px max(16px,3vw) 90px;display:grid
 .day>button:first-child{align-self:flex-start;min-height:28px;min-width:28px;padding:0 6px;border:0;background:none;border-radius:99px;font-size:14px}.day.now>button:first-child{background:var(--acc);color:var(--on);font-weight:700}
 .chip{display:block;width:100%;min-height:0;padding:4px 8px;border-radius:7px;text-align:left;font-size:13px;line-height:1.35;border:0;background:#33261d;overflow:hidden}
 .chip b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip span{display:block;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.paid{background:#1c4a30}.chip.paid span{color:#b9dcc6}.item.paid{background:#173524;border-color:#2f6b47}.key i.y{background:#33261d;box-shadow:inset 0 0 0 1px var(--soft)}.key i.p{background:#2f8a55}.count+.key{margin-bottom:12px}
 .chip.giu{background:none;box-shadow:inset 0 0 0 1px var(--soft)}.chip.huy{opacity:.5;text-decoration:line-through}
 .board{overflow-x:auto;border:1px solid var(--line);border-radius:14px}.board table{min-width:1000px;table-layout:fixed;border-collapse:separate;border-spacing:0}.board th,.board td{text-align:left;vertical-align:top;padding:6px;border:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
 .board th:first-child{width:112px;position:sticky;left:0;z-index:1;background:var(--card);padding:8px 10px;color:var(--ink);font-size:15px;overflow-wrap:anywhere}.board thead th{background:var(--card)}.board thead .now{color:var(--acc);font-weight:700}.board .chip+.chip{margin-top:4px}.chip.clash{box-shadow:inset 0 0 0 2px var(--bad)}
@@ -84,16 +85,14 @@ function client(demo) {
   const SHOW_KINDS = ['Giấy in', 'Vận chuyển', 'Ăn uống', 'Khách sạn, vé', 'In ấn', 'Thuê thiết bị', 'Flycam', 'Hoa hồng', 'Vũ đoàn', 'Band', 'Âm thanh', 'Ánh sáng', 'Led', 'Sân khấu', 'PG']
   const KINDS = ['Tiền studio', 'Phí quản lý + giữ xe', 'Tiền điện', 'Internet + app', 'Mua sắm thiết bị', 'Lương', 'Thưởng lễ tết', 'Quảng cáo', 'Giấy in', 'Sửa chữa', 'Thuế']
   const KEY = 'anh' // Dùng chung phiên đăng nhập với trang ảnh.
-  const store = (s, key) => {
+  const store = (s) => {
     try {
-      return s.getItem(key || KEY)
+      return s.getItem(KEY)
     } catch (e) {
       return null
     }
   }
-  const CREW = 'ronmanager' // Phiên của nhân sự để riêng, không đè lên phiên trang ảnh.
-  const crewToken = store(sessionStorage, CREW) || store(localStorage, CREW)
-  let auth = demo ? 'demo' : crewToken ? 'Crew ' + crewToken : ''
+  let auth = demo ? 'demo' : ''
   if (!auth) {
     const t = store(sessionStorage) || store(localStorage)
     if (t) auth = 'Photos ' + t
@@ -145,6 +144,8 @@ function client(demo) {
   // ---- Tính toán ----
   const real = (s) => s.status === 'chot'
   const costOf = (s) => s.staff.reduce((n, x) => n + (x.pay || 0), 0) + s.costs.reduce((n, x) => n + x.amount, 0)
+  /** Đã thu đủ tiền. Show chưa có giá hoặc miễn phí thì không tính. Chỉ dùng ở màn hình của tài khoản chính. */
+  const isPaid = (s) => real(s) && s.price > 0 && s.paid >= s.price
   const owed = (s) => (real(s) ? Math.max(0, (s.price || 0) - s.paid) : 0)
   const nameOf = (s) => s.title || s.type
   const hours = (s) => (s.start ? s.start + (s.end ? '–' + s.end : '') : '')
@@ -211,9 +212,8 @@ function client(demo) {
     }
   }
   function forget() {
-    const key = auth.startsWith('Crew ') ? CREW : KEY
     auth = ''
-    for (const s of [() => sessionStorage, () => localStorage]) try { s().removeItem(key) } catch (e) { /* trình duyệt chặn lưu */ }
+    for (const s of [() => sessionStorage, () => localStorage]) try { s().removeItem(KEY) } catch (e) { /* trình duyệt chặn lưu */ }
   }
   async function refresh() {
     book = await call('all')
@@ -227,15 +227,15 @@ function client(demo) {
     const [name, pw, keep] = [h('input', { id: 'name', autocomplete: 'username', autocapitalize: 'none' }), h('input', { id: 'pw', type: 'password', autocomplete: 'current-password' }), h('input', { id: 'keep', type: 'checkbox', checked: true })]
     const err = h('p', { class: 'bad', role: 'alert' }, note || '')
     const go = h('button', { class: 'pri' }, 'Đăng nhập')
-    app.replaceChildren(h('div', { class: 'login' }, h('h1', {}, 'RonManager'), h('p', { class: 'soft' }, 'Quản lý dùng tên admin và mật khẩu quản lý. Nhân sự dùng tài khoản được cấp.'),
+    app.replaceChildren(h('div', { class: 'login' }, h('h1', {}, 'RonManager'), h('p', { class: 'soft' }, 'Quản lý dùng tên admin và mật khẩu quản lý. Nhân viên và freelancer dùng chung tài khoản với trang tải ảnh.'),
       h('form', { class: 'form', onsubmit: async (e) => {
         e.preventDefault()
         go.disabled = true
         try {
           auth = ''
           const r = await call('login', { name: name.value, password: pw.value, keep: keep.checked })
-          auth = (r.owner ? 'Photos ' : 'Crew ') + r.token
-          try { (keep.checked ? localStorage : sessionStorage).setItem(r.owner ? KEY : CREW, r.token) } catch (x) { /* chỉ dùng được tới khi đóng trang */ }
+          auth = 'Photos ' + r.token
+          try { (keep.checked ? localStorage : sessionStorage).setItem(KEY, r.token) } catch (x) { /* chỉ dùng được tới khi đóng trang */ }
           await refresh()
         } catch (x) {
           err.textContent = x.message
@@ -246,6 +246,7 @@ function client(demo) {
 
   // ---- Khung trang ----
   const TABS = { lich: ['Lịch', calendarView], 'phan-cong': ['Phân công', crewView], tien: ['Lợi nhuận', moneyView], 'cong-no': ['Công nợ', debtView], chi: ['Chi phí chung', costView], nhap: ['Nhập từ Sheets', importView] }
+  const logout = run(async () => { await call('logout', {}, '/api/photos/').catch(() => {}); forget(); login() })
   function draw() {
     if (!book) return
     if (!book.owner) return crewPage()
@@ -255,7 +256,7 @@ function client(demo) {
       ...(demo ? [h('div', { class: 'demo' }, 'Bản dùng thử với số liệu giả. Bạn bấm và sửa thoải mái, tải lại trang là về như cũ.')] : []),
       h('header', {}, h('b', {}, 'Ron', h('i', {}, 'Manager')),
         h('nav', {}, Object.entries(TABS).map(([id, [text]]) => h('button', { 'aria-current': id === tab ? 'page' : null, onclick: () => (location.hash = id) }, text)), !demo && h('button', { onclick: () => (location.href = '/anh') }, 'Trang ảnh')),
-        !demo && h('button', { class: 'out', onclick: run(async () => { await call('logout', {}, '/api/photos/').catch(() => {}); forget(); login() }) }, 'Đăng xuất')),
+        !demo && h('button', { class: 'out', onclick: logout }, 'Đăng xuất')),
       main)
     TABS[tab][1](main)
   }
@@ -270,7 +271,7 @@ function client(demo) {
 
   function showRow(s, extra) {
     const sub = [hours(s), s.title && s.type, s.place, s.staff.map((p) => p.name).join(', ')].filter(Boolean).join(' · ')
-    return h('button', { class: 'item ' + s.status, onclick: () => showForm(s) }, h('span', {}, h('strong', {}, extra ? extra + ' ' : '', nameOf(s), s.status === 'giu' && h('span', { class: 'tag soft' }, 'Giữ chỗ'), s.status === 'huy' && h('span', { class: 'tag soft' }, 'Đã huỷ')), h('span', { class: 'soft small' }, sub)),
+    return h('button', { class: 'item ' + s.status + (isPaid(s) ? ' paid' : ''), onclick: () => showForm(s) }, h('span', {}, h('strong', {}, extra ? extra + ' ' : '', nameOf(s), s.status === 'giu' && h('span', { class: 'tag soft' }, 'Giữ chỗ'), s.status === 'huy' && h('span', { class: 'tag soft' }, 'Đã huỷ')), h('span', { class: 'soft small' }, sub)),
       h('span', { class: 'num' }, s.price == null ? h('span', { class: 'soft' }, 'Chưa có giá') : vnd(s.price), owed(s) > 0 && h('span', { class: 'bad small', style: 'display:block' }, 'Chưa thu ' + short(owed(s)))))
   }
 
@@ -296,7 +297,7 @@ function client(demo) {
       for (let i = 0; i < weeks * 7; i++) {
         const d = addDays(first, i)
         cal.append(h('div', { class: 'day' + (d.startsWith(month) ? '' : ' off') + (d === today() ? ' now' : '') }, h('button', { 'aria-label': 'Thêm show ngày ' + dm(d), title: 'Thêm show ngày này', onclick: () => showForm({ date: d }) }, String(+d.slice(8))),
-          hit.filter((s) => s.date === d).map((s) => h('button', { class: 'chip ' + s.status, title: nameOf(s), onclick: () => showForm(s) }, h('b', {}, nameOf(s)), h('span', {}, [s.start, s.staff.map((p) => p.name).join(', ') || 'Chưa có người'].filter(Boolean).join(' · '))))))
+          hit.filter((s) => s.date === d).map((s) => h('button', { class: 'chip ' + s.status + (isPaid(s) ? ' paid' : ''), title: nameOf(s) + (isPaid(s) ? ', đã thu đủ' : ''), onclick: () => showForm(s) }, h('b', {}, nameOf(s)), h('span', {}, [s.start, s.staff.map((p) => p.name).join(', ') || 'Chưa có người'].filter(Boolean).join(' · '))))))
       }
       const on = here.filter((s) => s.status !== 'huy')
       const left = on.filter((s) => s.date >= today()).length
@@ -304,7 +305,7 @@ function client(demo) {
       const off = here.length - on.length
       const count = h('p', { class: 'count', role: 'status' }, h('strong', { class: 'num' }, on.length + ' show'), ' trong tháng ' + +month.slice(5) + (find.who ? ' có ' + find.who : ''),
         h('span', { class: 'soft' }, [left && left < on.length && on.length - left + ' đã qua', left && left + ' từ hôm nay trở đi', hold && hold + ' đang giữ chỗ', off && off + ' đã huỷ không tính'].filter(Boolean).map((t) => ' · ' + t).join('')))
-      area.replaceChildren(count, cal, here.length ? agenda(here) : h('div', { class: 'agenda' }, h('p', { class: 'soft' }, 'Tháng này chưa có show nào.')))
+      area.replaceChildren(count, h('div', { class: 'key' }, h('span', {}, h('i', { class: 'p' }), 'Đã thu đủ tiền'), h('span', {}, h('i', { class: 'y' }), 'Chưa thu đủ hoặc chưa có giá')), cal, here.length ? agenda(here) : h('div', { class: 'agenda' }, h('p', { class: 'soft' }, 'Tháng này chưa có show nào.')))
     }
     function agenda(shows, all) {
       const days = [...new Set(shows.map((s) => s.date))]
@@ -338,19 +339,20 @@ function client(demo) {
     const line = (name, sub, list, n) => h('tr', {}, h('th', { scope: 'row' }, name, h('span', { class: 'soft small', style: 'display:block;font-weight:400' }, sub)), days.map((d) => h('td', {}, list.filter((s) => s.date === d).map((s) => chip(s, n)))))
     main.append(people.length || none.length ? h('div', { class: 'board' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Nhân sự'), days.map((d) => h('th', { class: d === today() ? 'now' : '' }, WD[wday(d)] + ' ' + dm(d))))), h('tbody', {}, none.length > 0 && line('Chưa xếp', none.length + ' show', none), people.map((x) => line(x.n, x.list.length ? x.list.length + ' show' : 'Rảnh', x.list, x.n))))) : h('p', { class: 'soft' }, 'Chưa có nhân sự nào. Bấm vào một show để xếp người.'),
       h('p', { class: 'soft small' }, 'Bấm vào show để đổi người. Viền đỏ là trùng giờ.'),
-      h('section', {}, h('div', { class: 'row', style: 'margin-bottom:8px' }, h('h2', { class: 'grow' }, 'Tài khoản nhân sự'), h('button', { onclick: () => accountForm() }, 'Tạo tài khoản')), h('p', { class: 'soft small', style: 'margin-bottom:10px' }, 'Mỗi người tự đăng nhập xem lịch được xếp cho mình, không thấy số tiền, khách hàng và ghi chú riêng.'),
-        book.crew.length ? book.crew.map((a) => h('div', { class: 'item' }, h('span', {}, h('strong', {}, a.name), h('span', { class: 'soft small' }, 'Tên đăng nhập ' + a.login + (a.lastLogin ? ', vào lần cuối ' + new Date(a.lastLogin).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ', chưa đăng nhập'))),
-          h('span', { class: 'row' }, h('button', { onclick: () => preview(a.name) }, 'Xem như ' + a.name), h('button', { onclick: () => accountForm(a) }, 'Sửa')))) : h('p', { class: 'soft' }, 'Chưa có tài khoản nào.')))
+      h('section', {}, h('div', { class: 'row', style: 'margin-bottom:8px' }, h('h2', { class: 'grow' }, 'Tài khoản nhân sự'), h('button', { onclick: () => accountForm() }, 'Tạo tài khoản')), h('p', { class: 'soft small', style: 'margin-bottom:10px' }, 'Dùng chung với tài khoản nhân viên và freelancer ở trang ảnh. Mỗi người chỉ xem lịch được xếp cho mình, không thấy số tiền, khách hàng và ghi chú riêng.'),
+        book.crew.length ? book.crew.map((a) => h('div', { class: 'item' }, h('span', {}, h('strong', {}, a.name || a.login), h('span', { class: 'soft small' }, (a.name ? 'Tên đăng nhập ' + a.login : 'Chưa xem được lịch, cần chọn tên trong lịch') + (a.lastLogin ? ', vào lần cuối ' + new Date(a.lastLogin).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ', chưa đăng nhập'))),
+          h('span', { class: 'row' }, a.name && h('button', { onclick: () => preview(a.name) }, 'Xem như ' + a.name), h('button', { onclick: () => accountForm(a) }, a.name ? 'Sửa' : 'Cho xem lịch')))) : h('p', { class: 'soft' }, 'Chưa có tài khoản nào.')))
     // Bảng rộng hơn màn hình điện thoại: cuộn sẵn tới cột hôm nay.
     const box = main.querySelector('.board')
     const now = box && box.querySelector('thead .now')
     if (now) box.scrollLeft = now.offsetLeft - box.querySelector('th').offsetWidth
   }
   const preview = run(async (name) => { const r = await call('mine', { name }); dialog('Màn hình của ' + name, crewList(r), h('div', { class: 'row foot' }, closeBtn())) })
+  const slug = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '')
   function accountForm(a) {
     const [who, whoList] = datalist(names())
-    const f = { name: h('input', { id: 'a-name', list: who, maxlength: 60, required: true, value: a ? a.name : '' }), login: h('input', { id: 'a-login', autocapitalize: 'none', autocomplete: 'off', maxlength: 40, value: a ? a.login : '', disabled: Boolean(a) }), pw: h('input', { id: 'a-pw', autocomplete: 'off', autocapitalize: 'none', maxlength: 100 }) }
-    if (!a) f.name.onchange = () => { if (!f.login.value) f.login.value = f.name.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '') }
+    const f = { name: h('input', { id: 'a-name', list: who, maxlength: 60, required: true, value: a ? a.name || names().find((n) => slug(n) === slug(a.login)) || '' : '' }), login: h('input', { id: 'a-login', autocapitalize: 'none', autocomplete: 'off', maxlength: 40, value: a ? a.login : '', disabled: Boolean(a) }), pw: h('input', { id: 'a-pw', autocomplete: 'off', autocapitalize: 'none', maxlength: 100 }) }
+    if (!a) f.name.onchange = () => { if (!f.login.value) f.login.value = slug(f.name.value) }
     const err = h('p', { class: 'bad', role: 'alert' })
     const d = dialog(a ? 'Sửa tài khoản ' + a.login : 'Tạo tài khoản nhân sự', h('form', { class: 'form', onsubmit: async (e) => {
       e.preventDefault()
@@ -363,8 +365,8 @@ function client(demo) {
       } catch (x) {
         err.textContent = x.message
       }
-    } }, h('label', { class: 'f' }, 'Tên trong lịch', f.name, h('span', { class: 'soft small', style: 'font-weight:400' }, 'Phải giống tên bạn xếp trong show.')), h('label', { class: 'f' }, 'Tên đăng nhập', f.login), h('label', { class: 'f' }, a ? 'Mật khẩu mới, để trống nếu không đổi' : 'Mật khẩu, ít nhất 8 ký tự', f.pw), err, whoList,
-    h('div', { class: 'row' }, h('button', { class: 'pri' }, 'Lưu'), closeBtn(), a && h('button', { type: 'button', class: 'bad', onclick: run(async () => { await call('crew', { action: 'remove', login: a.login }); d.close(); await refresh(); toast('Đã xoá tài khoản ' + a.login) }) }, 'Xoá tài khoản'))))
+    } }, h('label', { class: 'f' }, 'Tên trong lịch', f.name, h('span', { class: 'soft small', style: 'font-weight:400' }, 'Phải giống tên bạn xếp trong show.')), h('label', { class: 'f' }, 'Tên đăng nhập', f.login), h('label', { class: 'f' }, a ? 'Mật khẩu mới cho cả hai trang, để trống nếu không đổi' : 'Mật khẩu, ít nhất 8 ký tự', f.pw), err, whoList,
+    h('div', { class: 'row' }, h('button', { class: 'pri' }, 'Lưu'), closeBtn(), a && a.name && h('button', { type: 'button', class: 'bad', onclick: run(async () => { await call('crew', { action: 'remove', login: a.login }); d.close(); await refresh(); toast(a.login + ' không xem được lịch nữa, vẫn vào được trang ảnh') }) }, 'Ngừng cho xem lịch'))))
   }
   function handOver(login, password) {
     const text = 'RonManager: xem lịch show của bạn\n' + (demo ? 'https://photo.ronentertainment.com' : location.origin) + '/show\nTên đăng nhập: ' + login + '\nMật khẩu: ' + password
@@ -385,8 +387,8 @@ function client(demo) {
     return h('div', { class: 'panel', style: 'gap:20px' }, next.length ? block(next) : h('p', { class: 'soft' }, 'Chưa có show nào sắp tới.'), past.length > 0 && h('details', {}, h('summary', {}, past.length + ' show đã làm trong 60 ngày qua'), block(past)))
   }
   function crewPage() {
-    app.replaceChildren(h('header', {}, h('b', {}, 'Ron', h('i', {}, 'Manager')), h('button', { class: 'out', onclick: run(async () => { await call('logout', {}).catch(() => {}); forget(); login() }) }, 'Đăng xuất')),
-      h('main', { style: 'max-width:760px' }, h('h1', {}, 'Lịch của ' + book.name), crewList(book)))
+    app.replaceChildren(h('header', {}, h('b', {}, 'Ron', h('i', {}, 'Manager')), h('nav', {}, h('button', { onclick: () => (location.href = '/anh') }, 'Trang ảnh')), h('button', { class: 'out', onclick: logout }, 'Đăng xuất')),
+      h('main', { style: 'max-width:760px' }, ...(book.name ? [h('h1', {}, 'Lịch của ' + book.name), crewList(book)] : [h('h1', {}, 'Chưa xem được lịch'), h('p', { class: 'soft' }, 'Tài khoản ' + book.login + ' chưa được gắn với tên trong lịch. Hãy nhờ quản lý mở mục Phân công và bấm Cho xem lịch.')])))
   }
   /** Chọn người cho một show, thấy ngay ai đã có việc ngày đó. Tiền công đã ghi của người còn lại giữ nguyên. */
   function crewForm(s) {

@@ -101,7 +101,7 @@ export function createPhotos({ db, now, albums, faces, drive, calm, hashPw, pwOk
     const e = { ...rest, ...(who.owner || (who.staff && !who.limited) ? { customer: customerView(customer) } : {}), link: `${guestUrl()}/e/${id}` }
     return who.owner ? { ...e, booth: boothName(email, machine) } : e
   }
-  const accountView = ([name, a]) => ({ name, staff: a.role === 'staff', limited: a.limited === true, createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
+  const accountView = ([name, a]) => ({ name, staff: a.role === 'staff', limited: a.limited === true, person: a.person ?? '', createdAt: a.createdAt, lastLogin: a.lastLogin ?? 0, events: [...new Set(a.events.map((x) => albums.current(x)).filter(Boolean))].map((id) => ({ id, title: albums.summary(id).title })) })
   const idList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
   const NO_EVENT = [404, { error: 'Không tìm thấy sự kiện này.' }]
 
@@ -131,12 +131,53 @@ export function createPhotos({ db, now, albums, faces, drive, calm, hashPw, pwOk
     if (staff && b.limited !== undefined) next.limited = b.limited === true
     if (staff ? next.limited && (b.limited !== undefined || b.events) : b.action === 'create' || b.events) {
       const events = [...new Set(idList(b.events).map((id) => open({ owner: true }, id)).filter((id) => id && (!staff || isUp(id))))]
-      if (!events.length || events.length > EVENTS_MAX) return [400, { error: staff ? `Chọn từ 1 đến ${EVENTS_MAX} sự kiện chụp thường để giao cho freelancer.` : 'Chọn ít nhất một sự kiện cho khách xem.' }]
+      // Người có lịch trong RonManager được để trống: tài khoản đó vào xem lịch, chưa được giao sự kiện nào.
+      if ((!events.length && !(staff && next.person)) || events.length > EVENTS_MAX) return [400, { error: staff ? `Chọn từ 1 đến ${EVENTS_MAX} sự kiện chụp thường để giao cho freelancer.` : 'Chọn ít nhất một sự kiện cho khách xem.' }]
       next.events = events
     } else if (staff && !next.limited) next.events = []
     accounts[name] = next
     db.save()
     return [200, { ok: true }]
+  }
+
+  /** Nhân viên và freelancer dùng chung tài khoản này để xem lịch của mình trong RonManager (/show). `person` là tên trong lịch, chủ phần mềm gắn. */
+  const crew = {
+    list: () => Object.entries(accounts).filter(([, a]) => a.role === 'staff').map(([login, a]) => ({ login, name: a.person ?? '', limited: a.limited === true, lastLogin: a.lastLogin ?? 0 })).sort((a, b) => !a.name - !b.name || (a.name || a.login).localeCompare(b.name || b.login, 'vi')),
+    person: (login) => (account(login)?.role === 'staff' && account(login).person) || '',
+    save(b) {
+      const login = cleanName(b.login)
+      const a = account(login)
+      if (b.action !== 'create' && a?.role !== 'staff') return [404, { error: 'Không có tài khoản này.' }]
+      if (b.action === 'remove') {
+        delete a.person
+        db.save()
+        return [200, { ok: true }]
+      }
+      const person = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
+      if (!person) return [400, { error: 'Hãy chọn nhân sự.' }]
+      if (b.action === 'create') {
+        if (!NAME_RE.test(login)) return [400, { error: 'Tên đăng nhập cần 3 đến 40 ký tự: chữ không dấu, số, dấu chấm hoặc gạch nối.' }]
+        if (login === OWNER || a) return [409, { error: a?.role === 'staff' ? 'Trang ảnh đã có tài khoản này. Hãy bấm Cho xem lịch ở tài khoản đó.' : 'Tên đăng nhập này đã có, hãy chọn tên khác.' }]
+      }
+      const password = String(b.password ?? '')
+      if ((!a || password) && (password.length < PASSWORD_MIN || password.length > 100)) return [400, { error: `Mật khẩu cần ít nhất ${PASSWORD_MIN} ký tự.` }]
+      accounts[login] = { ...(a ?? { createdAt: now(), role: 'staff', limited: true, events: [] }), person, ...(password ? { pw: hashPw(password), sessions: [] } : {}) }
+      db.save()
+      return [200, { ok: true }]
+    },
+    /** Tài khoản từng tạo riêng trong RonManager chuyển sang đây, giữ nguyên mật khẩu. Trùng tên với tài khoản khách thì thêm đuôi. */
+    adopt(old) {
+      for (const [name, x] of Object.entries(old)) {
+        const a = account(name)
+        if (a?.role === 'staff') a.person ??= x.name
+        else {
+          let login = name
+          for (let i = 1; login === OWNER || account(login); i++) login = `${name.slice(0, 34)}-lich${i > 1 ? i : ''}`
+          accounts[login] = { createdAt: x.createdAt ?? now(), role: 'staff', limited: true, events: [], person: x.name, pw: x.pw, sessions: [] }
+        }
+      }
+      db.save()
+    }
   }
 
   const customerName = (id) => (Object.hasOwn(customers, id) ? customers[id].name : '')
@@ -165,7 +206,7 @@ export function createPhotos({ db, now, albums, faces, drive, calm, hashPw, pwOk
       const ids = who.owner || (who.staff && !who.limited) ? albums.events().filter((e) => (who.staff ? e.up : !hidden(e.email))).map((e) => e.id) : [...new Set(account(who.name).events.map((x) => open(who, x)).filter(Boolean))]
       const canDrive = who.owner || (who.staff && !who.limited)
       const events = ids.map((id) => ({ ...info(id, who), ...(canDrive ? { drive: drive.brief(id), faces: faces.ready(id) } : {}) })).sort((a, b) => (b.last || b.createdAt) - (a.last || a.createdAt))
-      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}), ...(canDrive ? { driveReady: drive.ready(), driveKind: drive.kind() } : {}), ...(who.owner ? { calm: { ...calm.look(), scan: faces.busy() } } : {}) }]
+      return [200, { owner: who.owner, staff: who.staff === true, limited: who.limited === true, name: who.name, person: who.owner ? '' : crew.person(who.name), events, ...(who.owner || who.staff ? { room: albums.uploadRoom() } : {}), ...(canDrive ? { driveReady: drive.ready(), driveKind: drive.kind() } : {}), ...(who.owner ? { calm: { ...calm.look(), scan: faces.busy() } } : {}) }]
     },
     async 'POST shots'(b, who) {
       const id = open(who, b.event)
@@ -282,6 +323,7 @@ export function createPhotos({ db, now, albums, faces, drive, calm, hashPw, pwOk
     customerName,
     session,
     login,
+    crew,
     owns: (p) => p === '/anh' || p === '/anh/zip' || p === '/anh/app.json' || p === '/anh/app.apk' || p.startsWith('/api/photos/'),
     async handle(req, res, url, send) {
       res.setHeader('cache-control', 'no-store')

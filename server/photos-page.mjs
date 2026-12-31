@@ -201,7 +201,7 @@ function client(cameraKit) {
   }
   async function start() {
     const r = await call('events')
-    me = { owner: r.owner, edit: r.owner || r.staff, run: r.owner || (r.staff && !r.limited), name: r.name }
+    me = { owner: r.owner, edit: r.owner || r.staff, run: r.owner || (r.staff && !r.limited), name: r.name, person: r.person }
     room = r.room
     events = r.events
     if (up) up.again()
@@ -216,7 +216,7 @@ function client(cameraKit) {
     const main = h('main')
     app.replaceChildren(
       h('header', {}, h('b', {}, 'Ảnh ', h('i', {}, 'sự kiện')),
-        many && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác'), me.owner && h('button', { onclick: () => (location.href = '/show') }, 'RonManager')),
+        (many || me.person) && h('nav', {}, link('ds', 'Sự kiện'), me.owner && link('khach', 'Tài khoản'), me.owner && link('rac', 'Thùng rác'), me.owner && h('button', { onclick: () => (location.href = '/show') }, 'RonManager'), me.person && h('button', { onclick: () => (location.href = '/show') }, 'Lịch show')),
         h('button', { class: 'out', onclick: async () => { if (cam) await cam.stop(); if (up) up.close(); await call('logout', {}).catch(() => {}); forget(); history.replaceState(null, '', location.pathname); login() } }, 'Đăng xuất')),
       main
     )
@@ -1179,7 +1179,7 @@ function client(cameraKit) {
         const r = await call('accounts')
         if (mine !== turn) return
         list.replaceChildren(...r.accounts.map((a) => h('div', { class: 'item' },
-          h('div', {}, h('strong', {}, a.name), h('div', { class: 'soft small' }, a.staff && !a.limited ? 'Nhân viên' : (a.staff ? 'Freelancer · ' : 'Khách · ') + (a.events.map((e) => titleOf(e)).join(', ') || 'không còn sự kiện nào')), h('div', { class: 'soft small' }, a.lastLogin ? 'Đăng nhập gần nhất ' + timeOf(a.lastLogin) : 'Chưa đăng nhập lần nào')),
+          h('div', {}, h('strong', {}, a.name), h('div', { class: 'soft small' }, a.staff && !a.limited ? 'Nhân viên' : (a.staff ? 'Freelancer · ' : 'Khách · ') + (a.events.map((e) => titleOf(e)).join(', ') || (a.person ? 'chưa giao sự kiện' : 'không còn sự kiện nào'))), a.person && h('div', { class: 'soft small' }, 'Xem lịch show của ' + a.person), h('div', { class: 'soft small' }, a.lastLogin ? 'Đăng nhập gần nhất ' + timeOf(a.lastLogin) : 'Chưa đăng nhập lần nào')),
           h('button', { onclick: () => accountForm({ name: a.name, staff: a.staff, limited: a.limited, events: a.events.map((e) => e.id) }) }, 'Sửa'),
           h('button', { class: 'bad', onclick: run(async () => { if (await ask('Xoá tài khoản ' + a.name + '?', 'Người này sẽ không đăng nhập được nữa. Ảnh không bị xoá.', 'Xoá tài khoản')) { await call('accounts', { action: 'remove', name: a.name }); await redraw() } }) }, 'Xoá'))))
         if (!r.accounts.length) list.append(h('p', { class: 'soft' }, 'Chưa có tài khoản nào.'))

@@ -231,9 +231,9 @@ Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn 
 - Mất mạng thì nút không hiện, booth vẫn chụp và in bình thường.
 
 ## RonManager: lịch show, phân công, lợi nhuận
-Mở `/show` trên tên miền trang ảnh, đăng nhập bằng `admin` và mật khẩu quản lý. Nhân sự đăng nhập bằng tài khoản riêng, tạo ở mục Phân công, chỉ thấy lịch được xếp cho mình. Máy chủ không gửi số tiền, khách hàng và ghi chú riêng cho tài khoản nhân sự. Tài khoản trang ảnh `/anh` không mở được RonManager.
+Mở `/show` trên tên miền trang ảnh, đăng nhập bằng `admin` và mật khẩu quản lý. Nhân viên và freelancer dùng chung một tài khoản cho trang ảnh `/anh` và RonManager. Muốn ai xem được lịch thì vào mục Phân công, bấm **Cho xem lịch** ở tài khoản đó và chọn tên trong lịch; họ chỉ thấy show được xếp cho mình. Máy chủ không gửi số tiền, khách hàng và ghi chú riêng cho họ. Tài khoản khách không mở được RonManager.
 
-- **Lịch**: thêm, sửa, nhân bản show; báo khi một người bị xếp hai show trùng giờ; chép lịch dạng chữ (không có số tiền) để gửi nhân sự.
+- **Lịch**: show đã thu đủ tiền có màu xanh lá; thêm, sửa, nhân bản show; báo khi một người bị xếp hai show trùng giờ; chép lịch dạng chữ (không có số tiền) để gửi nhân sự.
 - **Phân công**: bảng tuần theo từng người, ai rảnh, ai trùng giờ, show nào chưa có người. Bấm vào show để xếp.
 - **Lợi nhuận**: doanh thu trừ chi phí từng show và chi phí chung. Show giữ chỗ và đã huỷ không tính. Show được tính vào tháng diễn ra, dù khách trả tiền lúc nào.
 - **Công nợ**: các show đã làm mà chưa thu đủ, gộp theo khách hàng.
