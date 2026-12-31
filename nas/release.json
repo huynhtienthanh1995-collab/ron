@@ -1,7 +1,7 @@
 {
- "id": "2026-12-31-tai-khoan-chung-anh-dai-dien",
+ "id": "2026-12-31-dong-file-anh",
  "server": {
-  "commit": "5b0cf9575e7f2e2dd2f434e5ca75a882f3dde3ae",
+  "commit": "731a800e0873dcaf3add1abb64a60b867f1e57b6",
   "files": {
    "Dockerfile": "8a8e4bbc473464995407f827151853df4e339739c224e6b60e1c1f98adcdfc80",
    "accent.mjs": "bfa864eb8437c39822c7a354763d82755825fd96a00b2b409ea70e870d6cdbf0",
@@ -23,10 +23,10 @@
    "ai-sieu-anh-hung.jpg": "28906fe6cc977e7f0928327f4ce230da4dca16b2c364ace10c069de738404636",
    "ai.mjs": "a740353c3d70706b0363d5fd44f49ef539aafa84ed0041a11e31c54a923c4c31",
    "album-page.mjs": "9882c41670f29135160d2394f82961f25f428d5cc0b29e6f4c3998ef36ac2bc3",
-   "albums.mjs": "1083d0d01b004b1909111325470504270d5ba3963dd63cdc5065b318eebe389a",
+   "albums.mjs": "3d97efdc9a441bbc63e2bd84436c8ad6a2ad46282518f4b676f4041bd42550c0",
    "app-android.apk": "9a6988819ebc4bd143e3ff46d52ed3f089bce9667d3ac096d40b1fa9aae1ec77",
    "app-android.json": "62b83a3cdc9c2a8af3e555dd6c45c5018480c484761f6b0eac9c4db09b3f6079",
-   "app.mjs": "711ab5fd407b40ddfe0439b5e4b52cb4e8c623cdfdffd4955df41cee9d1f5f53",
+   "app.mjs": "709f1d99399896865ade969e12fcd8af84e0c061c52779ebc2191d61b7827ad0",
    "calm.mjs": "5a1257ab43df615d632388a78077fbc3d1de6c4d5bc5a1c014b2d4fb5e1409bd",
    "camera-client.mjs": "cc3f5b40549e93fb46ef0c54e8c4e8a344aef181b45c172f748a9671c06b4c52",
    "companies.mjs": "7b385b6f23ef6af8ba633cbaf1626281474438385bb183a6aeed6475e03d7dae",
@@ -43,7 +43,7 @@
    "package-lock.json": "3ec2e526b21a78e4a1b13920048f765320aa48fd4d254dd21a5a3e327d090c78",
    "package.json": "2f944e22543ffdc98d62f05470219fa567303e659bff14674f5f2ab9f97532d8",
    "photos-page.mjs": "0c2c0bde7773e54e3bf1898d44bef802bf04fc3e5504aabc0a72507b6c3c6225",
-   "photos.mjs": "d5272e58480668d104d2b25ff5114399cb6cbccb26312a093d9d3dee550860ca",
+   "photos.mjs": "e768c63e45320a016545d37fe361bbdd67cc3f26448308084993f4297e2f7b57",
    "presets.mjs": "b26dbf0cf3284f2aed9cd9619baf34ffce4af603ac57ecb7a99c7a6fa0873940",
    "remote.mjs": "e3ec59ad8d5e6441fdb62e7260e3cb4dd621cad6087488ce28c91cd1bd9843b0",
    "show-book.mjs": "58cade20ddd76115fb7ae35ad56dc2f0d63850b72b923083a374ba5444f73636",
