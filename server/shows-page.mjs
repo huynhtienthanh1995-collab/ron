@@ -27,6 +27,8 @@ main{max-width:1400px;margin:0 auto;padding:24px max(16px,3vw) 90px;display:grid
 .day>button:first-child{align-self:flex-start;min-height:28px;min-width:28px;padding:0 6px;border:0;background:none;border-radius:99px;font-size:14px}.day.now>button:first-child{background:var(--acc);color:var(--on);font-weight:700}
 .chip{display:block;width:100%;min-height:0;padding:4px 8px;border-radius:7px;text-align:left;font-size:13px;line-height:1.35;border:0;background:#33261d;overflow:hidden}
 .chip b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip span{display:block;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.face{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;object-fit:cover;background:#33261d;color:var(--ink);font-weight:650;font-size:15px;vertical-align:middle;overflow:hidden}.face.s{width:20px;height:20px;font-size:11px}.face.l{width:64px;height:64px;font-size:26px}canvas.face,.face.xl{width:160px;height:160px;font-size:56px}
+.item button.edit,.board button.edit,button.edit{min-height:0;padding:4px;border:0;background:none;border-radius:50%;line-height:0}.faces{display:flex;gap:3px;margin-top:3px}.chip .faces{overflow:visible}.withface{display:flex;gap:12px;align-items:center}.board .withface{gap:4px;flex-wrap:wrap}
 .chip.paid{background:#1c4a30}.chip.paid span{color:#b9dcc6}.item.paid{background:#173524;border-color:#2f6b47}.key i.y{background:#33261d;box-shadow:inset 0 0 0 1px var(--soft)}.key i.p{background:#2f8a55}.count+.key{margin-bottom:12px}
 .chip.giu{background:none;box-shadow:inset 0 0 0 1px var(--soft)}.chip.huy{opacity:.5;text-decoration:line-through}
 .board{overflow-x:auto;border:1px solid var(--line);border-radius:14px}.board table{min-width:1000px;table-layout:fixed;border-collapse:separate;border-spacing:0}.board th,.board td{text-align:left;vertical-align:top;padding:6px;border:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
@@ -271,8 +273,55 @@ function client(demo) {
 
   function showRow(s, extra) {
     const sub = [hours(s), s.title && s.type, s.place, s.staff.map((p) => p.name).join(', ')].filter(Boolean).join(' · ')
-    return h('button', { class: 'item ' + s.status + (isPaid(s) ? ' paid' : ''), onclick: () => showForm(s) }, h('span', {}, h('strong', {}, extra ? extra + ' ' : '', nameOf(s), s.status === 'giu' && h('span', { class: 'tag soft' }, 'Giữ chỗ'), s.status === 'huy' && h('span', { class: 'tag soft' }, 'Đã huỷ')), h('span', { class: 'soft small' }, sub)),
+    return h('button', { class: 'item ' + s.status + (isPaid(s) ? ' paid' : ''), onclick: () => showForm(s) }, h('span', {}, h('strong', {}, extra ? extra + ' ' : '', nameOf(s), s.status === 'giu' && h('span', { class: 'tag soft' }, 'Giữ chỗ'), s.status === 'huy' && h('span', { class: 'tag soft' }, 'Đã huỷ')), h('span', { class: 'soft small' }, sub), facesIn(s)),
       h('span', { class: 'num' }, s.price == null ? h('span', { class: 'soft' }, 'Chưa có giá') : vnd(s.price), owed(s) > 0 && h('span', { class: 'bad small', style: 'display:block' }, 'Chưa thu ' + short(owed(s)))))
+  }
+
+  // ---- Ảnh đại diện ----
+  const faceOf = (name, from) => (from || book).faces[name.normalize('NFC').toLowerCase()] || ''
+  /** Ảnh của một người; chưa có ảnh thì hiện chữ cái đầu của tên. */
+  function face(name, size, from) {
+    const id = faceOf(name, from)
+    const cls = 'face' + (size ? ' ' + size : '')
+    return id ? h('img', { class: cls, src: demo ? id : '/show/anh/' + id, alt: '', loading: 'lazy' }) : h('span', { class: cls, 'aria-hidden': 'true' }, (name.trim()[0] || '?').toUpperCase())
+  }
+  const faceBtn = (name, size) => h('button', { type: 'button', class: 'edit', title: 'Đổi ảnh', 'aria-label': 'Đổi ảnh của ' + name, onclick: () => faceForm(name) }, face(name, size))
+  /** Chỉ người đã có ảnh, để ô lịch không rối. */
+  const facesIn = (s, from) => {
+    const list = s.staff.map((p) => p.name).filter((n) => faceOf(n, from))
+    return list.length > 0 && h('span', { class: 'faces' }, list.slice(0, 5).map((n) => face(n, 's', from)))
+  }
+  /** Cắt vuông và thu nhỏ ngay trên máy; ảnh đứng thì lấy phần trên, nơi thường có khuôn mặt. */
+  async function square(file) {
+    const url = URL.createObjectURL(file)
+    try {
+      const img = new Image()
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(Error('Không mở được ảnh này. Hãy chọn ảnh JPG hoặc PNG.')); img.src = url })
+      const [w, t] = [img.naturalWidth, img.naturalHeight]
+      const s = Math.min(w, t)
+      const c = h('canvas', { class: 'face', width: 256, height: 256 })
+      const g = c.getContext('2d')
+      g.fillStyle = '#fff'
+      g.fillRect(0, 0, 256, 256)
+      g.drawImage(img, (w - s) / 2, (t - s) / 5, s, s, 0, 0, 256, 256)
+      return c
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+  function faceForm(name) {
+    let pic = null
+    const view = h('div', { style: 'justify-self:center' }, face(name, 'xl'))
+    const err = h('p', { class: 'bad', role: 'alert' })
+    const file = h('input', { id: 'face-file', type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+      err.textContent = ''
+      if (file.files[0]) try { pic = await square(file.files[0]); view.replaceChildren(pic); ok.disabled = false } catch (x) { err.textContent = x.message }
+      file.value = ''
+    } })
+    const send = async (b, text) => { await call('face', { name, ...b }); d.close(); await refresh(); toast(text) }
+    const ok = h('button', { class: 'pri', disabled: true, onclick: run(() => send({ data: pic.toDataURL('image/jpeg', 0.85).split(',')[1] }, 'Đã đổi ảnh')) }, 'Lưu')
+    const d = dialog('Ảnh đại diện của ' + name, h('div', { class: 'form' }, view, file, h('button', { onclick: () => file.click() }, 'Chọn ảnh'), err,
+      h('div', { class: 'row' }, ok, closeBtn(), faceOf(name) && h('button', { class: 'bad', onclick: run(() => send({ action: 'remove' }, 'Đã bỏ ảnh')) }, 'Bỏ ảnh'))))
   }
 
   // ---- Lịch ----
@@ -297,7 +346,7 @@ function client(demo) {
       for (let i = 0; i < weeks * 7; i++) {
         const d = addDays(first, i)
         cal.append(h('div', { class: 'day' + (d.startsWith(month) ? '' : ' off') + (d === today() ? ' now' : '') }, h('button', { 'aria-label': 'Thêm show ngày ' + dm(d), title: 'Thêm show ngày này', onclick: () => showForm({ date: d }) }, String(+d.slice(8))),
-          hit.filter((s) => s.date === d).map((s) => h('button', { class: 'chip ' + s.status + (isPaid(s) ? ' paid' : ''), title: nameOf(s) + (isPaid(s) ? ', đã thu đủ' : ''), onclick: () => showForm(s) }, h('b', {}, nameOf(s)), h('span', {}, [s.start, s.staff.map((p) => p.name).join(', ') || 'Chưa có người'].filter(Boolean).join(' · '))))))
+          hit.filter((s) => s.date === d).map((s) => h('button', { class: 'chip ' + s.status + (isPaid(s) ? ' paid' : ''), title: nameOf(s) + (isPaid(s) ? ', đã thu đủ' : ''), onclick: () => showForm(s) }, h('b', {}, nameOf(s)), h('span', {}, [s.start, s.staff.map((p) => p.name).join(', ') || 'Chưa có người'].filter(Boolean).join(' · ')), facesIn(s)))))
       }
       const on = here.filter((s) => s.status !== 'huy')
       const left = on.filter((s) => s.date >= today()).length
@@ -336,11 +385,11 @@ function client(demo) {
     const recent = open.filter((s) => s.date >= since && s.date <= days[6])
     const people = names().map((n) => ({ n, list: busy(n, inWeek) })).filter((x) => x.list.length || busy(x.n, recent).length).sort((a, b) => b.list.length - a.list.length)
     const none = inWeek.filter((s) => !s.staff.length)
-    const line = (name, sub, list, n) => h('tr', {}, h('th', { scope: 'row' }, name, h('span', { class: 'soft small', style: 'display:block;font-weight:400' }, sub)), days.map((d) => h('td', {}, list.filter((s) => s.date === d).map((s) => chip(s, n)))))
+    const line = (name, sub, list, n) => h('tr', {}, h('th', { scope: 'row' }, n ? h('span', { class: 'withface' }, faceBtn(n), h('span', {}, name)) : name, h('span', { class: 'soft small', style: 'display:block;font-weight:400' }, sub)), days.map((d) => h('td', {}, list.filter((s) => s.date === d).map((s) => chip(s, n)))))
     main.append(people.length || none.length ? h('div', { class: 'board' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Nhân sự'), days.map((d) => h('th', { class: d === today() ? 'now' : '' }, WD[wday(d)] + ' ' + dm(d))))), h('tbody', {}, none.length > 0 && line('Chưa xếp', none.length + ' show', none), people.map((x) => line(x.n, x.list.length ? x.list.length + ' show' : 'Rảnh', x.list, x.n))))) : h('p', { class: 'soft' }, 'Chưa có nhân sự nào. Bấm vào một show để xếp người.'),
       h('p', { class: 'soft small' }, 'Bấm vào show để đổi người. Viền đỏ là trùng giờ.'),
       h('section', {}, h('div', { class: 'row', style: 'margin-bottom:8px' }, h('h2', { class: 'grow' }, 'Tài khoản nhân sự'), h('button', { onclick: () => accountForm() }, 'Tạo tài khoản')), h('p', { class: 'soft small', style: 'margin-bottom:10px' }, 'Dùng chung với tài khoản nhân viên và freelancer ở trang ảnh. Mỗi người chỉ xem lịch được xếp cho mình, không thấy số tiền, khách hàng và ghi chú riêng.'),
-        book.crew.length ? book.crew.map((a) => h('div', { class: 'item' }, h('span', {}, h('strong', {}, a.name || a.login), h('span', { class: 'soft small' }, (a.name ? 'Tên đăng nhập ' + a.login : 'Chưa xem được lịch, cần chọn tên trong lịch') + (a.lastLogin ? ', vào lần cuối ' + new Date(a.lastLogin).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ', chưa đăng nhập'))),
+        book.crew.length ? book.crew.map((a) => h('div', { class: 'item' }, a.name && faceBtn(a.name), h('span', { class: 'grow' }, h('strong', {}, a.name || a.login), h('span', { class: 'soft small' }, (a.name ? 'Tên đăng nhập ' + a.login : 'Chưa xem được lịch, cần chọn tên trong lịch') + (a.lastLogin ? ', vào lần cuối ' + new Date(a.lastLogin).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ', chưa đăng nhập'))),
           h('span', { class: 'row' }, a.name && h('button', { onclick: () => preview(a.name) }, 'Xem như ' + a.name), h('button', { onclick: () => accountForm(a) }, a.name ? 'Sửa' : 'Cho xem lịch')))) : h('p', { class: 'soft' }, 'Chưa có tài khoản nào.')))
     // Bảng rộng hơn màn hình điện thoại: cuộn sẵn tới cột hôm nay.
     const box = main.querySelector('.board')
@@ -379,7 +428,7 @@ function client(demo) {
       const mates = s.staff.map((p) => p.name).filter((n) => n.toLowerCase() !== r.name.toLowerCase())
       const phone = (/(?:\+84|0)[\d .]{8,12}\d/.exec(s.contact) || [''])[0]
       return h('div', { class: 'item job' }, h('span', {}, h('strong', {}, [hours(s), nameOf(s)].filter(Boolean).join(' '), s.status === 'giu' && h('span', { class: 'tag soft' }, 'Chưa chốt')), s.title && s.type && h('span', { class: 'soft' }, s.type),
-        s.place && h('span', {}, h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.place), target: '_blank', rel: 'noopener noreferrer' }, s.place)), s.contact && h('span', {}, 'Liên hệ: ', phone ? h('a', { href: 'tel:' + phone.replace(/[ .]/g, '') }, s.contact) : s.contact), mates.length > 0 && h('span', {}, 'Làm cùng: ' + mates.join(', ')), s.brief && h('span', { style: 'white-space:pre-wrap' }, 'Lưu ý: ' + s.brief)))
+        s.place && h('span', {}, h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.place), target: '_blank', rel: 'noopener noreferrer' }, s.place)), s.contact && h('span', {}, 'Liên hệ: ', phone ? h('a', { href: 'tel:' + phone.replace(/[ .]/g, '') }, s.contact) : s.contact), mates.length > 0 && h('span', {}, 'Làm cùng: ' + mates.join(', '), facesIn({ staff: mates.map((name) => ({ name })) }, r)), s.brief && h('span', { style: 'white-space:pre-wrap' }, 'Lưu ý: ' + s.brief)))
     }
     const block = (list) => h('div', { class: 'agenda all' }, [...new Set(list.map((s) => s.date))].map((d) => h('section', {}, h('h2', {}, WD[wday(d)] + ' ' + dm(d) + (d === now ? ', hôm nay' : d === addDays(now, 1) ? ', ngày mai' : '')), list.filter((s) => s.date === d).map(card))))
     const next = r.shows.filter((s) => s.date >= now).sort(byTime)
@@ -388,7 +437,7 @@ function client(demo) {
   }
   function crewPage() {
     app.replaceChildren(h('header', {}, h('b', {}, 'Ron', h('i', {}, 'Manager')), h('nav', {}, h('button', { onclick: () => (location.href = '/anh') }, 'Trang ảnh')), h('button', { class: 'out', onclick: logout }, 'Đăng xuất')),
-      h('main', { style: 'max-width:760px' }, ...(book.name ? [h('h1', {}, 'Lịch của ' + book.name), crewList(book)] : [h('h1', {}, 'Chưa xem được lịch'), h('p', { class: 'soft' }, 'Tài khoản ' + book.login + ' chưa được gắn với tên trong lịch. Hãy nhờ quản lý mở mục Phân công và bấm Cho xem lịch.')])))
+      h('main', { style: 'max-width:760px' }, ...(book.name ? [h('div', { class: 'withface' }, faceBtn(book.name, 'l'), h('div', {}, h('h1', {}, 'Lịch của ' + book.name), h('p', { class: 'soft small' }, 'Bấm vào ảnh để đổi ảnh đại diện.'))), crewList(book)] : [h('h1', {}, 'Chưa xem được lịch'), h('p', { class: 'soft' }, 'Tài khoản ' + book.login + ' chưa được gắn với tên trong lịch. Hãy nhờ quản lý mở mục Phân công và bấm Cho xem lịch.')])))
   }
   /** Chọn người cho một show, thấy ngay ai đã có việc ngày đó. Tiền công đã ghi của người còn lại giữ nguyên. */
   function crewForm(s) {
@@ -397,7 +446,7 @@ function client(demo) {
     const add = (name, top) => {
       const other = book.shows.filter((x) => x.id !== s.id && x.date === s.date && x.status !== 'huy' && x.staff.some((p) => p.name.toLowerCase() === name.toLowerCase()))
       const c = h('input', { type: 'checkbox', checked: on.has(name.toLowerCase()) || top })
-      const row = h('label', { class: 'check' }, c, h('span', { class: 'grow' }, name, other.length > 0 && h('span', { class: 'soft small', style: 'display:block' }, 'Ngày này đã có: ' + other.map((x) => [nameOf(x), hours(x)].filter(Boolean).join(' ')).join(', '))))
+      const row = h('label', { class: 'check' }, c, face(name), h('span', { class: 'grow' }, name, other.length > 0 && h('span', { class: 'soft small', style: 'display:block' }, 'Ngày này đã có: ' + other.map((x) => [nameOf(x), hours(x)].filter(Boolean).join(' ')).join(', '))))
       row.pick = () => (c.checked ? on.get(name.toLowerCase()) || { name, pay: null } : null)
       row.key = name.toLowerCase()
       top ? list.prepend(row) : list.append(row)

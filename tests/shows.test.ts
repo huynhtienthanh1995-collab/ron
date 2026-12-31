@@ -136,6 +136,27 @@ describe('sổ show', () => {
     expect(JSON.parse(fs.readFileSync(file(), 'utf8')).crew).toBeUndefined()
   })
 
+  it('ảnh đại diện: chủ đổi được của mọi người, nhân sự chỉ đổi được của mình', async () => {
+    const jpg = (n: number): string => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(n, 1)]).toString('base64')
+    await show('show', { date: '2026-12-21', title: 'Tiệc', staff: [{ name: 'Huy' }, { name: 'An' }] })
+    await show('crew', { action: 'create', login: 'huy', name: 'Huy', password: 'matkhau123' })
+    for (const data of ['', 5, Buffer.from('<svg onload=alert(1)>'.repeat(20)).toString('base64'), jpg(300000)]) expect((await show('face', { name: 'Huy', data })).status).toBe(400)
+    for (const name of ['An', 'Người Khác']) expect((await show('face', { name, data: jpg(500) })).status).toBe(200)
+    const huy = await login('huy', 'matkhau123')
+    expect((await call(huy, '/api/show/face', { name: 'An', data: jpg(900) })).status).toBe(200)
+    const { faces } = await all()
+    expect(Object.keys(faces).sort()).toEqual(['an', 'huy', 'người khác'])
+    // Nhân sự chỉ nhận ảnh của mình và người làm cùng.
+    expect((await call(huy, '/api/show/all')).j.faces).toEqual({ huy: faces.huy, an: faces.an })
+    const pic = (id: string): Promise<Response> => fetch(`${base}/show/anh/${id}`)
+    const r = await pic(faces.huy)
+    expect([r.status, r.headers.get('content-type'), (await r.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', 903])
+    for (const id of ['x'.repeat(22), '..%2fso-show.json', '']) expect((await pic(id)).status).toBe(404)
+    await call(huy, '/api/show/face', { action: 'remove' })
+    expect((await pic(faces.huy)).status).toBe(404)
+    expect(Object.keys((await all()).faces).sort()).toEqual(['an', 'người khác'])
+  })
+
   it('từ chối ngày sai, tiền sai và mã lạ', async () => {
     for (const b of [{ date: '2026-02-30', title: 'A' }, { date: '2026-02-20' }, { date: '2026-02-20', title: 'A', price: -1 }, { date: '2026-02-20', title: 'A', staff: [{ name: 'B', pay: 'abc' }] }]) expect((await show('show', b)).status).toBe(400)
     expect((await show('show', { date: '2026-02-20', title: 'A', id: '__proto__', rev: 1 })).status).toBe(404)

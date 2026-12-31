@@ -235,6 +235,7 @@ Mở `/show` trên tên miền trang ảnh, đăng nhập bằng `admin` và m�
 
 - **Lịch**: show đã thu đủ tiền có màu xanh lá; thêm, sửa, nhân bản show; báo khi một người bị xếp hai show trùng giờ; chép lịch dạng chữ (không có số tiền) để gửi nhân sự.
 - **Phân công**: bảng tuần theo từng người, ai rảnh, ai trùng giờ, show nào chưa có người. Bấm vào show để xếp.
+- **Ảnh đại diện**: bấm vào vòng tròn cạnh tên ở mục Phân công để chọn ảnh. Nhân sự tự đổi được ảnh của mình. Ảnh nằm trong `data/so-show/anh`.
 - **Lợi nhuận**: doanh thu trừ chi phí từng show và chi phí chung. Show giữ chỗ và đã huỷ không tính. Show được tính vào tháng diễn ra, dù khách trả tiền lúc nào.
 - **Công nợ**: các show đã làm mà chưa thu đủ, gộp theo khách hàng.
 - **Nhập từ Sheets**: dán các dòng chép từ bảng Google Sheets. Dán lại không bị trùng.
