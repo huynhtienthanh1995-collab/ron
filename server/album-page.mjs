@@ -270,9 +270,32 @@ export function customerPage(c, nonce) {
 
 /** Lưu nhiều ảnh về máy của khách, từng ảnh chứ không nén zip. Chạy trên máy của khách. */
 function saveKit({ ios, canShare }) {
-  /** iPhone nhận ảnh qua bảng chia sẻ, phải tải sẵn vào bộ nhớ: chia phần để máy yếu không bị đầy. */
-  const PART_FILES = 10
-  const PART_BYTES = 60e6
+  /**
+   * iPhone nhận ảnh qua bảng chia sẻ, phải tải sẵn vào bộ nhớ nên chia đợt. Máy yếu bị đầy bộ nhớ thì trình duyệt tự mở lại
+   * trang: dấu `luu-dot` còn sót lại cho biết điều đó, lần sau đợt nhỏ đi một nửa.
+   */
+  const PART_FILES = 20
+  const PART_MIN = 60e6
+  const save = (box, name, value) => {
+    try {
+      if (value === undefined) return box().getItem(name) || ''
+      if (value === '') box().removeItem(name)
+      else box().setItem(name, value)
+    } catch (e) {
+      /* trình duyệt chặn lưu */
+    }
+    return ''
+  }
+  const tab = () => sessionStorage
+  const own = () => localStorage
+  let partBytes = Math.max(PART_MIN, Number(save(own, 'luu-co')) || 200e6)
+  if (save(tab, 'luu-dot')) {
+    partBytes = Math.max(PART_MIN, partBytes / 2)
+    save(own, 'luu-co', String(partBytes))
+    save(tab, 'luu-dot', '')
+  }
+  // Khách tự tải lại hoặc rời trang thì không tính.
+  if (ios) addEventListener('pagehide', () => save(tab, 'luu-dot', ''))
   /** Đổi lựa chọn hoặc tìm lại thì tăng, để việc chuẩn bị ảnh còn dở của lần trước tự dừng. */
   let turn = 0
   async function fetchFile(x) {
@@ -288,8 +311,39 @@ function saveKit({ ios, canShare }) {
       }
     }
   }
-  /** items: [{ id, at, files, on }], `hint` là câu hướng dẫn lúc chưa bấm. */
-  function saver(items, hint) {
+  const mb = (list) => {
+    const n = list.reduce((s, x) => s + x.size, 0)
+    return n >= 1e9 ? (n / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB'
+  }
+  /** Giữ màn hình sáng trong lúc tải, vì tắt màn hình là điện thoại dừng tải. */
+  let lamp = null
+  async function awake(on) {
+    try {
+      if (on && !lamp) lamp = await navigator.wakeLock.request('screen')
+      else if (!on && lamp) {
+        lamp.release()
+        lamp = null
+      }
+    } catch (e) {
+      /* trình duyệt không có */
+    }
+  }
+  /**
+   * items: [{ id, at, files, on }], `hint` là câu hướng dẫn lúc chưa bấm. Có `memo` (mã album) là lưu cả album: nhớ ảnh nào đã
+   * lưu, để dừng giữa chừng rồi mở lại thì làm tiếp phần còn lại.
+   */
+  function saver(items, hint, memo) {
+    let done = new Set()
+    try {
+      if (memo) done = new Set(JSON.parse(save(own, 'luu-' + memo) || '[]'))
+    } catch (e) {
+      /* dữ liệu cũ hỏng: coi như chưa lưu ảnh nào */
+    }
+    const saved = (list) => {
+      if (!memo) return
+      list.forEach((x) => done.add(x.key))
+      save(own, 'luu-' + memo, JSON.stringify([...done]))
+    }
     const box = document.createElement('div')
     box.className = 'save'
     const go = document.createElement('button')
@@ -297,27 +351,47 @@ function saveKit({ ios, canShare }) {
     const tip = document.createElement('p')
     tip.className = 'tip'
     tip.setAttribute('role', 'status')
-    box.append(go, tip)
-    const chosen = () => items.filter((x) => x.on).flatMap((x) => x.files.map((f, i) => ({ url: '/a/' + x.id + '/' + f.name, size: f.size, name: 'anh-' + new Date(x.at + 7 * 3600000).toISOString().slice(0, 19).replace(/\D/g, '') + '-' + x.id.slice(0, 4) + '-' + (i + 1) + (f.name.endsWith('.png') ? '.png' : '.jpg') })))
+    const redo = document.createElement('button')
+    redo.className = 'btn plain'
+    redo.textContent = 'Lưu lại từ đầu'
+    redo.hidden = true
+    redo.onclick = () => {
+      done = new Set()
+      save(own, 'luu-' + memo, '')
+      reset()
+    }
+    box.append(go, tip, redo)
+    const every = () => items.filter((x) => x.on).flatMap((x) => x.files.map((f, i) => ({ key: x.id.slice(0, 10) + f.name, url: '/a/' + x.id + '/' + f.name, size: f.size, name: 'anh-' + new Date(x.at + 7 * 3600000).toISOString().slice(0, 19).replace(/\D/g, '') + '-' + x.id.slice(0, 4) + '-' + (i + 1) + (f.name.endsWith('.png') ? '.png' : '.jpg') })))
     function reset() {
       const mine = ++turn
-      const list = chosen()
+      awake(false)
+      save(tab, 'luu-dot', '')
+      const all = every()
+      const list = all.filter((x) => !done.has(x.key))
+      const before = all.length - list.length
+      redo.hidden = !before
+      go.hidden = false
       go.disabled = !list.length
-      go.textContent = list.length ? 'Lưu ' + list.length + ' ảnh về máy' : 'Chưa chọn ảnh nào'
+      go.textContent = list.length ? 'Lưu ' + (before ? 'tiếp ' : '') + list.length + ' ảnh ' + (ios ? 'vào ứng dụng Ảnh' : 'về máy') + (memo ? ' (' + mb(list) + ')' : '') : all.length ? 'Đã lưu đủ ' + all.length + ' ảnh' : 'Chưa chọn ảnh nào'
       if (ios && !canShare) {
         go.hidden = true
         tip.textContent = 'Muốn lưu hết một lần, hãy mở link album này bằng Safari (iOS 17 trở lên). Ở đây, bạn bấm vào từng ảnh rồi nhấn giữ để lưu.'
         return
       }
-      tip.textContent = hint
-      go.onclick = () => (ios ? prepare(split(list), 0, mine) : download(list, mine))
+      const parts = ios ? split(list) : []
+      tip.textContent = (before ? 'Máy này đã lưu ' + before + ' ảnh. ' : '') + (list.length ? hint + (parts.length > 1 ? ' iPhone chỉ nhận từng đợt nên sẽ có ' + parts.length + ' đợt, mỗi đợt bấm lưu một lần. Hãy để màn hình mở.' : '') : '')
+      go.onclick = () => {
+        redo.hidden = true
+        awake(true)
+        return ios ? prepare(parts, 0, mine) : download(list, mine)
+      }
     }
     function split(list) {
       const parts = []
       let bytes = 0
       for (const x of list) {
         const last = parts[parts.length - 1]
-        if (last && last.length < PART_FILES && bytes + x.size <= PART_BYTES) {
+        if (last && last.length < PART_FILES && bytes + x.size <= partBytes) {
           last.push(x)
           bytes += x.size
         } else {
@@ -330,16 +404,33 @@ function saveKit({ ios, canShare }) {
     /** iPhone: tải sẵn một phần, rồi chờ khách bấm, vì bảng chia sẻ chỉ mở được ngay trong lúc bấm. */
     async function prepare(parts, n, mine) {
       const files = []
-      const part = parts.length > 1 ? ' (phần ' + (n + 1) + '/' + parts.length + ')' : ''
+      const list = parts[n]
+      const part = parts.length > 1 ? ' (đợt ' + (n + 1) + '/' + parts.length + ')' : ''
+      let [next, got] = [0, 0]
+      const show = () => (go.textContent = 'Đang tải ảnh ' + Math.min(got + 1, list.length) + '/' + list.length + part + '…')
       go.disabled = true
-      try {
-        for (const x of parts[n]) {
-          go.textContent = 'Đang chuẩn bị ảnh ' + (files.length + 1) + '/' + parts[n].length + part + '…'
-          files.push(await fetchFile(x))
-          if (mine !== turn) return
+      show()
+      save(tab, 'luu-dot', '1')
+      /** Tải ba ảnh cùng lúc cho nhanh; hỏng một ảnh thì dừng cả đợt. */
+      async function lane() {
+        while (next < list.length && mine === turn) {
+          const i = next++
+          try {
+            files[i] = await fetchFile(list[i])
+          } catch (e) {
+            next = list.length
+            throw e
+          }
+          got++
+          if (mine === turn) show()
         }
+      }
+      try {
+        await Promise.all([lane(), lane(), lane()])
+        if (mine !== turn) return
       } catch (e) {
         if (mine !== turn) return
+        save(tab, 'luu-dot', '')
         go.disabled = false
         go.textContent = 'Thử lại' + part
         go.onclick = () => prepare(parts, n, mine)
@@ -348,9 +439,10 @@ function saveKit({ ios, canShare }) {
       }
       go.disabled = false
       go.textContent = 'Bấm để lưu ' + files.length + ' ảnh' + part
-      tip.textContent = 'Bấm nút, rồi chọn Lưu ' + (files.length > 1 ? files.length + ' hình ảnh' : 'hình ảnh') + '. Ảnh sẽ vào ứng dụng Ảnh.'
+      tip.textContent = 'Bấm nút, rồi chọn Lưu ' + (files.length > 1 ? files.length + ' hình ảnh' : 'hình ảnh') + '. Ảnh gốc sẽ vào ứng dụng Ảnh.'
       go.onclick = () => {
         navigator.share({ files }).then(() => {
+          saved(list)
           if (mine !== turn) return
           if (n + 1 < parts.length) return prepare(parts, n + 1, mine)
           reset()
@@ -363,15 +455,37 @@ function saveKit({ ios, canShare }) {
     async function download(list, mine) {
       go.disabled = true
       tip.textContent = 'Nếu trình duyệt hỏi, hãy cho phép tải nhiều file.'
+      // Nhiều ảnh: tải xong ảnh này mới tới ảnh kia, để điện thoại không phải tải hàng trăm ảnh cùng lúc.
+      const slow = list.length > 20
       for (let i = 0; i < list.length; i++) {
         go.textContent = 'Đang tải ' + (i + 1) + '/' + list.length + '…'
         const a = document.createElement('a')
         a.href = list[i].url + '?dl=1'
         a.download = list[i].name
+        if (slow) {
+          try {
+            const url = URL.createObjectURL(await fetchFile(list[i]))
+            a.href = url
+            setTimeout(() => URL.revokeObjectURL(url), 60000)
+          } catch (e) {
+            if (mine !== turn) return
+            awake(false)
+            go.disabled = false
+            go.textContent = 'Tải tiếp ' + (list.length - i) + ' ảnh'
+            go.onclick = () => {
+              awake(true)
+              download(list.slice(i), mine)
+            }
+            tip.textContent = 'Mạng yếu, đã tải được ' + i + ' ảnh.'
+            return
+          }
+          if (mine !== turn) return
+        }
         document.body.append(a)
         a.click()
         a.remove()
-        await new Promise((r) => setTimeout(r, 700))
+        saved([list[i]])
+        await new Promise((r) => setTimeout(r, slow ? 200 : 700))
         if (mine !== turn) return
       }
       reset()
@@ -502,6 +616,10 @@ const all = (up) => `<div class="all" id="all"${up ? ' data-up' : ''}><div class
 
 /** Chạy trên máy của khách. */
 function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
+  /** Điện thoại lưu thẳng từng ảnh gốc được, không cần file zip. Trình duyệt trong Zalo, Facebook trên Android thì không chắc. */
+  const inApp = /Zalo|FBAN|FBAV|; wv\)/.test(navigator.userAgent)
+  const direct = phone && (ios ? canShare : !inApp)
+  const HINT = ios ? 'Ảnh gốc, giữ nguyên chất lượng.' : 'Ảnh gốc, giữ nguyên chất lượng, tải thẳng về máy và hiện trong thư viện ảnh.'
   const $ = (s) => document.getElementById(s)
   const size = (b) => (b >= 1e9 ? (b / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB')
   const up = 'up' in $('all').dataset
@@ -595,13 +713,22 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
   })
   async function everything() {
     say('Đang chuẩn bị…')
-    const { parts } = await post('/key', { key, small: phone })
+    const { parts, items } = await post('/key', { key, small: phone, items: direct })
     if (!parts.length) return say('Album không còn ảnh nào.')
-    say(about(parts))
-    $('parts').replaceChildren(...links(parts))
+    const zips = () => {
+      cancel()
+      say(about(parts))
+      $('parts').replaceChildren(...links(parts))
+    }
+    const list = direct ? items.filter((x) => x.files.length) : []
+    if (!list.length) return zips()
+    say('')
+    list.forEach((x) => (x.on = true))
+    $('parts').replaceChildren(saver(list, HINT + ' Nên dùng Wi-Fi.', id).box, button('Tải file zip', 'plain', zips))
   }
   $('ask').onclick = () => {
     stop()
+    cancel()
     const open = !box.hidden
     closePassword()
     $('parts').replaceChildren()
@@ -689,16 +816,16 @@ function allClient(id, { ios, phone, canShare }, { saver, cancel }) {
   async function download() {
     say('Đang chuẩn bị…')
     const n = picked.size
-    const r = await post('/key', { key, small: phone, ids: [...picked] })
+    const r = await post('/key', { key, small: phone, items: direct, ids: [...picked] })
     if (!bar) return
     if (!r.parts.length) return fail(new Error('Các ảnh đã chọn không còn trong album.'))
     const back = button('Quay lại', 'plain', draw)
     const lack = n - r.parts.reduce((s, p) => s + p.shots, 0)
-    // Điện thoại: lưu thẳng từng ảnh vào máy. Nhiều quá, hoặc iPhone không mở được bảng chia sẻ, thì dùng file zip.
+    // Điện thoại: lưu thẳng từng ảnh vào máy. Không làm được thì dùng file zip.
     const items = r.items.filter((x) => x.files.length)
-    if (items.length === n && (phone ? n <= 60 && (!ios || canShare) : n === 1)) {
+    if (items.length === n && (phone ? direct || (!ios && n <= 60) : n === 1)) {
       items.forEach((x) => (x.on = true))
-      return bar.replaceChildren(saver(items, ios ? 'Ảnh sẽ được lưu vào ứng dụng Ảnh.' : 'Ảnh được tải thẳng về máy, không nén.').box, back)
+      return bar.replaceChildren(saver(items, HINT).box, back)
     }
     bar.replaceChildren(text, ...links(r.parts, r.pick), back)
     say((lack > 0 ? lack + unit + ' chưa có trong file tải, vì ảnh gốc đang được đưa lên hoặc ảnh vừa bị xoá. ' : '') + about(r.parts))
