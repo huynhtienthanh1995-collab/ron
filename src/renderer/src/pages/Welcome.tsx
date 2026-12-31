@@ -5,15 +5,20 @@ import type { BoothEvent } from '@shared/types'
 import { accentVars } from '@shared/accent'
 import { useWelcomeImage, WelcomeImage } from '../components/WelcomeImage'
 import PinPad from '../components/PinPad'
+import { kioskOff } from '../components/Kiosk'
 
 export default function Welcome(): React.JSX.Element {
   const nav = useNavigate()
   const [ev, setEv] = useState<BoothEvent | null>(null)
   const [askPin, setAskPin] = useState(false)
+  const [kiosk, setKiosk] = useState(false)
   const taps = useRef<number[]>([])
 
   useEffect(() => {
-    const load = (): void => void window.ronbooth.events.current().then(setEv)
+    const load = (): void => {
+      void window.ronbooth.events.current().then(setEv)
+      void window.ronbooth.settings.get().then((s) => setKiosk(s.kiosk))
+    }
     load()
     // Đổi sự kiện từ xa thì màn chào đổi theo ngay.
     return window.ronbooth.settings.onChanged(load)
@@ -137,6 +142,16 @@ export default function Welcome(): React.JSX.Element {
       {askPin && (
         <PinPad
           onCancel={() => setAskPin(false)}
+          extra={{
+            label: kiosk ? 'Tắt chế độ kiosk' : 'Bật chế độ kiosk',
+            title: 'Nhập PIN để tắt kiosk',
+            needsPin: kiosk,
+            run: async (pin) => {
+              const err = kiosk ? await kioskOff(pin) : await window.ronbooth.app.setKiosk(true).then(() => null)
+              if (!err) setAskPin(false)
+              return err
+            }
+          }}
           onSubmit={async (pin) => {
             if (await window.ronbooth.settings.checkPin(pin)) nav('/admin')
             else return 'Sai mã PIN'

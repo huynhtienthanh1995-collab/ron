@@ -62,11 +62,12 @@ export function parsePnputil(out: string): UsbCamera[] {
 
 /**
  * Driver nên dùng cho máy ảnh tìm thấy: Canon dùng EDSDK nếu app có kèm chương trình Canon,
- * Sony dùng Camera Remote SDK nếu có, còn lại qua gphoto2 (không có trên Windows: trả về null).
+ * Sony dùng Camera Remote SDK nếu có, Lumix trên Windows dùng chương trình Lumix, còn lại qua gphoto2 (không có trên Windows: trả về null).
  */
-export function pickDriver(cam: UsbCamera, has: { canon: boolean; sony: boolean }, platform: NodeJS.Platform = process.platform): CameraDriverKind | null {
+export function pickDriver(cam: UsbCamera, has: { canon: boolean; sony: boolean; lumix: boolean }, platform: NodeJS.Platform = process.platform): CameraDriverKind | null {
   if (cam.brand === 'canon' && has.canon) return 'canon'
   if (cam.brand === 'sony' && has.sony) return 'sony'
+  if (cam.brand === 'panasonic' && has.lumix && platform === 'win32') return 'lumix'
   return platform === 'win32' ? null : 'gphoto2'
 }
 

@@ -22,10 +22,10 @@ describe('tự dò máy ảnh', () => {
   })
   it('chọn driver theo hãng', () => {
     const [canon, sony] = parseIoreg(out)
-    expect(pickDriver(canon, { canon: true, sony: true })).toBe('canon')
-    expect(pickDriver(canon, { canon: false, sony: true }, 'darwin')).toBe('gphoto2')
-    expect(pickDriver(canon, { canon: false, sony: true }, 'win32')).toBeNull()
-    expect(pickDriver(sony, { canon: true, sony: true })).toBe('sony')
+    expect(pickDriver(canon, { canon: true, sony: true, lumix: true })).toBe('canon')
+    expect(pickDriver(canon, { canon: false, sony: true, lumix: true }, 'darwin')).toBe('gphoto2')
+    expect(pickDriver(canon, { canon: false, sony: true, lumix: true }, 'win32')).toBeNull()
+    expect(pickDriver(sony, { canon: true, sony: true, lumix: true })).toBe('sony')
   })
 })
 
@@ -51,6 +51,21 @@ const pnputil = [
 ].join('\r\n')
 
 describe('tự dò máy ảnh trên Windows', () => {
+  it('Lumix ở PC(Tether): Windows dùng chương trình Lumix, Mac dùng gphoto2', () => {
+    const [cam] = parsePnputil(
+      [
+        'Instance ID:                USB\\VID_04DA&PID_2382\\0000',
+        'Device Description:         DC-S5M2X',
+        'Class Name:                 WPD',
+        'Class GUID:                 {eec5ad98-8080-425f-922a-dabf3de3f69a}'
+      ].join('\r\n')
+    )
+    expect(cam).toEqual({ brand: 'panasonic', name: 'DC-S5M2X', vendorId: 0x04da })
+    const has = { canon: true, sony: true, lumix: true }
+    expect(pickDriver(cam, has, 'win32')).toBe('lumix')
+    expect(pickDriver(cam, { ...has, lumix: false }, 'win32')).toBeNull()
+    expect(pickDriver(cam, has, 'darwin')).toBe('gphoto2')
+  })
   it('nhận máy ảnh theo mã hãng và lớp thiết bị, bỏ máy in', () => {
     expect(parsePnputil(pnputil)).toEqual([
       { brand: 'canon', name: 'Canon EOS M50', vendorId: 0x04a9 },

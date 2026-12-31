@@ -1,4 +1,4 @@
-import { type BrowserWindow, type Rectangle, session, shell, WebContentsView } from 'electron'
+import { type BrowserWindow, type Rectangle, session, shell, type WebContents, WebContentsView } from 'electron'
 import type { RemoteSession } from './remote'
 
 const PARTITION = 'ronbooth-manager'
@@ -14,7 +14,8 @@ export class ManagerView {
 
   constructor(
     private readonly window: () => BrowserWindow | null,
-    private readonly account: () => RemoteSession | null
+    private readonly account: () => RemoteSession | null,
+    private readonly onOpen: (wc: WebContents) => void
   ) {}
 
   private setup(): void {
@@ -51,6 +52,7 @@ export class ManagerView {
     this.view = view
     const origin = new URL(a.server).origin
     const wc = view.webContents
+    this.onOpen(wc)
     // Link ngoài (album Google Drive...) mở bằng trình duyệt; khung này chỉ ở trong trang quản lý.
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https:\/\//.test(url)) void shell.openExternal(url)

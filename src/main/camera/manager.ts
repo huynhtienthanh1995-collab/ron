@@ -9,6 +9,7 @@ import type { CameraDriver } from './types'
  * Chọn và giữ driver máy ảnh hiện tại.
  * Canon và Sony qua USB: mỗi hãng một chương trình phụ viết bằng C++ trên SDK chính hãng
  * (native/canon-helper, native/sony-helper), nói chuyện qua giao thức JSON-lines.
+ * Lumix trên Windows cũng có chương trình phụ (native/lumix-helper) nhưng không cần SDK; trên Mac dùng gphoto2.
  * Driver 'webcam' chạy hoàn toàn trong giao diện (getUserMedia); main process chỉ báo trạng thái.
  */
 export class CameraManager {
@@ -35,6 +36,8 @@ export class CameraManager {
         return new HelperDriver('canon', helperPath(this.helperRoot, 'canon'))
       case 'sony':
         return new HelperDriver('sony', helperPath(this.helperRoot, 'sony'))
+      case 'lumix':
+        return new HelperDriver('lumix', helperPath(this.helperRoot, 'lumix'))
       case 'gphoto2':
         return new GPhotoDriver()
       default:
@@ -118,7 +121,7 @@ export class CameraManager {
 }
 
 /** Đường dẫn chương trình điều khiển máy ảnh theo hệ điều hành (.exe trên Windows). */
-export function helperPath(root: string, brand: 'canon' | 'sony', platform: NodeJS.Platform = process.platform): string {
+export function helperPath(root: string, brand: 'canon' | 'sony' | 'lumix', platform: NodeJS.Platform = process.platform): string {
   const exe = `ronbooth-${brand}-helper${platform === 'win32' ? '.exe' : ''}`
   return path.join(root, brand, exe)
 }

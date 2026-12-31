@@ -112,6 +112,10 @@ export interface BoothEvent {
   filter?: string
   /** Làm mịn da 0..10, 0 = tắt. */
   beauty?: number
+  /** Cho chỉnh sáng và nhiệt độ màu của ảnh ở màn xem lại (mặc định bật). */
+  toneAdjust?: boolean
+  /** Cho chỉnh mịn da và trang điểm (son, má hồng) ở màn xem lại (mặc định bật). */
+  makeupAdjust?: boolean
   /** Nút "Gửi qua Zalo" ở màn cảm ơn (mặc định bật). */
   zalo?: boolean
   /** Nút AirDrop ở màn cảm ơn (chỉ Mac, mặc định bật). */
@@ -124,11 +128,21 @@ export interface BoothEvent {
   boomerangMode?: boolean
   /** Chụp theo khung có từ 2 ảnh: ghép thêm các ảnh đó thành một ảnh GIF gửi khách (mặc định bật). */
   frameGif?: boolean
+  /** Cho khách hoá trang ảnh bằng AI ở màn xem lại (chỉ booth được máy chủ cho phép, cần internet). */
+  aiMode?: boolean
+  /** Hoá trang AI: cho khách tự mô tả nhân vật (mặc định tắt, chỉ chọn nhân vật có sẵn). */
+  aiFreeText?: boolean
+  /** Hoá trang AI: số ảnh AI tối đa mỗi lượt chụp (mặc định AI_TRIES). */
+  aiTries?: number
+  /** Hoá trang AI: mã các nhân vật hiện ở sự kiện này. Không có = mọi nhân vật có sẵn, không có nhân vật đặt riêng nào. */
+  aiPick?: string[]
+  /** Hoá trang AI: in dòng "Ảnh tạo bằng AI" ở góc ảnh (mặc định tắt). */
+  aiLabel?: boolean
   /** Ảnh PNG trong suốt phủ lên từng khung hình của GIF/Boomerang (logo, tên sự kiện). */
   motionOverlayPath?: string
 }
 
-export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'gphoto2'
+export type CameraDriverKind = 'webcam' | 'canon' | 'sony' | 'lumix' | 'gphoto2'
 
 /** Máy in cho một loại khung. */
 export interface PrinterChoice {
@@ -259,6 +273,8 @@ export interface SessionRecord {
   compositeFile: string
   photoFiles: string[]
   printed: number
+  /** Số tờ in theo ngày in (YYYY-MM-DD, giờ Việt Nam). Tờ in trước bản 0.1.31 không có ở đây. */
+  printDays?: Record<string, number>
   /** Ảnh chụp tại booth hay khách gửi từ điện thoại (lượt cũ không có = booth). */
   source?: 'booth' | 'phone'
   /** Loại lượt: ảnh in (mặc định), GIF hoặc Boomerang. Với ảnh động, compositeFile là file .gif. */
@@ -359,6 +375,30 @@ export interface UpdateStatus {
   checkedAt?: number
   error?: string
 }
+
+/** Số ảnh AI tối đa mỗi lượt chụp khi sự kiện chưa đặt. */
+export const AI_TRIES = 2
+
+export interface AiCharacter {
+  id: string
+  label: string
+  /** Trống khi nhân vật đặt riêng chưa có ảnh. */
+  image: string
+  /** Nhân vật đặt riêng, chỉ hiện ở sự kiện có chọn. */
+  own?: boolean
+}
+/** Nhân vật hiện ở một sự kiện. */
+export const aiCharactersFor = (all: AiCharacter[], pick?: string[]): AiCharacter[] => all.filter((c) => (pick ? pick.includes(c.id) : !c.own))
+
+export interface AiStatus {
+  ready: boolean
+  /** Nhân vật bấm chọn, `image` là ảnh mẫu dạng data URL. */
+  characters: AiCharacter[]
+  error?: string
+}
+export type AiWish = { character: string } | { text: string }
+/** error null: khách đã huỷ. */
+export type AiResult = { image: string } | { error: string | null }
 
 /** Địa chỉ để khách gửi ảnh lên; `web`: trang trên máy chủ, mở được bằng 4G. */
 export interface UploadLink {

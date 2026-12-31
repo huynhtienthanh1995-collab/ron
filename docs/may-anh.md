@@ -25,6 +25,17 @@ Trên Mac đã chạy với Canon EOS M50. Trên Windows **chưa chạy thử v�
 
 Trên Windows không có gphoto2, nên máy Canon hoặc Sony cần chương trình điều khiển ở trên. Trong lúc chưa có, dùng Canon EOS Webcam Utility rồi chọn nguồn "Webcam".
 
+## 3. Panasonic Lumix qua USB — Windows
+
+Không cần cài driver hay phần mềm của Panasonic. Viết cho Lumix S5IIX (DC-S5M2X); các máy Lumix khác có chế độ PC(Tether) có thể cũng chạy.
+**Chưa chạy thử với máy thật.**
+
+1. Trên máy ảnh chọn chế độ USB là **PC(Tether)**, chất lượng ảnh JPEG hoặc RAW+JPEG, để thẻ nhớ trong máy.
+2. Tắt LUMIX Tether, LUMIX Webcam, Lightroom. Cắm cáp USB thẳng vào máy tính, không qua hub.
+3. Trong RonBooth chọn "Lumix qua USB (PC Tether)", bấm **Kết nối** rồi **Chụp thử**.
+
+Nếu lỗi, gửi file `%TEMP%\ronbooth-lumix\nhat-ky.txt` để tìm nguyên nhân.
+
 ## 4. Panasonic Lumix (và Nikon, Fuji...) qua USB bằng gphoto2 — Mac
 
 Dùng thư viện mở [gphoto2](http://www.gphoto.org/), không cần đăng ký SDK. Đã chụp thử được với **Lumix S1II (DC-S1M2)** trên macOS: ảnh JPEG đầy đủ 6000×4000.

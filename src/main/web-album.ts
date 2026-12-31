@@ -333,7 +333,7 @@ export class WebAlbum {
   }
 
   private async upload(id: string, name: string, body: Buffer): Promise<void> {
-    await this.send(`/api/web/file?id=${id}&name=${encodeURIComponent(name)}`, body, { 'content-type': 'application/octet-stream', 'x-booth': this.header() }, 180000)
+    await this.postFile(`/api/web/file?id=${id}&name=${encodeURIComponent(name)}`, body, 180000)
   }
 
   /** Báo máy chủ danh sách ảnh của lượt; trả về các ảnh đã lên. */
@@ -378,6 +378,10 @@ export class WebAlbum {
   /** Hỏi máy chủ thay cho booth, trả về nguyên câu trả lời. */
   get(p: string, signal: AbortSignal): Promise<Response> {
     return fetch(this.account().server + p, { headers: { 'x-booth': this.header() }, redirect: 'error', signal })
+  }
+
+  postFile(p: string, body: Buffer, timeout: number): Promise<Record<string, unknown>> {
+    return this.send(p, body, { 'content-type': 'application/octet-stream', 'x-booth': this.header() }, timeout)
   }
 
   post(p: string, body: object, timeout: number): Promise<Record<string, unknown>> {

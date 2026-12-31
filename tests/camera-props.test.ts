@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canonEv, describeProps, sonyLabel } from '../src/shared/camera-props'
+import { canonEv, describeProps, lumixLabel, sonyLabel } from '../src/shared/camera-props'
 
 describe('thông số máy ảnh', () => {
   it('Canon: mã ra chữ', () => {
@@ -17,6 +17,19 @@ describe('thông số máy ảnh', () => {
     ])
     expect(canonEv(0x0b)).toBe('+1 1/3')
     expect(canonEv(0xfb)).toBe('-2/3')
+  })
+  it('Lumix: mã ra chữ', () => {
+    expect(lumixLabel('iso', 0xffffffff)).toBe('Auto')
+    expect(lumixLabel('iso', 400)).toBe('400')
+    expect(lumixLabel('av', 56)).toBe('f/5.6')
+    expect(lumixLabel('tv', 125000)).toBe('1/125')
+    expect(lumixLabel('tv', 0x80000000 + 1300)).toBe('1.3"')
+    expect(lumixLabel('ev', 0x8004)).toBe('-1 1/3')
+    expect(lumixLabel('ev', 2)).toBe('+2/3')
+    expect(lumixLabel('wb', 0x8010)).toBe('Nhiệt độ màu 1')
+    const [p] = describeProps('lumix', [{ key: 'iso', value: 400, options: [0xffffffff, 100, 400] }])
+    expect(p).toMatchObject({ value: '400', label: '400', writable: true })
+    expect(p.options[0]).toEqual({ value: '4294967295', label: 'Auto' })
   })
   it('Sony: mã ra chữ', () => {
     expect(sonyLabel('iso', 0xffffff)).toBe('Auto')

@@ -100,6 +100,11 @@ Booth cần bản 0.1.16 trở lên và đã đăng nhập bằng email. Không 
 Mở `/admin` → **Tổng quan sự kiện** để xem số lượt chụp, ảnh, tờ in, GIF của từng sự kiện, cộng tất cả booth và riêng từng booth. Chỉ cần booth bật **Hỗ trợ từ xa** và dùng bản mới; mục này không có ảnh của khách.
 
 - Các booth cùng tài khoản, chạy sự kiện **cùng tên và cùng ngày** thì được cộng chung. Nếu tên hoặc ngày khác nhau thì hiện thành hai sự kiện.
+- Bấm **Hôm nay**, **Hôm qua** hoặc chọn một ngày để xem số riêng của ngày đó (giờ Việt Nam). **Cả sự kiện** là tổng mọi ngày.
+  - Booth cần bản 0.1.31 trở lên. Cập nhật xong thì xem được cả các ngày trước. Booth chưa cập nhật hiện dấu – và không được cộng vào tổng của ngày.
+  - Tờ in lại vào hôm sau tính cho hôm sau. Tờ đã in trước khi lên bản 0.1.31 tính theo ngày chụp.
+  - Bấm **Báo cáo** ở từng booth để xem theo khung ảnh và theo giờ, giống mục Báo cáo trong Admin của booth, chọn được ngày. Booth phải đang có mạng.
+  - Booth gửi tối đa 60 ngày gần nhất có khách của mỗi sự kiện.
 - Booth mất kết nối vẫn giữ số ở lần kết nối cuối, có ghi rõ giờ.
 - Xoá ảnh trong album của booth thì số của lượt đó cũng mất, giống mục Báo cáo trong Admin.
 
@@ -151,13 +156,87 @@ Booth cần bản 0.1.17 trở lên, có internet và đã đăng nhập bằng 
 - Khi chọn **Trang web tải ảnh**, mã QR **Quét mã để gửi ảnh** (khách in ảnh từ điện thoại) cũng mở trang web, khách dùng 4G gửi được (cần booth và máy chủ 0.1.20 trở lên). Link chỉ dùng cho lần mở màn hình đó. Ảnh khách gửi được giữ trong `docker/ronbooth-license/data/khach-gui/<tên sự kiện>/`, đặt tên theo ngày giờ, kể cả khi khách huỷ giữa chừng. Thư mục này không mở được từ web. Xoá lượt chụp trong Admin không xoá ảnh ở đây, cần xoá thì dùng File Station. Booth mất mạng thì màn hình tự đổi sang mã trong Wi‑Fi.
 - Trên iPhone, khách bấm **Lưu tất cả ảnh** rồi chọn **Lưu hình ảnh** để ảnh vào ứng dụng Ảnh. Trang web không được phép tự ghi thẳng vào thư viện ảnh.
 
+### Trang quản lý ảnh sự kiện
+Mở `/anh` trên địa chỉ máy chủ hoặc trên tên miền trang ảnh của khách.
+
+- **Tài khoản chính:** tên đăng nhập `admin`, mật khẩu là mật khẩu quản lý. Xem, tải, xoá ảnh trên web của mọi sự kiện. Đăng nhập ở đây chỉ có quyền với ảnh, không vào được `/admin`.
+- **Khách:** mở sự kiện, bấm **Tạo tài khoản khách**, rồi gửi tên đăng nhập và mật khẩu cho khách. Khách chỉ xem và tải ảnh của sự kiện đã chọn. Sự kiện chạy nhiều booth có nhiều album, hãy đánh dấu hết các album đó.
+- **Lấy link từng sự kiện:** bấm **Chép link album** ở danh sách hoặc trong sự kiện, tài khoản khách cũng có nút này. Ai có link đều xem được album mà không cần đăng nhập.
+- **Gửi ảnh chụp thường (không phải booth):** bấm **Tạo sự kiện mới**, rồi **Tải ảnh lên** (JPG, PNG, tối đa 150 MB mỗi ảnh). File gốc giữ nguyên, khách bấm **Tải ảnh gốc** là nhận đúng file đó. Rớt mạng thì trang tự gửi tiếp; lỡ đóng trang thì chọn lại các ảnh cũ, ảnh đã có không bị tải trùng. Máy chủ ngừng nhận ảnh tải lên khi ổ đĩa còn dưới 50 GB, để dành chỗ cho booth.
+- **Chụp từ máy ảnh, ảnh tự lên web (bản thử):** mở `/anh` bằng Chrome trên điện thoại Android, vào sự kiện tự tạo, bấm **Chụp từ máy ảnh**, cắm cáp Type-C rồi bấm **Kết nối máy ảnh**. Viết cho Sony A7 IV và Lumix S5IIX, cách đặt máy ảnh có ghi ngay trên trang. Trang chỉ gửi JPEG. Phải để màn hình sáng và mở trang. Rớt mạng thì ảnh nằm chờ trong điện thoại, có mạng lại thì tự lên. Ảnh chụp lúc rút cáp chỉ có trên thẻ nhớ. iPhone không dùng được phần này. Lỗi thì bấm **Chép nhật ký khi gặp lỗi** và gửi lại.
+- **Khách tải tất cả hoặc xoá ảnh (chỉ sự kiện tự tạo):** trong link album có nút **Tải tất cả ảnh** và **Chọn ảnh**. Bấm **Chọn ảnh** để đánh dấu vài ảnh rồi tải hoặc xoá, bấm lại vào ảnh để bỏ chọn. Tải và xoá đều hỏi mật khẩu. Mật khẩu có sẵn là `123456`; tài khoản chính và nhân viên đổi cho từng sự kiện bằng nút **Mật khẩu cho khách**. Nhập sai 20 lần thì album khoá phần này 15 phút. Ảnh khách xoá nằm trong Thùng rác, ghi rõ **Khách xoá**. Album của booth vẫn dùng mật khẩu đặt trên booth, và khách không xoá được ảnh.
+- **Album tự hiện ảnh mới:** khách mở link album rồi để nguyên, khoảng 10 giây trang tự hỏi ảnh mới một lần (mở lâu thì thưa hơn, tắt màn hình thì dừng). Ảnh mới nằm ngoài màn hình thì có nút **Có … ảnh mới**.
+- **Khách tải tất cả ảnh trên điện thoại:** ảnh gốc vào thẳng máy, không qua file zip. iPhone (iOS 17 trở lên, mở bằng Safari) chia từng đợt khoảng 200 MB, mỗi đợt khách bấm nút rồi chọn **Lưu … hình ảnh**. iPhone có thêm lựa chọn **Ảnh nhẹ 2048px**, ít đợt hơn nhiều; dùng bản xem có sẵn nên NAS không phải thu nhỏ lại. Android tự tải lần lượt. Dừng giữa chừng thì mở lại album, bấm **Tải tất cả ảnh** để lưu tiếp phần còn lại. Máy tính vẫn tải file zip.
+- **Album là một trang cuộn dài:** cuộn tới đâu ảnh hiện tới đó. Ảnh giữ nguyên tỉ lệ và xếp sát nhau. Bấm **Ẩn giờ chụp trong album** trong sự kiện để bỏ dòng giờ dưới mỗi ảnh cho gọn, bấm lại để hiện.
+- **Nhân viên:** vào **Tài khoản**, bấm **Tạo tài khoản**, chọn loại **Nhân viên**. Nhân viên tạo sự kiện, tải lên và xoá ảnh chụp thường của mọi sự kiện loại này; không thấy ảnh booth, không tạo được tài khoản.
+- **Freelancer:** chọn loại **Freelancer** rồi đánh dấu các sự kiện được giao. Họ chỉ thấy các sự kiện đó, kể cả trong app điện thoại; tải ảnh lên và xoá ảnh (vào Thùng rác) được, không tạo, đổi tên, xoá sự kiện hay đổi mật khẩu khách. Bấm **Sửa** để giao thêm hoặc bỏ bớt, có hiệu lực ngay.
+- **Thùng rác:** ảnh xoá ở đây giữ 30 ngày rồi mới mất hẳn, và vẫn chiếm chỗ trên ổ đĩa tới lúc đó; dọn ngay thì vào **Thùng rác**. Ảnh trên máy booth không bị xoá. Xoá từ booth hoặc từ mục Booth từ xa thì ảnh trên web mất hẳn ngay.
+- Ảnh của công ty mua phần mềm không hiện ở trang này, xem ở `/admin`.
+- Xoá tài khoản khách không làm hỏng link ảnh khách đã lưu: ai có link album hoặc link ảnh vẫn mở được như trước.
+
 ### Dùng tên miền riêng cho trang ảnh
 1. Trỏ tên miền phụ (vd. `anh.tenmien.vn`) về NAS, thêm chứng chỉ và một reverse proxy cho tên miền đó về cùng cổng `8787`. Reverse proxy phải giữ nguyên header Host (mặc định của Synology).
 2. Mở `/admin` bằng trình duyệt → **Khách**, nhập tên miền ở ô **Tên miền trang ảnh của khách**, bấm **Kiểm tra và lưu**. Cổng khác 443 thì ghi kèm, vd. `anh.tenmien.vn:8443`.
 
-Tên miền này chỉ mở trang ảnh, không mở trang quản lý. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
+Tên miền này chỉ mở trang ảnh và trang `/anh`, không mở trang quản lý `/admin`. Booth tự dùng tên miền mới từ lượt chụp sau, không cần cập nhật app. Mã QR đã phát trước đó vẫn mở được.
 
 - Ổ đĩa NAS còn dưới 100 GB thì trang quản lý hiện lời nhắc. Còn dưới 5 GB thì máy chủ ngừng nhận ảnh, booth quay về mã QR trong Wi-Fi.
 
 ## Sao lưu
 Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh trên web (`albums`, `album-events`) và ảnh khách gửi (`khach-gui`). Bật Hyper Backup hoặc Snapshot cho thư mục `docker`.
+
+## Lấy ảnh từ Google Drive
+
+Ở trang `/anh`, mở sự kiện tự tạo, bấm **Lấy từ Google Drive** rồi dán link thư mục. Tài khoản chính và nhân viên dùng được, freelancer thì không.
+
+- Muốn dán nhiều link: ở danh sách sự kiện bấm **Dán link Google Drive**, mỗi link một dòng, tối đa 50 link. Mỗi link thành một sự kiện mang tên thư mục, hoặc gộp tất cả vào một sự kiện. Dán nhiều link trong một sự kiện cũng được. NAS tải lần lượt từng sự kiện.
+- Lần đầu, tài khoản chính nhập khoá Google (miễn phí) của dự án đã bật Google Drive API: file JSON của service account (nên dùng), hoặc API key. Google hay tạm chặn API key khi tải nhiều ảnh; lúc đó NAS tự đợi từ 5 phút tới 1 giờ rồi tải tiếp, các sự kiện sau cùng đợi. Bấm **Đổi khoá Google** để thay khoá, đổi xong NAS tải tiếp ngay. Khoá lưu trong `data/db.json`, không gửi ra trình duyệt.
+- Thư mục phải để quyền **Bất kỳ ai có đường liên kết**. Chỉ lấy JPG, PNG tới 150 MB, kể cả trong thư mục con, tối đa 10.000 ảnh. Ảnh trên Drive không bị đổi.
+- NAS tải ở nền: khoá JSON tải hai ảnh cùng lúc và có nghỉ, bị Google chặn thì về từng ảnh một rồi tăng dần; API key luôn tải từng ảnh. Trang hiện tốc độ và thời gian còn lại. Máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+
+## NAS nóng
+
+Tải Google Drive và quét khuôn mặt chạy nền, có nghỉ giữa các ảnh. CPU nóng tới 80°C thì hai việc này tự nghỉ, nguội xuống 70°C thì làm tiếp. Ở đầu trang `/anh`, tài khoản chính thấy nhiệt độ và nút **Tạm dừng tất cả**; đã tạm dừng thì khởi động lại vẫn dừng tới khi bấm **Chạy tiếp**. Trang báo không đọc được nhiệt độ thì phải tự xem trong DSM. Chụp, in và xem ảnh không bị ảnh hưởng.
+
+## Khách hàng có nhiều sự kiện
+
+Khi tạo hoặc sửa sự kiện, hoặc khi dán link Google Drive, nhập tên khách hàng. Các sự kiện cùng tên khách hàng nằm chung một nhóm ở trang `/anh`.
+
+- **Chép link chung** cho link `/k/<mã>`: ai có link đều xem được mọi sự kiện của khách hàng. Link riêng của từng sự kiện vẫn dùng được. Freelancer và khách có tài khoản không thấy link chung.
+- Selfie ở link chung tìm trong mọi sự kiện đang bật tìm khuôn mặt. Tài khoản chính bật cho cả nhóm bằng nút **Bật tìm khuôn mặt**.
+
+## Tìm ảnh theo khuôn mặt
+
+Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.
+
+- Ảnh được quét ngay trên NAS trong một tiến trình phụ, ưu tiên thấp nhất, dùng một nhân CPU và khoảng 350 MB RAM. Tiến trình tự tắt sau một phút hết việc.
+- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, chia từng đợt; Android tải thẳng từng ảnh.
+- Selfie chỉ nằm trong bộ nhớ lúc so, không lưu. Dữ liệu khuôn mặt nằm ở `data/albums/<mã>/faces.bin`, bị xoá khi xoá ảnh (kể cả khi mới chuyển vào Thùng rác), khi bấm **Tắt**, và tự xoá sau 30 ngày.
+- Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.
+
+## Hoá trang AI
+
+Mặc định tắt. Khách chụp xong bấm **Hoá trang bằng AI** ở màn xem lại, chọn nhân vật hoặc tự mô tả, rồi in ảnh AI hay giữ ảnh thường. Chỉ máy tính được bạn đánh dấu mới dùng được, kể cả trong cùng một tài khoản. Máy của công ty mua chưa dùng được.
+
+1. Tạo khoá **trả phí** ở https://aistudio.google.com/apikey. Khoá miễn phí thì Google được dùng ảnh gửi lên để cải thiện sản phẩm.
+2. Mở `/admin` bằng trình duyệt → **Khách**, nhập khoá ở ô **Chụp AI hoá trang** và số ảnh tối đa mỗi ngày (tính chung mọi booth). Nên đặt thêm hạn mức chi tiêu ở phía Google.
+3. Cũng ở ô đó, đánh dấu từng máy ở **Máy được chụp AI**. Máy mới luôn tắt.
+4. Trên booth: Admin → Sự kiện → Sửa → **Hoá trang AI**.
+
+- Khoá nằm trong `data/db.json` trên NAS, không gửi xuống booth. Ảnh gửi đi và mô tả của khách chỉ ở trong bộ nhớ máy chủ, không ghi ra ổ đĩa.
+- Dùng Nano Banana 3, ảnh 2K, khoảng 0,05 USD mỗi ảnh (giá tháng 12/2026). Số tiền trên trang quản lý là ước tính.
+- Điều khoản Gemini API không cho dùng trong ứng dụng mà người dưới 18 tuổi dễ dùng tới. Booth bắt khách xác nhận mọi người đều từ 18 tuổi, và AI được dặn từ chối ảnh có trẻ em, nhưng không thể chắc chắn hoàn toàn: tiệc có nhiều trẻ em thì tắt mục này.
+- Dòng **Ảnh tạo bằng AI** ở góc ảnh mặc định tắt, bật lại theo từng sự kiện. Ảnh gốc vẫn được lưu cùng lượt chụp.
+- **Nhân vật đặt riêng** (khách thuê booth đặt trước): `/admin` → **Khách** → **Nhân vật đặt riêng**. Nhập tên, mô tả, tối đa 3 ảnh mẫu tham khảo, tạo ảnh thử trên người mẫu không có thật, rồi đánh dấu nhân vật trong sự kiện. Ảnh nằm trong `data/ai-nhan-vat`.
+- Mất mạng thì nút không hiện, booth vẫn chụp và in bình thường.
+
+## RonManager: lịch show, phân công, lợi nhuận
+Mở `/show` trên tên miền trang ảnh, đăng nhập bằng `admin` và mật khẩu quản lý. Nhân sự đăng nhập bằng tài khoản riêng, tạo ở mục Phân công, chỉ thấy lịch được xếp cho mình. Máy chủ không gửi số tiền, khách hàng và ghi chú riêng cho tài khoản nhân sự. Tài khoản trang ảnh `/anh` không mở được RonManager.
+
+- **Lịch**: thêm, sửa, nhân bản show; báo khi một người bị xếp hai show trùng giờ; chép lịch dạng chữ (không có số tiền) để gửi nhân sự.
+- **Phân công**: bảng tuần theo từng người, ai rảnh, ai trùng giờ, show nào chưa có người. Bấm vào show để xếp.
+- **Lợi nhuận**: doanh thu trừ chi phí từng show và chi phí chung. Show giữ chỗ và đã huỷ không tính. Show được tính vào tháng diễn ra, dù khách trả tiền lúc nào.
+- **Công nợ**: các show đã làm mà chưa thu đủ, gộp theo khách hàng.
+- **Nhập từ Sheets**: dán các dòng chép từ bảng Google Sheets. Dán lại không bị trùng.
+- **Trên điện thoại**: iPhone mở bằng Safari, bấm Chia sẻ → Thêm vào MH chính. Android mở bằng Chrome, bấm menu → Thêm vào màn hình chính.
+- Dữ liệu nằm trong `data/so-show`, giữ thêm 60 bản cũ, mỗi ngày có sửa một bản. Xoá nhầm thì bấm **Lấy lại** ngay sau khi xoá.

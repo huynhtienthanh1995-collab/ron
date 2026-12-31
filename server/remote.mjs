@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'
 
 const PAPERS = ['4x6', '2x6', '5x7', '6x8', 'A4']
-const DRIVERS = ['webcam', 'canon', 'sony', 'gphoto2']
+const DRIVERS = ['webcam', 'canon', 'sony', 'lumix', 'gphoto2']
 /** Lệnh chờ quá lâu thì bỏ, để booth có mạng lại không tự in thử hay cập nhật giữa sự kiện. */
 export const COMMAND_TTL = 2 * 60000
 /** Đã giao cho booth mà quá lâu không thấy trả lời. */
@@ -24,6 +24,8 @@ const WHAT = ['enabled', 'photos', 'live']
 const str = (v, n = 200) => String(v ?? '').slice(0, n)
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
 const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : [])
+const COUNTS = ['sessions', 'phone', 'gifs', 'photos', 'prints', 'lastAt']
+const counts = (o, keys) => Object.fromEntries(keys.map((k) => [k, Math.max(0, num(o?.[k]))]))
 
 /** Chỉ giữ đúng những trường cần, cắt ngắn: booth là máy của khách nên không tin nội dung gửi lên. */
 export function cleanStatus(s = {}) {
@@ -62,10 +64,13 @@ export function cleanStatus(s = {}) {
     // null: booth bản cũ, chưa gửi số liệu.
     stats: Array.isArray(s.stats)
       ? list(s.stats, 40).map((e) => ({
+          id: str(e?.id, 100),
           name: str(e?.name, 150),
           date: str(e?.date, 20),
           current: e?.current === true,
-          ...Object.fromEntries(['sessions', 'phone', 'gifs', 'photos', 'prints', 'printLimit', 'lastAt'].map((k) => [k, Math.max(0, num(e?.[k]))]))
+          ...counts(e, [...COUNTS, 'printLimit']),
+          // null: booth bản cũ, chưa tách số theo ngày.
+          days: Array.isArray(e?.days) ? list(e.days, 60).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d?.day)).map((d) => ({ day: d.day, ...counts(d, COUNTS) })) : null
         }))
       : null
   }
@@ -75,10 +80,10 @@ export function cleanStatus(s = {}) {
 const FORWARD = new Set([
   'camera.props', 'camera.set', 'printer.sizes', 'printer.size', 'settings.get', 'settings.save', 'app.restart',
   'event.list', 'event.get', 'event.select', 'event.templates', 'event.save', 'event.image', 'event.resetPrint', 'event.remove',
-  'template.get', 'template.save', 'template.detect', 'template.overlay', 'template.remove', 'album.list', 'album.image', 'album.remove'
+  'template.get', 'template.save', 'template.detect', 'template.overlay', 'template.remove', 'album.list', 'album.image', 'album.remove', 'report.get'
 ])
 /** Lệnh chỉ để đọc: không ghi nhật ký. Mở album (trang đầu) thì có ghi, vì là ảnh của khách. */
-export const isQuiet = (type, a) => ['camera.props', 'printer.sizes', 'settings.get', 'event.list', 'event.get', 'template.get', 'template.detect', 'album.image'].includes(type) || (type === 'album.list' && a.page > 0)
+export const isQuiet = (type, a) => ['camera.props', 'printer.sizes', 'settings.get', 'event.list', 'event.get', 'template.get', 'template.detect', 'album.image', 'report.get'].includes(type) || (type === 'album.list' && a.page > 0)
 
 /** Kiểm tra lệnh từ trang quản lý; trả về tham số sạch hoặc null. */
 export function cleanCommand(type, a = {}) {
@@ -193,6 +198,7 @@ export function createRemote({ db, now, seen = () => {}, off = () => {} }) {
     const clean = cleanCommand(type, args)
     if (!clean) return [400, { error: 'Lệnh không hợp lệ.' }]
     if (type === 'album.remove' && !(b.status?.level >= 5)) return [409, { error: 'Booth cần bản RonBooth mới hơn để xoá ảnh từ xa.' }]
+    if (type === 'report.get' && !(b.status?.level >= 6)) return [409, { error: 'Booth cần bản RonBooth 0.1.31 trở lên để xem báo cáo.' }]
     expire(b)
     const key = keyOf(email, machine)
     const quiet = isQuiet(type, clean)

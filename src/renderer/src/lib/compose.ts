@@ -2,7 +2,10 @@ import { composeScale, coverCrop, designSize, photoRect, printSize, qrRect } fro
 import type { BoothEvent, Template } from '@shared/types'
 import { filterCss } from '@shared/filters'
 import { sharpenPixels } from '@shared/sharpen'
+import { hasTone, tonePixels, type Tone } from '@shared/tone'
+import { hasMakeup } from '@shared/makeup'
 import { smoothSkin } from './effects'
+import { paintMakeup } from './makeup'
 import type { KeyOptions } from '@shared/chroma'
 import { keyCanvas, overBackground } from './chroma'
 import { drawQr, SAMPLE_QR } from './print-qr'
@@ -14,6 +17,8 @@ export interface Look {
   beauty?: number
   /** Phông xanh: tách phông rồi đặt lên ảnh nền. */
   chroma?: KeyOptions & { bg: HTMLImageElement | null }
+  /** Chỉnh sáng, màu, da và trang điểm sau khi chụp, theo thứ tự ảnh. Chỉ đổi ảnh khách, không đổi khung hay ảnh nền. */
+  tones?: Tone[]
   /** Làm nét nhẹ ảnh trong ô (ảnh để lưu và in). */
   sharpen?: boolean
 }
@@ -27,8 +32,8 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-/** Cắt ảnh vừa ô rồi áp phông xanh, bộ lọc màu, làm mịn da và làm nét. `scale`: hệ số so với cỡ 300 dpi. */
-export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Look, scale = 1): HTMLCanvasElement {
+/** Cắt ảnh vừa ô rồi áp phông xanh, chỉnh sáng, làm mịn da, trang điểm, bộ lọc màu và làm nét. `index`: ảnh thứ mấy, `scale`: hệ số so với cỡ 300 dpi. */
+export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Look, index: number, scale = 1): HTMLCanvasElement {
   const c = coverCrop(img.naturalWidth, img.naturalHeight, w, h)
   const css = filterCss(look.filter)
   let work = document.createElement('canvas')
@@ -37,10 +42,21 @@ export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Lo
   const wctx = work.getContext('2d', { willReadFrequently: true })!
   wctx.imageSmoothingQuality = 'high'
   wctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, work.width, work.height)
+  // Tách phông theo màu gốc rồi mới chỉnh, không thì phông đổi màu và tách hỏng.
+  if (look.chroma) keyCanvas(work, look.chroma)
+  const tone = look.tones?.[index]
+  if (hasTone(tone)) {
+    const px = wctx.getImageData(0, 0, work.width, work.height)
+    tonePixels(px.data, tone)
+    wctx.putImageData(px, 0, 0)
+  }
   if (look.chroma) {
-    keyCanvas(work, look.chroma)
     work = overBackground(work, look.chroma.bg)
   }
+  // Da và son nhận theo màu thật nên làm trước bộ lọc (ảnh đen trắng thì không còn màu da để nhận).
+  const smooth = tone?.smooth ?? look.beauty
+  if (smooth) smoothSkin(work, smooth)
+  if (hasMakeup(tone)) paintMakeup(work, tone!, c, img.naturalWidth, img.naturalHeight)
   if (css !== 'none') {
     const f = document.createElement('canvas')
     f.width = work.width
@@ -50,7 +66,6 @@ export function dressPhoto(img: HTMLImageElement, w: number, h: number, look: Lo
     fctx.drawImage(work, 0, 0)
     work = f
   }
-  if (look.beauty) smoothSkin(work, look.beauty)
   if (look.sharpen) {
     const sctx = work.getContext('2d', { willReadFrequently: true })!
     const px = sctx.getImageData(0, 0, work.width, work.height)
@@ -92,7 +107,7 @@ async function drawDesign(
       ctx.fillText(String(i + 1), r.x + r.w / 2, r.y + r.h / 2)
       return
     }
-    if (!look.beauty && !look.sharpen && filterCss(look.filter) === 'none' && !look.chroma) {
+    if (!look.beauty && !look.sharpen && filterCss(look.filter) === 'none' && !look.chroma && !look.tones?.[i]) {
       const c = coverCrop(img.naturalWidth, img.naturalHeight, r.w, r.h)
       ctx.drawImage(img, c.x, c.y, c.w, c.h, r.x, r.y, r.w, r.h)
       return
@@ -101,7 +116,7 @@ async function drawDesign(
     const key = `${i}`
     let done = cache.get(key)
     if (!done) {
-      done = dressPhoto(img, r.w * scale, r.h * scale, look, scale)
+      done = dressPhoto(img, r.w * scale, r.h * scale, look, i, scale)
       cache.set(key, done)
     }
     ctx.drawImage(done, r.x, r.y, r.w, r.h)

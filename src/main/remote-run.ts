@@ -475,6 +475,8 @@ export class RemoteRunner {
         return 'Đang gửi hình trực tiếp.'
       case 'template.overlay':
         return this.overlay(cmd, await file(cmd.file))
+      case 'report.get':
+        return { message: '', data: await this.c.counter.report(this.event(cmd.event).id, cmd.day) }
       case 'album.list':
         this.needPhotos()
         return this.albumList(this.event(cmd.event), cmd.page)
