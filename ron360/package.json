@@ -1,7 +1,7 @@
 {
   "name": "ron360",
   "productName": "Ron360",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Ron360 - quay và tự dựng video 360 cho sự kiện",
   "author": "Ron Entertainment",
   "main": "./out/main/index.js",

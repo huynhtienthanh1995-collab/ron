@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, session, shell } from 'electron'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -502,6 +502,8 @@ void app.whenReady().then(async () => {
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 980, minHeight: 640, backgroundColor: '#17110e', autoHideMenuBar: true, title: 'Ron360', webPreferences: prefs
   })
+  // Máy ngủ giữa chừng thì mất clip đang quay và màn hình khách, nên giữ thức suốt lúc mở app.
+  powerSaveBlocker.start('prevent-display-sleep')
   bluetooth(win)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.on('closed', () => {
