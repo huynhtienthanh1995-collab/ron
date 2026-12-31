@@ -36,6 +36,7 @@ figure img{display:block;width:auto;max-width:100%;max-height:80vh;margin:0 auto
 .grid.events{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))}.grid.events a{padding:0 0 12px}.grid.events img,.grid.events .none{display:block;aspect-ratio:4/3;object-fit:cover;object-position:50% 25%;margin:0 0 10px;background:#1a1a1a}.grid.events b{display:block;padding:0 10px;color:#fff;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
 .pick{position:absolute;width:1px;height:1px;opacity:0}.pick:focus-visible+.btn{outline:3px solid #fff;outline-offset:2px}
 .sent{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}.sent img{width:96px;height:96px;object-fit:cover;border-radius:8px}
+.kinds{margin:0 0 4px}.kinds .btn{padding:10px 8px;border:2px solid transparent}.kinds .btn[aria-pressed=true]{border-color:var(--accent);background:#1c1c1c}.kinds small{display:block;font-size:13px;font-weight:400;color:#b8b8b8}
 .tip{font-size:14px}.wait{margin-top:28px}.foot{margin-top:36px;font-size:14px}
 .dot{width:36px;height:36px;margin:28px auto 16px;border:3px solid #444;border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
@@ -275,6 +276,8 @@ function saveKit({ ios, canShare }) {
    * trang: dấu `luu-dot` còn sót lại cho biết điều đó, lần sau đợt nhỏ đi một nửa.
    */
   const PART_FILES = 20
+  /** Bản nhẹ mỗi ảnh chưa tới 1 MB nên một đợt chứa được nhiều ảnh hơn. */
+  const LIGHT_FILES = 120
   const PART_MIN = 60e6
   const save = (box, name, value) => {
     try {
@@ -356,12 +359,30 @@ function saveKit({ ios, canShare }) {
     redo.textContent = 'Lưu lại từ đầu'
     redo.hidden = true
     redo.onclick = () => {
-      done = new Set()
-      save(own, 'luu-' + memo, '')
+      every().forEach((x) => done.delete(x.key))
+      save(own, 'luu-' + memo, JSON.stringify([...done]))
       reset()
     }
-    box.append(go, tip, redo)
-    const every = () => items.filter((x) => x.on).flatMap((x) => x.files.map((f, i) => ({ key: x.id.slice(0, 10) + f.name, url: '/a/' + x.id + '/' + f.name, size: f.size, name: 'anh-' + new Date(x.at + 7 * 3600000).toISOString().slice(0, 19).replace(/\D/g, '') + '-' + x.id.slice(0, 4) + '-' + (i + 1) + (f.name.endsWith('.png') ? '.png' : '.jpg') })))
+    /** iPhone: chọn ảnh gốc hay bản nhẹ. Bản nhẹ ít đợt hơn nhiều. */
+    let light = false
+    const kinds = document.createElement('div')
+    kinds.className = 'two kinds'
+    kinds.setAttribute('role', 'group')
+    kinds.setAttribute('aria-label', 'Cỡ ảnh')
+    const twin = ios && canShare && items.some((x) => x.view)
+    const kind = [false, true].map((value) => {
+      const b = document.createElement('button')
+      b.className = 'btn plain'
+      b.onclick = () => {
+        light = value
+        reset()
+      }
+      if (twin) kinds.append(b)
+      return b
+    })
+    kinds.hidden = !twin
+    box.append(kinds, go, tip, redo)
+    const every = (small = light) => items.filter((x) => x.on).flatMap((x) => (small && x.view ? [{ name: 'xem.jpg', size: x.view }] : x.files).map((f, i) => ({ key: x.id.slice(0, 10) + f.name, url: '/a/' + x.id + '/' + f.name, size: f.size, name: 'anh-' + new Date(x.at + 7 * 3600000).toISOString().slice(0, 19).replace(/\D/g, '') + '-' + x.id.slice(0, 4) + '-' + (f.name === 'xem.jpg' ? '2048' : i + 1) + (f.name.endsWith('.png') ? '.png' : '.jpg') })))
     function reset() {
       const mine = ++turn
       awake(false)
@@ -372,26 +393,38 @@ function saveKit({ ios, canShare }) {
       redo.hidden = !before
       go.hidden = false
       go.disabled = !list.length
-      go.textContent = list.length ? 'Lưu ' + (before ? 'tiếp ' : '') + list.length + ' ảnh ' + (ios ? 'vào ứng dụng Ảnh' : 'về máy') + (memo ? ' (' + mb(list) + ')' : '') : all.length ? 'Đã lưu đủ ' + all.length + ' ảnh' : 'Chưa chọn ảnh nào'
+      go.textContent = list.length ? 'Lưu ' + (before ? 'tiếp ' : '') + list.length + ' ảnh ' + (ios ? 'vào ứng dụng Ảnh' : 'về máy') + (memo && !twin ? ' (' + mb(list) + ')' : '') : all.length ? 'Đã lưu đủ ' + all.length + ' ảnh' : 'Chưa chọn ảnh nào'
       if (ios && !canShare) {
         go.hidden = true
         tip.textContent = 'Muốn lưu hết một lần, hãy mở link album này bằng Safari (iOS 17 trở lên). Ở đây, bạn bấm vào từng ảnh rồi nhấn giữ để lưu.'
         return
       }
       const parts = ios ? split(list) : []
-      tip.textContent = (before ? 'Máy này đã lưu ' + before + ' ảnh. ' : '') + (list.length ? hint + (parts.length > 1 ? ' iPhone chỉ nhận từng đợt nên sẽ có ' + parts.length + ' đợt, mỗi đợt bấm lưu một lần. Hãy để màn hình mở.' : '') : '')
+      kinds.hidden = !twin || !all.length
+      kind.forEach((b, i) => {
+        const some = every(i === 1)
+        const n = split(some, i === 1).length
+        b.textContent = i ? 'Ảnh nhẹ 2048px' : 'Ảnh gốc'
+        b.append(Object.assign(document.createElement('small'), { textContent: mb(some) + (n > 1 ? ', ' + n + ' đợt' : '') }))
+        b.setAttribute('aria-pressed', String(light === (i === 1)))
+      })
+      tip.textContent = (before ? 'Máy này đã lưu ' + before + ' ảnh. ' : '') + (list.length ? (light ? 'Ảnh nhẹ, cạnh dài 2048px, đủ đẹp để xem và đăng mạng. Muốn in lớn thì chọn Ảnh gốc.' : hint) + (parts.length > 1 ? ' iPhone chỉ nhận từng đợt nên sẽ có ' + parts.length + ' đợt, mỗi đợt bấm lưu một lần. Hãy để màn hình mở.' : '') : '')
       go.onclick = () => {
         redo.hidden = true
+        kinds.hidden = true
         awake(true)
         return ios ? prepare(parts, 0, mine) : download(list, mine)
       }
     }
-    function split(list) {
+    /** Máy từng bị đầy bộ nhớ, hoặc không nhận nhiều ảnh một lúc, thì đợt nhẹ cũng nhỏ đi. */
+    const most = (small) => Math.max(PART_FILES, small ? Math.round(LIGHT_FILES * partBytes / 200e6) : 0)
+    function split(list, small = light) {
+      const max = most(small)
       const parts = []
       let bytes = 0
       for (const x of list) {
         const last = parts[parts.length - 1]
-        if (last && last.length < PART_FILES && bytes + x.size <= partBytes) {
+        if (last && last.length < max && bytes + x.size <= partBytes) {
           last.push(x)
           bytes += x.size
         } else {
@@ -439,7 +472,7 @@ function saveKit({ ios, canShare }) {
       }
       go.disabled = false
       go.textContent = 'Bấm để lưu ' + files.length + ' ảnh' + part
-      tip.textContent = 'Bấm nút, rồi chọn Lưu ' + (files.length > 1 ? files.length + ' hình ảnh' : 'hình ảnh') + '. Ảnh gốc sẽ vào ứng dụng Ảnh.'
+      tip.textContent = 'Bấm nút, rồi chọn Lưu ' + (files.length > 1 ? files.length + ' hình ảnh' : 'hình ảnh') + '. ' + (light ? 'Ảnh nhẹ' : 'Ảnh gốc') + ' sẽ vào ứng dụng Ảnh.'
       go.onclick = () => {
         navigator.share({ files }).then(() => {
           saved(list)
@@ -448,7 +481,13 @@ function saveKit({ ios, canShare }) {
           reset()
           tip.textContent = 'Xong. Hãy mở ứng dụng Ảnh để xem.'
         }).catch((e) => {
-          if (mine === turn && !(e && e.name === 'AbortError')) tip.textContent = 'Chưa mở được bảng lưu ảnh, hãy bấm lại.'
+          if (mine !== turn || (e && e.name === 'AbortError')) return
+          if (list.length > PART_FILES && partBytes > PART_MIN) {
+            partBytes = Math.max(PART_MIN, partBytes / 2)
+            save(own, 'luu-co', String(partBytes))
+            reset()
+            tip.textContent = 'iPhone chưa nhận nhiều ảnh như vậy một lúc. Mình đã chia nhỏ hơn, hãy bấm lại.'
+          } else tip.textContent = 'Chưa mở được bảng lưu ảnh, hãy bấm lại.'
         })
       }
     }
