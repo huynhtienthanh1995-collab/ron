@@ -400,6 +400,15 @@ describe('trang quản lý ảnh sự kiện', () => {
       expect((await key({ key: j.key, small: true })).j.parts).toMatchObject([{ shots: 3 }])
       expect((await call('GET', `/e/${event}/zip?p=1&m=1&k=${encodeURIComponent(j.key)}`)).status).toBe(200)
 
+      // Điện thoại lưu thẳng từng ảnh gốc: cần chìa khoá mới có tên và cỡ của mọi ảnh, theo thứ tự trong album.
+      expect((await key({ items: true })).status).toBe(403)
+      expect((await key({ key: j.key, small: true })).j.items).toBeUndefined()
+      const whole = (await key({ key: j.key, small: true, items: true })).j.items
+      expect(whole.map((x: any) => x.id)).toEqual((await fetch(`${base}/e/${event}/moi?more=60`).then((r) => r.json())).items.map((x: any) => x.id))
+      const light = await fetch(`${base}/a/${whole[0].id}/xem.jpg`)
+      expect(whole[0].view).toBe((await light.arrayBuffer()).byteLength)
+      expect(whole.every((x: any) => x.files.length === 1 && x.files[0].name === 'goc.jpg' && x.files[0].size === big.length)).toBe(true)
+
       // Chọn vài ảnh để tải: chỉ có đúng các ảnh đó, link chỉ dùng được cho album này.
       expect((await key({ ids: [ids[1]] })).status).toBe(403)
       const some = (await key({ key: j.key, ids: [ids[1], ids[2], shots[0], '../x', 5] })).j

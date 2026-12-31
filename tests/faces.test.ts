@@ -24,6 +24,7 @@ let scanned: string[] = []
 let during: () => unknown = () => {}
 let scores: Record<string, number> = {}
 let problem = ''
+let heat: number | null = null
 const faceRunner = {
   async run(job: Job) {
     await during()
@@ -64,9 +65,10 @@ const turn = (on: boolean, agreed = true) => api('faces', { event, on, agreed })
 
 beforeEach(async () => {
   t = Date.parse('2026-12-25T03:00:00Z')
+  heat = null
   ;[scanned, scores, problem, during] = [[], {}, '', () => {}]
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-mat-'))
-  app = createApp({ dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => 1e12, guestHosts: ['san.ron.vn'], sendMail: async () => {}, faceRunner })
+  app = createApp({ dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', now: () => t, freeBytes: () => 1e12, guestHosts: ['san.ron.vn'], sendMail: async () => {}, cpuTemp: () => heat, faceRunner })
   srv = await listen(app, 0)
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
   owner = (await api('login', { name: 'admin', password: 'admin12345' })).j.token
@@ -85,6 +87,15 @@ describe('tìm ảnh theo khuôn mặt', () => {
     expect(scanned).toEqual([])
     expect((await call(`/e/${event}`)).j).not.toContain('Tìm ảnh có mặt bạn')
     expect((await selfie()).status).toBe(404)
+  })
+
+  it('NAS đang nóng thì chưa quét, khách vẫn tìm được', async () => {
+    heat = 85
+    await turn(true)
+    await settle()
+    expect(scanned).toEqual([])
+    expect((await api('events')).j.calm).toMatchObject({ hot: true, temp: 85 })
+    expect((await selfie()).status).toBe(200)
   })
 
   it('chỉ tài khoản chính bật được, phải xác nhận khách đồng ý', async () => {

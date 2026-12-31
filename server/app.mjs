@@ -14,6 +14,7 @@ import { createInboxes } from './inbox.mjs'
 import { createDrive } from './drive.mjs'
 import { createFaces, createRunner, SELFIE_MAX } from './faces.mjs'
 import { createPhotos } from './photos.mjs'
+import { createCalm } from './calm.mjs'
 import { createShows } from './shows.mjs'
 import { uploadPage } from './upload-page.mjs'
 import { createPresets } from './presets.mjs'
@@ -96,14 +97,22 @@ export function createApp(opts) {
     left: (email, machines) => machines.forEach((m) => presets.cancel(email, m))
   })
   const runner = opts.faceRunner ?? createRunner()
-  const faces = createFaces({ now, albums, runner })
-  const drive = createDrive({ now, albums, runner, api: opts.driveApi, tokenUrl: opts.driveToken, wait: opts.driveWait, key: () => cfg.driveKey ?? '', setKey: (k) => {
+  const calm = createCalm({
+    temp: opts.cpuTemp,
+    held: () => cfg.hold === true,
+    hold: (on) => {
+      cfg.hold = on
+      db.save()
+    }
+  })
+  const faces = createFaces({ now, albums, calm, runner })
+  const drive = createDrive({ now, albums, runner, calm, api: opts.driveApi, tokenUrl: opts.driveToken, wait: opts.driveWait, key: () => cfg.driveKey ?? '', setKey: (k) => {
     cfg.driveKey = k
     db.save()
   } })
   /** Trang quản lý ảnh sự kiện /anh: chủ phần mềm vào bằng mật khẩu quản lý, khách vào bằng tài khoản được cấp. */
   const photos = createPhotos({
-    db, now, albums, faces, drive, hashPw, pwOk, readBody,
+    db, now, albums, faces, drive, calm, hashPw, pwOk, readBody,
     ownerOk: (pw) => (cfg.adminHash ? pwOk(pw, cfg.adminHash) : Boolean(opts.adminPassword) && sha(pw) === sha(opts.adminPassword)),
     ownerMark: () => sha(`anh:${cfg.adminHash ?? opts.adminPassword ?? ''}`),
     // Ảnh của công ty mua phần mềm không hiện ở đây: chủ phần mềm mở từ trang quản lý, có ghi nhật ký cho công ty đó.
@@ -958,6 +967,8 @@ export function createApp(opts) {
   handle.faces = faces.kick
   /** Làm tiếp các lần lấy ảnh từ Drive còn dở khi máy chủ khởi động lại. */
   handle.drive = drive.resume
+  /** Lần đầu chạy bản có phần giữ mát thì tạm dừng sẵn việc chạy nền. */
+  handle.firstHold = () => cfg.hold === undefined && calm.hold(true)
   handle.stop = faces.stop
   return handle
 }

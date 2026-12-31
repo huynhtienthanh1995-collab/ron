@@ -166,6 +166,7 @@ Mở `/anh` trên địa chỉ máy chủ hoặc trên tên miền trang ảnh c
 - **Chụp từ máy ảnh, ảnh tự lên web (bản thử):** mở `/anh` bằng Chrome trên điện thoại Android, vào sự kiện tự tạo, bấm **Chụp từ máy ảnh**, cắm cáp Type-C rồi bấm **Kết nối máy ảnh**. Viết cho Sony A7 IV và Lumix S5IIX, cách đặt máy ảnh có ghi ngay trên trang. Trang chỉ gửi JPEG. Phải để màn hình sáng và mở trang. Rớt mạng thì ảnh nằm chờ trong điện thoại, có mạng lại thì tự lên. Ảnh chụp lúc rút cáp chỉ có trên thẻ nhớ. iPhone không dùng được phần này. Lỗi thì bấm **Chép nhật ký khi gặp lỗi** và gửi lại.
 - **Khách tải tất cả hoặc xoá ảnh (chỉ sự kiện tự tạo):** trong link album có nút **Tải tất cả ảnh** và **Chọn ảnh**. Bấm **Chọn ảnh** để đánh dấu vài ảnh rồi tải hoặc xoá, bấm lại vào ảnh để bỏ chọn. Tải và xoá đều hỏi mật khẩu. Mật khẩu có sẵn là `123456`; tài khoản chính và nhân viên đổi cho từng sự kiện bằng nút **Mật khẩu cho khách**. Nhập sai 20 lần thì album khoá phần này 15 phút. Ảnh khách xoá nằm trong Thùng rác, ghi rõ **Khách xoá**. Album của booth vẫn dùng mật khẩu đặt trên booth, và khách không xoá được ảnh.
 - **Album tự hiện ảnh mới:** khách mở link album rồi để nguyên, khoảng 10 giây trang tự hỏi ảnh mới một lần (mở lâu thì thưa hơn, tắt màn hình thì dừng). Ảnh mới nằm ngoài màn hình thì có nút **Có … ảnh mới**.
+- **Khách tải tất cả ảnh trên điện thoại:** ảnh gốc vào thẳng máy, không qua file zip. iPhone (iOS 17 trở lên, mở bằng Safari) chia từng đợt khoảng 200 MB, mỗi đợt khách bấm nút rồi chọn **Lưu … hình ảnh**. iPhone có thêm lựa chọn **Ảnh nhẹ 2048px**, ít đợt hơn nhiều; dùng bản xem có sẵn nên NAS không phải thu nhỏ lại. Android tự tải lần lượt. Dừng giữa chừng thì mở lại album, bấm **Tải tất cả ảnh** để lưu tiếp phần còn lại. Máy tính vẫn tải file zip.
 - **Album là một trang cuộn dài:** cuộn tới đâu ảnh hiện tới đó. Ảnh giữ nguyên tỉ lệ và xếp sát nhau. Bấm **Ẩn giờ chụp trong album** trong sự kiện để bỏ dòng giờ dưới mỗi ảnh cho gọn, bấm lại để hiện.
 - **Nhân viên:** vào **Tài khoản**, bấm **Tạo tài khoản**, chọn loại **Nhân viên**. Nhân viên tạo sự kiện, tải lên và xoá ảnh chụp thường của mọi sự kiện loại này; không thấy ảnh booth, không tạo được tài khoản.
 - **Freelancer:** chọn loại **Freelancer** rồi đánh dấu các sự kiện được giao. Họ chỉ thấy các sự kiện đó, kể cả trong app điện thoại; tải ảnh lên và xoá ảnh (vào Thùng rác) được, không tạo, đổi tên, xoá sự kiện hay đổi mật khẩu khách. Bấm **Sửa** để giao thêm hoặc bỏ bớt, có hiệu lực ngay.
@@ -191,7 +192,11 @@ Thư mục `data` chứa `db.json` (danh sách khách), `private.pem`, ảnh tr�
 - Muốn dán nhiều link: ở danh sách sự kiện bấm **Dán link Google Drive**, mỗi link một dòng, tối đa 50 link. Mỗi link thành một sự kiện mang tên thư mục, hoặc gộp tất cả vào một sự kiện. Dán nhiều link trong một sự kiện cũng được. NAS tải lần lượt từng sự kiện.
 - Lần đầu, tài khoản chính nhập khoá Google (miễn phí) của dự án đã bật Google Drive API: file JSON của service account (nên dùng), hoặc API key. Google hay tạm chặn API key khi tải nhiều ảnh; lúc đó NAS tự đợi từ 5 phút tới 1 giờ rồi tải tiếp, các sự kiện sau cùng đợi. Bấm **Đổi khoá Google** để thay khoá, đổi xong NAS tải tiếp ngay. Khoá lưu trong `data/db.json`, không gửi ra trình duyệt.
 - Thư mục phải để quyền **Bất kỳ ai có đường liên kết**. Chỉ lấy JPG, PNG tới 150 MB, kể cả trong thư mục con, tối đa 10.000 ảnh. Ảnh trên Drive không bị đổi.
-- NAS tải ở nền: khoá JSON tải bốn ảnh cùng lúc, bị Google chặn thì về từng ảnh một rồi tăng dần; API key luôn tải từng ảnh. Trang hiện tốc độ và thời gian còn lại. Máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+- NAS tải ở nền: khoá JSON tải hai ảnh cùng lúc và có nghỉ, bị Google chặn thì về từng ảnh một rồi tăng dần; API key luôn tải từng ảnh. Trang hiện tốc độ và thời gian còn lại. Máy chủ khởi động lại thì làm tiếp. **Lấy lại** chỉ tải ảnh mới, không đưa ảnh trong Thùng rác trở lại.
+
+## NAS nóng
+
+Tải Google Drive và quét khuôn mặt chạy nền, có nghỉ giữa các ảnh. CPU nóng tới 80°C thì hai việc này tự nghỉ, nguội xuống 70°C thì làm tiếp. Ở đầu trang `/anh`, tài khoản chính thấy nhiệt độ và nút **Tạm dừng tất cả**; đã tạm dừng thì khởi động lại vẫn dừng tới khi bấm **Chạy tiếp**. Trang báo không đọc được nhiệt độ thì phải tự xem trong DSM. Chụp, in và xem ảnh không bị ảnh hưởng.
 
 ## Khách hàng có nhiều sự kiện
 
@@ -205,7 +210,7 @@ Khi tạo hoặc sửa sự kiện, hoặc khi dán link Google Drive, nhập t�
 Mặc định tắt. Tài khoản chính mở sự kiện ở trang `/anh`, bấm **Bật** trong ô **Tìm ảnh theo khuôn mặt** và xác nhận khách đã được báo và đồng ý. Khách mở link album, bấm **Tìm ảnh có mặt bạn**, đồng ý rồi gửi selfie.
 
 - Ảnh được quét ngay trên NAS trong một tiến trình phụ, ưu tiên thấp nhất, dùng một nhân CPU và khoảng 350 MB RAM. Tiến trình tự tắt sau một phút hết việc.
-- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, mỗi lần tối đa 10 ảnh; Android tải thẳng từng ảnh.
+- Khách lưu hết các ảnh tìm được bằng một nút, không cần mật khẩu album. iPhone lưu qua bảng chia sẻ, chia từng đợt; Android tải thẳng từng ảnh.
 - Selfie chỉ nằm trong bộ nhớ lúc so, không lưu. Dữ liệu khuôn mặt nằm ở `data/albums/<mã>/faces.bin`, bị xoá khi xoá ảnh (kể cả khi mới chuyển vào Thùng rác), khi bấm **Tắt**, và tự xoá sau 30 ngày.
 - Khuôn mặt là dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.
 

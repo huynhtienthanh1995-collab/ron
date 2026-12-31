@@ -70,6 +70,7 @@ const google = http.createServer(async (req, res) => {
 
 let dir = ''
 let srv: any
+let app: any
 let base = ''
 let owner = ''
 let event = ''
@@ -79,8 +80,8 @@ const call = async (name: string, body?: object, token = owner): Promise<{ statu
   return { status: r.status, j: await r.json() }
 }
 const start = async (wait = 1) => {
-  const app = createApp({
-    dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => room, sendMail: async () => {},
+  app = createApp({
+    dataDir: dir, privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => room, sendMail: async () => {}, cpuTemp: () => null,
     faceRunner: { run: async () => ({ 'xem.jpg': jpeg(1), 'thumb.jpg': jpeg(2) }) }, driveApi: `http://127.0.0.1:${(google.address() as AddressInfo).port}/files`, driveToken: `http://127.0.0.1:${(google.address() as AddressInfo).port}/token`, driveWait: wait
   })
   srv = await listen(app, 0)
@@ -200,7 +201,7 @@ describe('lấy ảnh từ Google Drive', () => {
     expect(await info(made[1].id)).toMatchObject({ state: 'done', added: 1 })
   }, 20000)
 
-  it('khoá JSON tải bốn ảnh cùng lúc, API key từng ảnh; bị chặn thì chậm lại mà không mất hay trùng ảnh', async () => {
+  it('khoá JSON tải hai ảnh cùng lúc, API key từng ảnh; bị chặn thì chậm lại mà không mất hay trùng ảnh', async () => {
     const all = Array.from({ length: 24 }, (_, i) => photo(`anh-nhieu-000${i}`, `n${i}.jpg`, i))
     // Hai file giống hệt tên, cỡ và ngày là một ảnh.
     folders[ROOT] = [...all, { ...all[0], id: 'anh-trung-0001' }]
@@ -214,15 +215,53 @@ describe('lấy ảnh từ Google Drive', () => {
     ;[most, downloads] = [0, []]
     await call('drive', { event: hai, link })
     expect(await settle(hai)).toMatchObject({ state: 'done', done: 25, added: 24, old: 1, failed: 0 })
-    expect(most).toBe(4)
+    expect(most).toBe(2)
     const ba = (await call('event', { action: 'create', title: 'Ba' })).j.id
-    ;[most, downloads, robots] = [0, [], 6]
+    ;[most, downloads, robots] = [0, [], 3]
     await call('drive', { event: ba, link })
     const d = await settle(ba)
     expect(d).toMatchObject({ state: 'done', done: 25, added: 24, old: 1, failed: 0 })
     expect(most).toBe(1)
     expect(Object.keys(d)).not.toContain('recent')
     expect((await call('shots', { event: ba })).j.items).toHaveLength(24)
+  })
+
+  it('tạm dừng tất cả thì không tải gì, chạy tiếp thì tải nốt; nhân viên không bấm được', async () => {
+    await call('drive-key', { key: KEY })
+    await call('calm', { hold: true })
+    await call('drive', { event, link })
+    await new Promise((r) => setTimeout(r, 60))
+    expect(await info()).toMatchObject({ state: 'calm', done: 0 })
+    expect(downloads).toEqual([])
+    expect((await call('events')).j.calm).toMatchObject({ held: true, hot: false, temp: null })
+    await call('accounts', { action: 'create', name: 'nhanvien', password: 'matkhau123', staff: true })
+    const staff = (await call('login', { name: 'nhanvien', password: 'matkhau123' }, '')).j.token
+    expect((await call('calm', { hold: false }, staff)).status).toBe(403)
+    expect((await call('events', undefined, staff)).j.calm).toBeUndefined()
+    // Đang tạm dừng vẫn bấm Dừng được.
+    const hai = (await call('event', { action: 'create', title: 'Hai' })).j.id
+    await call('drive', { event: hai, link })
+    await call('drive', { event: hai, action: 'stop' })
+    await call('calm', { hold: false })
+    for (let i = 0; i < 200 && (await info()).state !== 'done'; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(await info()).toMatchObject({ state: 'done', added: 3 })
+    expect((await settle(hai)).state).toBe('stop')
+  })
+
+  it('danh sách sự kiện bị khôi phục bản cũ: ảnh đã tải được đưa lại vào album, ảnh trong Thùng rác thì không', async () => {
+    await call('drive-key', { key: KEY })
+    const files = path.join(dir, 'album-events')
+    const old = fs.readdirSync(files).map((f) => [f, fs.readFileSync(path.join(files, f))] as const)
+    await call('drive', { event, link })
+    await settle()
+    const { items } = (await call('shots', { event })).j
+    await call('trash', { event, ids: [items[0].id] })
+    for (const [f, b] of old) fs.writeFileSync(path.join(files, f), b)
+    expect((await call('shots', { event })).j.items).toHaveLength(0)
+    await app.sweep()
+    await app.sweep()
+    const ids = (await call('shots', { event })).j.items.map((x: any) => x.id).sort()
+    expect(ids).toEqual([items[1].id, items[2].id].sort())
   })
 
   it('thư mục chỉ có video thì nói rõ ngay ở danh sách', async () => {
@@ -272,7 +311,7 @@ describe('lấy ảnh từ Google Drive', () => {
     const now = JSON.parse(fs.readFileSync(path.join(file, running[0]), 'utf8'))
     expect(now.drive.running).toBe(false)
     fs.writeFileSync(path.join(file, running[0]), JSON.stringify({ ...now, drive: { ...now.drive, running: true } }))
-    const app = await start()
+    await start()
     app.drive()
     await new Promise((r) => setTimeout(r, 50))
     expect((await settle()).state).toBe('done')
