@@ -26,6 +26,8 @@ mac:
   artifactName: Ron360-${version}-${arch}.${ext}
   # Ký tạm (ad-hoc): chưa có tài khoản nhà phát triển Apple, máy Mac chip M vẫn đòi app phải có chữ ký.
   identity: "-"
+  # Chế độ siết quyền chỉ cần khi gửi Apple duyệt; bật nó thì phần dựng hình bằng CPU có thể không khởi động được.
+  hardenedRuntime: false
   extendInfo:
     NSBluetoothAlwaysUsageDescription: Ron360 dùng Bluetooth để bật Wi-Fi trên GoPro.
     NSLocalNetworkUsageDescription: Ron360 nhận video từ GoPro và điện thoại trong cùng mạng.
