@@ -7,7 +7,7 @@ import path from 'node:path'
 import { adminPage } from './admin-page.mjs'
 import { AI_IMAGE_MAX, createAi } from './ai.mjs'
 import { messagePage } from './album-page.mjs'
-import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendHtml } from './albums.mjs'
+import { cleanAccent, cleanTitle, createAlbums, FILE_MAX, sendFile, sendHtml } from './albums.mjs'
 import { createCompanies } from './companies.mjs'
 import { createGuestFiles } from './guest-files.mjs'
 import { createInboxes } from './inbox.mjs'
@@ -868,7 +868,7 @@ export function createApp(opts) {
       const file = path.join(updatesDir, name)
       if (!FILE_RE.test(name) || !fs.existsSync(file)) return send(404, { error: 'Không tìm thấy.' })
       res.writeHead(200, { 'content-type': 'application/zip', 'content-length': fs.statSync(file).size })
-      return fs.createReadStream(file).pipe(res)
+      return sendFile(file, res)
     }
     // Phát hành bản mới: thân là file zip, header x-manifest (base64 JSON) + x-signature ký bằng khoá bí mật.
     if (req.method === 'POST' && url.pathname === '/api/release') {
