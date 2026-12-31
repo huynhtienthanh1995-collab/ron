@@ -6,7 +6,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { messagePage } from './album-page.mjs'
-import { sendHtml } from './albums.mjs'
+import { sendFile, sendHtml } from './albums.mjs'
 import { photosPage } from './photos-page.mjs'
 import { createLockout } from './remote.mjs'
 
@@ -350,7 +350,7 @@ export function createPhotos({ db, now, albums, faces, drive, calm, hashPw, pwOk
         const pic = albums.trashPic(url.searchParams.get('id') ?? '')
         if (!pic) return send(404, { error: 'Không tìm thấy ảnh.' })
         res.writeHead(200, { 'content-type': pic.type, 'x-content-type-options': 'nosniff' })
-        return fs.createReadStream(pic.file).on('error', () => res.destroy()).pipe(res)
+        return sendFile(pic.file, res)
       }
       if (name === 'POST upload') {
         if (!who.owner && !who.staff) return send(403, { error: 'Tài khoản này không được làm việc này.' })

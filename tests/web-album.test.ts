@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error file .mjs không có kiểu
 import { createApp, listen } from '../server/app.mjs'
 import type { RemoteSession } from '../src/main/remote'
@@ -101,6 +102,30 @@ describe('Trang web tải ảnh', () => {
     // Mở lại thì vẫn mã cũ; lượt khác mã khác.
     expect((await web.link(a.id)).url).toBe(url)
     expect((await web.link(shoot().id)).url).not.toBe(url)
+  })
+
+  it('khách tắt trang khi ảnh đang tải: máy chủ đóng file, không để dồn lại', async () => {
+    const { url } = await web.link(shoot().id)
+    await idle()
+    const id = url!.split('/').at(-1)!
+    // Ảnh đủ lớn để chưa gửi xong lúc khách tắt trang.
+    fs.appendFileSync(path.join(dir, 'server', 'albums', id, 'ronbooth.jpg'), Buffer.alloc(20e6))
+    const opened = vi.spyOn(fs, 'createReadStream')
+    try {
+      await Promise.all(Array.from({ length: 20 }, () => new Promise<void>((done) => {
+        const r = http.get(`${base}/a/${id}/ronbooth.jpg`, (m) => m.once('data', () => {
+          r.destroy()
+          done()
+        }))
+        r.on('error', () => undefined)
+      })))
+      expect(opened).toHaveBeenCalledTimes(20)
+      await vi.waitFor(() => expect(opened.mock.results.filter((x) => !x.value.closed)).toHaveLength(0), 3000)
+      const whole = await fetch(`${base}/a/${id}/ronbooth.jpg`)
+      expect((await whole.arrayBuffer()).byteLength).toBe(20e6 + JPEG.length)
+    } finally {
+      opened.mockRestore()
+    }
   })
 
   it('GIF tạo xong sau thì tự thêm vào trang, trong lúc đó trang báo đang chờ', async () => {

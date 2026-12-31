@@ -4,7 +4,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Readable } from 'node:stream'
+import { pipeline as pipe, Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { albumPage, customerPage, eventPage, messagePage, waitScript } from './album-page.mjs'
 import { folderName, vnTime } from './guest-files.mjs'
@@ -67,6 +67,8 @@ export const cleanAccent = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : '#e8505b')
 const head = { 'x-robots-tag': 'noindex, nofollow, noarchive', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }
 /** Tên file có dấu; `plain` cho trình duyệt cũ. */
 const attach = (plain, name) => `attachment; filename="${plain}"` + (name === plain ? '' : `; filename*=UTF-8''${encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`)
+/** Gửi file rồi luôn đóng file, kể cả khi khách tắt trang giữa chừng (`.pipe` thì để file mở mãi, dồn lại tới lúc máy chủ không mở thêm được file nào). */
+export const sendFile = (file, res) => void pipe(fs.createReadStream(file), res, () => undefined)
 export function sendHtml(res, status, page) {
   const nonce = crypto.randomBytes(12).toString('base64')
   res.writeHead(status, {
@@ -913,7 +915,7 @@ export function createAlbums({ dir, eventsDir, now, hashPw, pwOk, freeBytes, par
         const out = { ...head, 'content-type': name.endsWith('.gif') ? 'image/gif' : name.endsWith('.png') ? 'image/png' : 'image/jpeg', 'content-length': fs.statSync(file).size, 'cache-control': 'private, max-age=3600' }
         if (url.searchParams.has('dl')) out['content-disposition'] = attach(name, m.name && !aside(name) ? m.name : name)
         res.writeHead(200, out)
-        return fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
+        return sendFile(file, res)
       }
       if (!ID_RE.test(id) || extra !== undefined) return html(404, () => messagePage('Link không đúng', 'Hãy quét lại mã QR trên màn hình quầy chụp ảnh.'))
       if (m?.gone) return html(410, () => messagePage('Ảnh không còn trên web', m.gone === 'expired' ? 'Ảnh đã quá thời gian lưu nên đã được xoá.' : 'Ảnh này đã được xoá.'))
