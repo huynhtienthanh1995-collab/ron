@@ -248,6 +248,8 @@ struct Api {
 
     /// Ghi lại đường truyền của các lần gửi hỏng hoặc chậm, để biết kẹt do mạng, do VPN hay do máy chủ. Không ghi địa chỉ hay mã đăng nhập.
     func urlSession(_ s: URLSession, task: URLSessionTask, didFinishCollecting m: URLSessionTaskMetrics) {
+      // Rời màn hình album thì cả loạt ảnh nhỏ bị bỏ: không phải lỗi mạng.
+      if (task.error as? URLError)?.code == .cancelled { return }
       let bad = task.error != nil, time = m.taskInterval.duration
       guard bad || time > 5, let t = m.transactionMetrics.last else { return }
       func ms(_ a: Date?, _ b: Date?) -> String { a.flatMap { a in b.map { String(Int($0.timeIntervalSince(a) * 1000)) } } ?? "-" }
