@@ -80,6 +80,8 @@ final class FlowTests: XCTestCase {
     type(app.textFields["Tên sự kiện"], title)
     let create = app.buttons["Tạo sự kiện"].firstMatch
     clear(create)
+    // Hộp hỏi hiện đúng lúc đang gõ thì nuốt mất chữ.
+    if app.textFields["Tên sự kiện"].value as? String != title { type(app.textFields["Tên sự kiện"], title) }
     photo("tao-su-kien")
     create.tap()
     see("Sẵn sàng")

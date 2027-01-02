@@ -16,17 +16,25 @@ final class Tether: NSObject {
     if on { return }
     on = true
     browser.delegate = self
-    let control = await answer { browser.requestControlAuthorization(completion: $0) }
-    let contents = await answer { browser.requestContentsAuthorization(completion: $0) }
+    let control = await answer(#selector(ICDeviceBrowser.requestControlAuthorization(completion:))) { browser.requestControlAuthorization(completion: $0) }
+    let contents = await answer(#selector(ICDeviceBrowser.requestContentsAuthorization(completion:))) { browser.requestContentsAuthorization(completion: $0) }
     log.add("quyền máy ảnh: điều khiển \(control.rawValue), xem ảnh \(contents.rawValue)")
     // iOS 26 có lúc không hỏi mà trả lời "chưa quyết": vẫn thử nối, chỉ dừng khi người dùng đã từ chối.
     let all = [control, contents]
     gate = all.contains(.authorized) || !all.contains(where: { $0 == .denied || $0 == .restricted }) ? .allowed : .denied
-    if on && gate == .allowed { browser.start() }
+    if on && gate == .allowed && has(#selector(ICDeviceBrowser.start)) { browser.start() }
+  }
+
+  /// Máy ảo iOS 26 thiếu hẳn các lệnh này, gọi là app văng.
+  private func has(_ s: Selector) -> Bool {
+    if browser.responds(to: s) { return true }
+    log.add("iOS không có lệnh \(s)")
+    return false
   }
 
   /// Chờ iOS trả lời về quyền. iOS gọi lại từ luồng nào cũng được, có khi gọi hai lần hoặc không gọi.
-  private func answer(_ ask: (@escaping @Sendable (ICAuthorizationStatus) -> Void) -> Void) async -> ICAuthorizationStatus {
+  private func answer(_ s: Selector, _ ask: (@escaping @Sendable (ICAuthorizationStatus) -> Void) -> Void) async -> ICAuthorizationStatus {
+    if !has(s) { return .notDetermined }
     let once = Once<ICAuthorizationStatus>()
     let r: ICAuthorizationStatus? = try? await withCheckedThrowingContinuation { c in
       once.c = c
@@ -39,7 +47,7 @@ final class Tether: NSObject {
   func stop() {
     if !on { return }
     on = false
-    browser.stop()
+    if has(#selector(ICDeviceBrowser.stop)) { browser.stop() }
     link?.close()
     link = nil
   }
