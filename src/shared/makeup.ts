@@ -64,6 +64,28 @@ export function tintPixels(data: Uint8ClampedArray, mask: Uint8ClampedArray, col
   }
 }
 
+/** Răng ít đỏ hơn môi khoảng 25 đến 30%, vệt bóng trên môi chỉ khoảng 15%: từ mức này trở xuống thì không tô, tăng dần tới khi tô đủ. */
+const TEETH = 0.73
+const LIP_EDGE = 0.08
+
+/**
+ * Bớt mặt nạ son ở răng: lưới khuôn mặt có lúc lệch vài điểm ảnh nên son lem lên răng khi cười.
+ * So độ đỏ (đỏ trên xanh lá) với chính môi trong ảnh, nên đèn vàng hay ảnh đã chỉnh màu vẫn phân biệt được.
+ * `near` (kênh alpha) là vùng sát mép miệng: chỉ xét ở đó, để vệt bóng giữa môi vẫn được tô.
+ */
+export function spareTeeth(data: Uint8ClampedArray, mask: Uint8ClampedArray, near: Uint8ClampedArray): void {
+  const red = (p: number): number => (data[p] + 1) / (data[p + 1] + 1)
+  const lips: number[] = []
+  for (let p = 0; p < data.length; p += 4) if (mask[p + 3] > 200) lips.push(red(p))
+  if (!lips.length) return
+  const usual = lips.sort((a, b) => a - b)[lips.length >> 1]
+  for (let p = 0; p < data.length; p += 4) {
+    if (!mask[p + 3] || !near[p + 3]) continue
+    const lip = Math.min(1, Math.max(0, (red(p) / usual - TEETH) / LIP_EDGE))
+    mask[p + 3] *= 1 - (near[p + 3] / 255) * (1 - lip)
+  }
+}
+
 const mid = (f: Face): Point => [(f.cheeks[0][0] + f.cheeks[1][0]) / 2, (f.cheeks[0][1] + f.cheeks[1][1]) / 2]
 
 /** Bề ngang và bề cao khuôn mặt theo tỉ lệ ảnh. */

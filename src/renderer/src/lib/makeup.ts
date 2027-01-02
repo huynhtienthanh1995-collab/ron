@@ -1,5 +1,5 @@
 import type { Rect } from '@shared/layout'
-import { faceBox, hexRgb, makeupAmounts, tintPixels, type Face, type Point } from '@shared/makeup'
+import { faceBox, hexRgb, makeupAmounts, spareTeeth, tintPixels, type Face, type Point } from '@shared/makeup'
 import type { Tone } from '@shared/tone'
 
 /**
@@ -22,7 +22,11 @@ export function paintMakeup(canvas: HTMLCanvasElement, tone: Tone, crop: Rect, n
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!
     const px = ctx.getImageData(x0, y0, w, h)
     if (blush > 0) tintPixels(px.data, cheekMask(face, x0, y0, w, h, size), hexRgb(shade.blush), blush, 0.97)
-    if (lips > 0) tintPixels(px.data, lipMask(face, x0, y0, w, h, size), hexRgb(shade.lip), lips, shade.depth)
+    if (lips > 0) {
+      const mask = lipMask(face, x0, y0, w, h, size)
+      spareTeeth(px.data, mask, mouthEdge(face, x0, y0, w, h, size))
+      tintPixels(px.data, mask, hexRgb(shade.lip), lips, shade.depth)
+    }
     ctx.putImageData(px, x0, y0)
   }
 }
@@ -51,6 +55,17 @@ function lipMask(f: Face, x0: number, y0: number, w: number, h: number, size: nu
   soft.filter = `blur(${Math.max(0.5, size * 0.008)}px)`
   soft.drawImage(sharp.canvas, 0, 0)
   return soft.getImageData(0, 0, w, h).data
+}
+
+/** Khoảng miệng nới ra một chút, là nơi son có thể lem lên răng. */
+function mouthEdge(f: Face, x0: number, y0: number, w: number, h: number, size: number): Uint8ClampedArray {
+  const ctx = layer(w, h)
+  ctx.filter = `blur(${Math.max(0.5, size * 0.005)}px)`
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = size * 0.03
+  fill(ctx, f.mouth, x0, y0)
+  ctx.stroke()
+  return ctx.getImageData(0, 0, w, h).data
 }
 
 /** Hai quầng tròn mờ dần ở gò má, không lem ra ngoài khuôn mặt. */
