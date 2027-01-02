@@ -39,6 +39,9 @@ export default function Admin(): React.JSX.Element {
         <div className="brand">
           RonBooth {version && <span className="brand-version">v{version}</span>}
         </div>
+        <button className="to-print" onClick={() => nav('/print')}>
+          In ảnh từ app điện thoại
+        </button>
         <NavLink to="/admin" end>
           Sự kiện
         </NavLink>

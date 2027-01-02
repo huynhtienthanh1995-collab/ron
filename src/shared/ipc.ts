@@ -8,6 +8,9 @@ import type {
   AlbumStatus,
   BoothEvent,
   LicenseStatus,
+  PhoneAlbumStatus,
+  PhoneEvent,
+  PhoneShots,
   UpdateStatus,
   CameraStatus,
   PrintResult,
@@ -135,6 +138,20 @@ export interface RonBoothApi {
     onPhoto(cb: (dataUrl: string) => void): () => void
     /** Mã QR phải đổi (mất hoặc có lại mạng), hoặc null: khách vừa mở trang hay đang gửi ảnh. */
     onChange(cb: (link: UploadLink | null) => void): () => void
+  }
+  /** Ảnh app điện thoại gửi lên sự kiện trên web, để in từ máy tính. */
+  phoneAlbum: {
+    status(): Promise<PhoneAlbumStatus>
+    /** Trả về câu báo lỗi hoặc null. */
+    login(name: string, password: string): Promise<string | null>
+    logout(): Promise<void>
+    /** null: phiên đăng nhập đã hết. */
+    events(): Promise<PhoneEvent[] | null>
+    choose(event: string): Promise<void>
+    /** null: phiên đăng nhập đã hết. */
+    shots(event: string, want: number): Promise<PhoneShots | null>
+    /** Ảnh dạng data URL. */
+    image(id: string, size: 'thumb' | 'view' | 'full'): Promise<string>
   }
   /** Hoá trang AI qua máy chủ RonBooth. */
   ai: {
@@ -264,6 +281,13 @@ export const IPC = {
   uploadStop: 'upload:stop',
   uploadPhoto: 'upload:photo',
   uploadChange: 'upload:change',
+  phoneStatus: 'phone:status',
+  phoneLogin: 'phone:login',
+  phoneLogout: 'phone:logout',
+  phoneEvents: 'phone:events',
+  phoneChoose: 'phone:choose',
+  phoneShots: 'phone:shots',
+  phoneImage: 'phone:image',
   aiStatus: 'ai:status',
   aiDraw: 'ai:draw',
   aiAsk: 'ai:ask',

@@ -258,6 +258,32 @@ export const GIF_NAME = 'ronbooth-gif.gif'
 
 export type SessionKind = 'photo' | 'gif' | 'boomerang'
 
+/** Đăng nhập vào ảnh sự kiện trên web (cùng tài khoản với app điện thoại). */
+export interface PhoneAlbumStatus {
+  signedIn: boolean
+  name?: string
+  /** Sự kiện mở lần trước. */
+  event?: string
+}
+export interface PhoneEvent {
+  id: string
+  title: string
+  count: number
+}
+export interface PhoneShot {
+  id: string
+  at: number
+  name: string
+  /** Ảnh gốc đã lên đủ; chưa đủ thì mới có ảnh vừa, cạnh dài 2048. */
+  full: boolean
+}
+export interface PhoneShots {
+  title: string
+  total: number
+  /** Mới nhất trước. */
+  items: PhoneShot[]
+}
+
 export interface SessionSaveInput {
   eventId: string
   templateId: string
@@ -270,6 +296,10 @@ export interface SessionSaveInput {
   gifPending?: boolean
   /** Mã trang web đã in thành QR trên ảnh, lấy từ share.reserveWeb. */
   webId?: string
+  /** Mã trên web của các ảnh gửi từ app điện thoại, để biết ảnh nào đã in. */
+  phoneShots?: string[]
+  /** Tờ 4x6 không khung (templateId trống): chiều của tờ. */
+  plain?: Orientation
 }
 
 export interface SessionRecord {
@@ -292,6 +322,10 @@ export interface SessionRecord {
   gifPending?: boolean
   /** Mã trang web tải ảnh của lượt này (có khi mã QR từng mở trang web). */
   webId?: string
+  /** Lượt in ảnh từ app điện thoại: mã trên web của từng ảnh. */
+  phoneShots?: string[]
+  /** Tờ 4x6 không khung: chiều của tờ. */
+  plain?: Orientation
 }
 
 /** Link trang web của một lượt chụp; không có link thì `note` nói lý do. */
