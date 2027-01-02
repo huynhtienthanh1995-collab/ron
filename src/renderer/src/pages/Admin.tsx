@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
-import { presetNote, QUALITY_LABEL, type PrintQuality } from '@shared/print-preset'
+import { appliedSetup, DEFAULT_SETUP, MEDIA_LABEL, presetNote, QUALITY_LABEL, type PrintMedia, type PrintQuality, type PrintSetup } from '@shared/print-preset'
 import { paperInches, paperLabel, paperOf } from '@shared/layout'
 import type { PrintAdjust } from '@shared/print-adjust'
 import { ReportTab } from '../components/Report'
@@ -955,14 +955,15 @@ function PrinterBox({
     setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
   }
   const [presetting, setPresetting] = useState(false)
-  const preset = async (q: PrintQuality): Promise<void> => {
+  const preset = async (patch: Partial<PrintSetup>): Promise<void> => {
+    const q: PrintSetup = { ...DEFAULT_SETUP, ...value.setup, ...patch }
     setPresetting(true)
     setMsg('Đang đặt cài đặt in…')
     try {
       const r = await window.ronbooth.printer.preset(value.name, q)
       if (r.error || !(r.devmode || r.cupsOptions)) return setMsg(`Lỗi: ${r.error ?? 'Driver không trả về cài đặt'}`)
       // Windows: khổ giấy đã nằm trong cài đặt vừa lưu; bỏ khổ chọn riêng để không giữ lại khổ tràn viền.
-      onChange({ ...value, name: r.printer || value.name, cupsPageSize: r.cupsPageSize, devmode: r.devmode, cupsOptions: r.cupsOptions })
+      onChange({ ...value, name: r.printer || value.name, cupsPageSize: r.cupsPageSize, devmode: r.devmode, cupsOptions: r.cupsOptions, setup: appliedSetup(q, r.applied ?? {}) })
       setMsg(`${presetNote(q, r.applied ?? {}, platform === 'darwin')} Bấm In thử để xem và bấm giờ.`)
     } finally {
       setPresetting(false)
@@ -974,7 +975,7 @@ function PrinterBox({
       <p className="hint">{sub}</p>
       <label>
         Máy in
-        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined, cupsOptions: undefined })}>
+        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined, cupsOptions: undefined, setup: undefined })}>
           <option value="">{emptyLabel}</option>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
@@ -993,7 +994,7 @@ function PrinterBox({
       {sizes.length > 0 && (
         <label>
           Khổ giấy của driver
-          <select value={value.cupsPageSize ?? ''} onChange={(e) => onChange({ ...value, cupsPageSize: e.target.value || undefined })}>
+          <select value={value.cupsPageSize ?? ''} onChange={(e) => onChange({ ...value, cupsPageSize: e.target.value || undefined, setup: value.setup && { ...value.setup, borderless: undefined } })}>
             <option value="">Khổ mặc định của driver</option>
             {sizes.map((z) => (
               <option key={z.value} value={z.value}>
@@ -1006,17 +1007,42 @@ function PrinterBox({
       )}
       {(platform === 'win32' || platform === 'darwin') && paperOf(inches ?? [4, 6], strip) === 'A4' && (
         <div>
-          <p className="hint">Đặt nhanh cho in báo: giấy thường, không tràn viền, in một mặt.</p>
-          <div className="row">
-            {(['fast', 'normal', 'high'] as PrintQuality[]).map((q) => (
-              <button key={q} disabled={!value.name || presetting} onClick={() => void preset(q)}>
-                {QUALITY_LABEL[q]}
-              </button>
-            ))}
+          <div className="row wrap">
+            <label>
+              Chất lượng in
+              <select value={value.setup?.quality ?? ''} disabled={!value.name || presetting} onChange={(e) => void preset({ quality: e.target.value as PrintQuality })}>
+                <option value="" disabled>Theo máy in</option>
+                {(Object.keys(QUALITY_LABEL) as PrintQuality[]).map((q) => (
+                  <option key={q} value={q}>{QUALITY_LABEL[q]}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Loại giấy
+              <select value={value.setup?.media ?? ''} disabled={!value.name || presetting} onChange={(e) => void preset({ media: e.target.value as PrintMedia })}>
+                <option value="" disabled>Theo máy in</option>
+                {(Object.keys(MEDIA_LABEL) as PrintMedia[]).map((m) => (
+                  <option key={m} value={m}>{MEDIA_LABEL[m]}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Viền
+              <select
+                value={value.setup?.borderless === undefined ? '' : value.setup.borderless ? 'on' : 'off'}
+                disabled={!value.name || presetting}
+                onChange={(e) => void preset({ borderless: e.target.value === 'on' })}
+              >
+                <option value="" disabled>Theo máy in</option>
+                <option value="off">Chừa lề trắng</option>
+                <option value="on">In tràn viền</option>
+              </select>
+            </label>
           </div>
+          <p className="hint">In báo nhanh nhất: Nhanh, Giấy thường, Chừa lề trắng. Chọn một mục thì app đặt luôn cả ba và in một mặt.</p>
           {value.cupsOptions && (
             <>
-              <button onClick={() => onChange({ ...value, cupsOptions: undefined })}>Bỏ cài đặt đã lưu</button>
+              <button onClick={() => onChange({ ...value, cupsPageSize: undefined, cupsOptions: undefined, setup: undefined })}>Bỏ cài đặt đã lưu</button>
               <p className="hint">Đang dùng cài đặt đã lưu riêng cho khung A4: {value.cupsOptions.join(', ')}.</p>
             </>
           )}
@@ -1030,13 +1056,13 @@ function PrinterBox({
               const r = await window.ronbooth.printer.driverSetup(value.name, value.devmode)
               if (r.error) return setMsg(`Lỗi: ${r.error}`)
               if (!r.devmode) return setMsg(null)
-              onChange({ ...value, name: r.printer || value.name, devmode: r.devmode })
+              onChange({ ...value, name: r.printer || value.name, devmode: r.devmode, setup: undefined })
               setMsg('Đã lưu cài đặt driver cho loại khung này')
             }}
           >
             Cài đặt driver…
           </button>
-          {value.devmode && <button onClick={() => onChange({ ...value, devmode: undefined })}>Bỏ cài đặt đã lưu</button>}
+          {value.devmode && <button onClick={() => onChange({ ...value, devmode: undefined, setup: undefined })}>Bỏ cài đặt đã lưu</button>}
           <p className="hint">
             {value.devmode ? 'Đang dùng cài đặt driver đã lưu riêng cho loại khung này.' : strip ? 'Máy không tự cắt? Bấm nút này, bật "2inch cut" rồi bấm OK.' : 'Cài đặt riêng cho loại khung này, không ảnh hưởng khung khác.'}
           </p>

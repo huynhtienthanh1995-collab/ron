@@ -1,3 +1,4 @@
+import type { PrintSetup } from './print-preset'
 import type { PrintAdjust } from './print-adjust'
 
 // Kiểu dữ liệu dùng chung giữa main process và giao diện.
@@ -153,6 +154,8 @@ export interface PrinterChoice {
   devmode?: string
   /** Mac: tuỳ chọn driver đã lưu cho lệnh lp, vd. "cupsPrintQuality=Draft". */
   cupsOptions?: string[]
+  /** Cài đặt in đã chọn trong app và được driver nhận (máy in A4), để hiện lại trên giao diện. */
+  setup?: Partial<PrintSetup>
 }
 
 export type RemoteWhat = 'enabled' | 'photos' | 'live'

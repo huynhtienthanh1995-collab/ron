@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import type { BrowserWindow } from 'electron'
 import type { Orientation } from '@shared/types'
 import { paperOf } from '@shared/layout'
-import type { PresetKey, PresetResult, PrintQuality } from '@shared/print-preset'
+import type { PresetKey, PresetResult, PrintSetup } from '@shared/print-preset'
 import { listWinPapers, NO_A4, printWindows, type CutState } from './print-win'
 
 export interface PrintJob {
@@ -121,23 +121,27 @@ export async function listPageSizes(printerName?: string): Promise<{ value: stri
 }
 
 /**
- * Mac: đặt nhanh cho in báo A4 từ kết quả `lpoptions -l`: giấy thường, khổ A4 chừa lề, in một mặt, chất lượng đã chọn.
+ * Mac: cài đặt in báo A4 từ kết quả `lpoptions -l`: chất lượng, loại giấy, khổ A4 chừa lề hoặc tràn viền, luôn in một mặt.
  * Chỉ lấy lựa chọn có thật trong driver; không đổi mặc định của hàng in.
  */
-export function cupsPreset(output: string, quality: PrintQuality): { cupsPageSize: string; cupsOptions: string[]; applied: PresetResult } {
-  const q = { fast: /^(draft|fast)/i, normal: /^(normal|standard)/i, high: /^(high|best|fine)/i }[quality]
+export function cupsPreset(output: string, setup: PrintSetup): { cupsPageSize: string; cupsOptions: string[]; applied: PresetResult } {
+  const q = { fast: /^(draft|fast)/i, normal: /^(normal|standard)/i, high: /^(high|best|fine)/i }[setup.quality]
+  const media = { plain: /^(stationery|plain.*)$/i, inkjet: /^(stationery-inkjet|inkjet.*|photographic-matte)$/i, glossy: /^(photographic-glossy|.*gloss.*)$/i }[setup.media]
   const wants: [PresetKey, RegExp, RegExp][] = [
     ['duplex', /^(Duplex|.*Duplex)$/i, /^(None|Off|False|OneSided)$/i],
-    ['media', /^.*MediaType$/i, /^(stationery|plain.*)$/i],
+    ['media', /^.*MediaType$/i, media],
     ['quality', /^.*(PrintQuality|OutputMode)$/i, q]
   ]
   const features = output.split(/\r?\n/).flatMap((l) => {
     const m = /^([^\s/:]+)(?:\/[^:]*)?:\s*(.*)$/.exec(l)
     return m ? [{ key: m[1], values: m[2].trim().split(/\s+/).map((v) => v.replace(/^\*/, '')) }] : []
   })
-  const a4 = features.find((f) => f.key === 'PageSize')?.values.find((v) => /^(iso_)?a4$|^w595h842$/i.test(v))
+  const sizes = features.find((f) => f.key === 'PageSize')?.values ?? []
+  const plain = sizes.find((v) => /^(iso_)?a4$|^w595h842$/i.test(v))
+  const full = sizes.find((v) => /^(iso_)?a4[._-]?(fullbleed|borderless)/i.test(v))
+  const a4 = setup.borderless ? (full ?? plain) : (plain ?? full)
   if (!a4) throw new Error(NO_A4)
-  const applied: PresetResult = { borderless: 'ok' }
+  const applied: PresetResult = { borderless: (a4 === full) === setup.borderless ? 'ok' : 'none' }
   const cupsOptions: string[] = []
   for (const [key, feature, option] of wants) {
     const hit = features.flatMap((f) => (feature.test(f.key) ? f.values.filter((v) => option.test(v)).map((v) => `${f.key}=${v}`) : []))[0]
@@ -147,8 +151,8 @@ export function cupsPreset(output: string, quality: PrintQuality): { cupsPageSiz
   return { cupsPageSize: a4, cupsOptions, applied }
 }
 
-export async function macPreset(printer: string | undefined, quality: PrintQuality): Promise<{ printer?: string } & ReturnType<typeof cupsPreset>> {
-  return { printer, ...cupsPreset(await run('lpoptions', printer ? ['-p', printer, '-l'] : ['-l']), quality) }
+export async function macPreset(printer: string | undefined, setup: PrintSetup): Promise<{ printer?: string } & ReturnType<typeof cupsPreset>> {
+  return { printer, ...cupsPreset(await run('lpoptions', printer ? ['-p', printer, '-l'] : ['-l']), setup) }
 }
 
 /** Mac: liệt kê máy in đang cắm USB (CUPS) và cho biết đã có driver/máy in tương ứng chưa. */

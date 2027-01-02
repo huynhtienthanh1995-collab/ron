@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import type { PresetKey, PresetResult, PresetState, PrintQuality } from '@shared/print-preset'
+import type { PresetKey, PresetResult, PresetState, PrintSetup } from '@shared/print-preset'
 
 /**
  * In ảnh trên Windows bằng PowerShell + System.Drawing (có sẵn trong Windows 10/11).
@@ -342,7 +342,7 @@ try {
 `
 
 /**
- * Đặt nhanh cho in báo A4: giấy thường, không tràn viền, in một mặt, và chất lượng đã chọn.
+ * Cài đặt in báo A4: chất lượng, loại giấy, tràn viền hoặc chừa lề, luôn in một mặt.
  * Làm qua PrintTicket để driver tự ghi vào phần cài đặt riêng của hãng, rồi đọc ngược lại xem driver có nhận không.
  */
 const PRESET_SCRIPT = String.raw`
@@ -357,7 +357,7 @@ function FindOption($caps, $want) {
     $fq = QName $f $f.GetAttribute('name')
     if ($fq[1] -notmatch $want.feature) { continue }
     $opts = @($f.ChildNodes | Where-Object { $_.LocalName -eq 'Option' -and $_.GetAttribute('name') })
-    foreach ($o in $opts) { $q = QName $o $o.GetAttribute('name'); if ($q[1] -eq $want.option) { return @{ f = $fq; o = $q } } }
+    foreach ($n in @($want.option)) { foreach ($o in $opts) { $q = QName $o $o.GetAttribute('name'); if ($q[1] -eq $n) { return @{ f = $fq; o = $q } } } }
     foreach ($o in $opts) { if ((Label $o) -match $want.label) { return @{ f = $fq; o = (QName $o $o.GetAttribute('name')) } } }
   }
   return $null
@@ -407,7 +407,7 @@ try {
   if (-not $ps.IsValid) { throw 'NO_PRINTER' }
   $name = $ps.PrinterName
   $page = $ps.DefaultPageSettings
-  $pick = @($ps.PaperSizes) | Where-Object { [Math]::Abs([Math]::Min($_.Width, $_.Height) - 827) -le 5 -and [Math]::Abs([Math]::Max($_.Width, $_.Height) - 1169) -le 5 } | Sort-Object { [int]($_.PaperName -match 'borderless') } | Select-Object -First 1
+  $pick = @($ps.PaperSizes) | Where-Object { [Math]::Abs([Math]::Min($_.Width, $_.Height) - 827) -le 5 -and [Math]::Abs([Math]::Max($_.Width, $_.Height) - 1169) -le 5 } | Sort-Object { [int](($_.PaperName -match 'borderless|tràn viền') -ne [bool]$a.borderless) } | Select-Object -First 1
   if (-not $pick) { throw 'NO_SIZE' }
   $page.PaperSize = $pick
   Add-Type -Namespace RonBooth -Name Mem -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr h); [DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr GlobalFree(IntPtr h);'
@@ -442,6 +442,8 @@ try {
     foreach ($w in $a.want) {
       if ($res[$w.key] -eq 'ok' -and -not (HasOption $end (FindOption $caps $w))) { $res[$w.key] = 'refused' }
     }
+    # Có hãng làm tràn viền bằng khổ giấy riêng thay vì một mục bật tắt.
+    if ($a.borderless -and $res['borderless'] -eq 'none' -and $pick.PaperName -match 'borderless|tràn viền') { $res['borderless'] = 'ok' }
     Reply @{ ok = $true; printer = $name; paper = $pick.PaperName; devmode = [Convert]::ToBase64String($dev); applied = $res }
   } finally {
     if ($queue) { $queue.Dispose() }
@@ -459,22 +461,31 @@ interface PresetWant {
   key: PresetKey
   /** Tên tính năng và lựa chọn chuẩn trong Print Schema; `label` là nhãn dự phòng khi hãng đặt tên riêng. */
   feature: string
-  option: string
+  option: string[]
   label: string
 }
 
 /** Các mục cần đặt trong driver, theo thứ tự. */
-export function presetWants(quality: PrintQuality): PresetWant[] {
+export function presetWants(s: PrintSetup): PresetWant[] {
   const q = {
-    fast: { option: 'Draft', label: 'draft|fast|eco|nháp|nhanh' },
-    normal: { option: 'Normal', label: '^(normal|standard|thường|bình thường|tiêu chuẩn)' },
-    high: { option: 'High', label: '^(high|best|fine|cao|đẹp|tốt)' }
-  }[quality]
+    fast: { option: ['Draft'], label: 'draft|fast|eco|nháp|nhanh' },
+    normal: { option: ['Normal'], label: '^(normal|standard|thường|bình thường|tiêu chuẩn)' },
+    high: { option: ['High'], label: '^(high|best|fine|cao|đẹp|tốt)' }
+  }[s.quality]
+  const m = {
+    plain: { option: ['Plain'], label: '^(plain|giấy thường)' },
+    inkjet: { option: [], label: 'inkjet|in phun|matte|giấy mờ' },
+    glossy: { option: ['PhotographicGlossy', 'PhotographicHighGloss', 'Photographic'], label: 'gloss|bóng|photo' }
+  }[s.media]
+  const b = s.borderless
+    ? { option: ['Borderless'], label: '^(on|borderless|bật|có|tràn viền)' }
+    : { option: ['None'], label: '^(off|none|tắt|không)' }
+  // Tràn viền đặt sau cùng: nhiều driver chỉ cho bật với một số loại giấy và chất lượng.
   return [
-    { key: 'borderless', feature: '^PageBorderless$', option: 'None', label: '^(off|none|tắt|không)' },
-    { key: 'duplex', feature: '^(Job|Document)Duplex', option: 'OneSided', label: '^(none|off|1|one|không|một)' },
-    { key: 'media', feature: '^PageMediaType$', option: 'Plain', label: '^(plain|giấy thường)' },
-    { key: 'quality', feature: '^PageOutputQuality$', ...q }
+    { key: 'duplex', feature: '^(Job|Document)Duplex', option: ['OneSided'], label: '^(none|off|1|one|không|một)' },
+    { key: 'media', feature: '^PageMediaType$', ...m },
+    { key: 'quality', feature: '^PageOutputQuality$', ...q },
+    { key: 'borderless', feature: '^PageBorderless$', ...b }
   ]
 }
 
@@ -562,16 +573,16 @@ export async function winDriverSetup(opts: { printer?: string; devmode?: string;
   return { printer: r.printer ?? opts.printer ?? '', ...(r.devmode ? { devmode: r.devmode } : {}) }
 }
 
-/** Lấy cài đặt driver cho in báo A4 với chất lượng đã chọn. Không mở bảng, không đổi mặc định của Windows. */
-export async function winPreset(printer: string | undefined, quality: PrintQuality): Promise<{ printer: string; devmode: string; applied: PresetResult }> {
-  const r = await runScript({ printer, want: presetWants(quality) }, 60000, PRESET_SCRIPT)
+/** Lấy cài đặt driver cho in báo A4. Không mở bảng, không đổi mặc định của Windows. */
+export async function winPreset(printer: string | undefined, setup: PrintSetup): Promise<{ printer: string; devmode: string; applied: PresetResult }> {
+  const r = await runScript({ printer, borderless: setup.borderless, want: presetWants(setup) }, 60000, PRESET_SCRIPT)
   if (!r.devmode) throw new Error('Driver không trả về cài đặt')
   return { printer: r.printer ?? printer ?? '', devmode: r.devmode, applied: r.applied ?? {} }
 }
 
 /** Chỉ thử phần đọc và ghi Print Schema (dùng khi kiểm thử). */
-export async function presetXml(caps: string, ticket: string, quality: PrintQuality): Promise<{ applied: PresetResult; xml: string }> {
-  const r = await runScript({ mode: 'schema', caps, ticket, want: presetWants(quality) }, 30000, PRESET_SCRIPT)
+export async function presetXml(caps: string, ticket: string, setup: PrintSetup): Promise<{ applied: PresetResult; xml: string }> {
+  const r = await runScript({ mode: 'schema', caps, ticket, want: presetWants(setup) }, 30000, PRESET_SCRIPT)
   return { applied: r.applied ?? {}, xml: r.xml ?? '' }
 }
 

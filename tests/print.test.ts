@@ -43,19 +43,22 @@ PageSize/Media Size: 4x6 4x6.Fullbleed *A4 A4.Fullbleed A5 A6 Custom.WIDTHxHEIGH
 MediaType/MediaType: stationery photographic-glossy stationery-inkjet com.brother-bp71 *any`
 
   it('đặt nhanh in báo cho Brother T530DW', () => {
-    const r = cupsPreset(T530, 'fast')
+    const r = cupsPreset(T530, { quality: 'fast', media: 'plain', borderless: false })
     expect(r.cupsPageSize).toBe('A4')
     expect(r.cupsOptions).toEqual(['Duplex=None', 'MediaType=stationery', 'cupsPrintQuality=Draft'])
     expect(r.applied).toEqual({ borderless: 'ok', duplex: 'ok', media: 'ok', quality: 'ok' })
-    expect(cupsPreset(T530, 'high').cupsOptions[2]).toBe('cupsPrintQuality=High')
+    const photo = cupsPreset(T530, { quality: 'high', media: 'glossy', borderless: true })
+    expect(photo.cupsPageSize).toBe('A4.Fullbleed')
+    expect(photo.cupsOptions).toEqual(['Duplex=None', 'MediaType=photographic-glossy', 'cupsPrintQuality=High'])
+    expect(cupsPreset(T530, { quality: 'normal', media: 'inkjet', borderless: false }).cupsOptions[1]).toBe('MediaType=stationery-inkjet')
     expect(lpArgs({ imageFile: '/tmp/d.jpg', orientation: 'portrait', copies: 1, inches: paperInches('A4'), ...r })).toEqual([
       '-n', '1', '-o', 'fit-to-page', '-o', 'PageSize=A4', '-o', 'Duplex=None', '-o', 'MediaType=stationery', '-o', 'cupsPrintQuality=Draft', '--', '/tmp/d.jpg'
     ])
   })
 
   it('đặt nhanh: mục driver không có thì báo, không có khổ A4 thì lỗi', () => {
-    expect(cupsPreset('PageSize/Media Size: *A4', 'normal')).toMatchObject({ cupsOptions: [], applied: { quality: 'none', media: 'none', duplex: 'none' } })
-    expect(() => cupsPreset('PageSize/Media Size: *w288h432', 'fast')).toThrow('không có khổ A4')
+    expect(cupsPreset('PageSize/Media Size: *A4', { quality: 'normal', media: 'plain', borderless: true })).toMatchObject({ cupsOptions: [], cupsPageSize: 'A4', applied: { borderless: 'none', quality: 'none', media: 'none', duplex: 'none' } })
+    expect(() => cupsPreset('PageSize/Media Size: *w288h432', { quality: 'fast', media: 'plain', borderless: false })).toThrow('không có khổ A4')
   })
 })
 

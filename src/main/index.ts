@@ -26,7 +26,7 @@ import { DEFAULT_SERVER, issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, macPreset, printImage } from './print'
 import { winDriverSetup, winPreset } from './print-win'
-import type { PrintQuality } from '@shared/print-preset'
+import type { PrintSetup } from '@shared/print-preset'
 import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
@@ -564,12 +564,12 @@ function registerIpc(): void {
   })
 
   // Máy in
-  ipcMain.handle(IPC.printerPreset, async (_e, name: string | undefined, quality: PrintQuality) => {
+  ipcMain.handle(IPC.printerPreset, async (_e, name: string | undefined, setup: PrintSetup) => {
     const printer = name || store.getSettings().printer.name
     try {
-      if (process.platform === 'darwin') return await macPreset(printer, quality)
+      if (process.platform === 'darwin') return await macPreset(printer, setup)
       if (process.platform !== 'win32') return { error: 'Chỉ dùng được trên Windows và Mac' }
-      return await winPreset(printer, quality)
+      return await winPreset(printer, setup)
     } catch (e) {
       return { error: (e as Error).message }
     }

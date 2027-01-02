@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { presetNote } from '../src/shared/print-preset'
+import { appliedSetup, presetNote, type PrintMedia, type PrintQuality, type PrintSetup } from '../src/shared/print-preset'
 import { describeWinPaper, findCutOption, listWinPapers, parseReply, presetWants, presetXml, printWindows, winDriverSetup, winPreset } from '../src/main/print-win'
 
 describe('in trên Windows', () => {
@@ -17,17 +17,20 @@ describe('in trên Windows', () => {
 })
 
 describe('đặt nhanh cho in báo A4', () => {
-  it('chọn đúng chất lượng, luôn giấy thường và tắt tràn viền', () => {
-    const opt = (q: 'fast' | 'normal' | 'high'): string[] => presetWants(q).map((w) => w.option)
-    expect(opt('fast')).toEqual(['None', 'OneSided', 'Plain', 'Draft'])
-    expect(opt('normal')[3]).toBe('Normal')
-    expect(opt('high')[3]).toBe('High')
+  const set = (quality: PrintQuality, media: PrintMedia = 'plain', borderless = false): PrintSetup => ({ quality, media, borderless })
+  it('chọn đúng chất lượng, loại giấy, viền; tràn viền đặt sau cùng', () => {
+    const opt = (s: PrintSetup): string[][] => presetWants(s).map((w) => w.option)
+    expect(opt(set('fast'))).toEqual([['OneSided'], ['Plain'], ['Draft'], ['None']])
+    expect(opt(set('high', 'glossy', true)).slice(2)).toEqual([['High'], ['Borderless']])
+    expect(presetWants(set('fast')).at(-1)?.key).toBe('borderless')
   })
   it('không nhận là xong khi driver chưa xác nhận', () => {
-    expect(presetNote('fast', { quality: 'ok', media: 'ok', borderless: 'ok', duplex: 'ok' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, tắt tràn viền, in một mặt.')
-    expect(presetNote('normal', { quality: 'refused', media: 'ok' })).toContain('Chưa xác nhận được: chất lượng Thường, tắt tràn viền, in một mặt')
-    expect(presetNote('high', {})).toContain('Driver không nhận mục nào')
-    expect(presetNote('fast', { quality: 'ok', media: 'ok', borderless: 'ok', duplex: 'none' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, tắt tràn viền. Driver không có mục in hai mặt.')
+    const ok = { quality: 'ok', media: 'ok', borderless: 'ok' } as const
+    expect(presetNote(set('fast'), { ...ok, duplex: 'ok' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, chừa lề trắng, in một mặt.')
+    expect(presetNote(set('fast'), { ...ok, duplex: 'none' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, chừa lề trắng. Driver không có mục in hai mặt.')
+    expect(presetNote(set('normal', 'plain', true), { quality: 'refused', media: 'ok' })).toContain('Chưa xác nhận được: chất lượng Thường, in tràn viền, in một mặt')
+    expect(presetNote(set('high'), {})).toContain('Driver không nhận mục nào')
+    expect(appliedSetup(set('fast', 'glossy', true), { quality: 'ok', media: 'ok', borderless: 'refused' })).toEqual({ quality: 'fast', media: 'glossy' })
   })
 })
 
@@ -143,13 +146,22 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
   <psf:Feature name="psk:PageOutputQuality"><psf:Option name="ns0:Q1"><psf:Property name="psk:DisplayName"><psf:Value>Fast</psf:Value></psf:Property></psf:Option><psf:Option name="psk:Normal"/></psf:Feature>
 </psf:PrintCapabilities>`
     const ticket = `<psf:PrintTicket ${ns}><psf:Feature name="psk:PageOrientation"><psf:Option name="psk:Portrait"/></psf:Feature><psf:Feature name="psk:PageMediaType"><psf:Option name="psk:Photographic"/></psf:Feature></psf:PrintTicket>`
-    const r = await presetXml(caps, ticket, 'fast')
+    const r = await presetXml(caps, ticket, { quality: 'fast', media: 'plain', borderless: false })
     expect(r.applied).toEqual({ borderless: 'none', duplex: 'none', media: 'ok', quality: 'ok' })
     expect(r.xml).toContain('psk:Plain')
     expect(r.xml).toContain(':Q1')
     expect(r.xml).toContain('psk:Portrait')
     expect(r.xml).not.toContain('Photographic')
-  }, 30000)
+    const caps2 = `<psf:PrintCapabilities ${ns} xmlns:ns0="http://vidu/driver">
+  <psf:Feature name="psk:PageMediaType"><psf:Option name="psk:Plain"/><psf:Option name="ns0:M2"><psf:Property name="psk:DisplayName"><psf:Value>Inkjet Paper</psf:Value></psf:Property></psf:Option><psf:Option name="ns0:M3"><psf:Property name="psk:DisplayName"><psf:Value>Other Glossy</psf:Value></psf:Property></psf:Option></psf:Feature>
+  <psf:Feature name="psk:PageBorderless"><psf:Option name="psk:Borderless"/><psf:Option name="psk:None"/></psf:Feature>
+</psf:PrintCapabilities>`
+    const g = await presetXml(caps2, ticket, { quality: 'high', media: 'glossy', borderless: true })
+    expect(g.applied).toEqual({ borderless: 'ok', duplex: 'none', media: 'ok', quality: 'none' })
+    expect(g.xml).toContain(':M3')
+    expect(g.xml).toContain('psk:Borderless')
+    expect((await presetXml(caps2, ticket, { quality: 'high', media: 'inkjet', borderless: false })).xml).toContain(':M2')
+  }, 60000)
 
   it('đặt nhanh: cài đặt trả về in được ra A4', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-preset-'))
@@ -159,7 +171,7 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
       '-Command',
       "Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap 2480,3508; $b.Save($env:RB_JPG, [Drawing.Imaging.ImageFormat]::Jpeg)"
     ], { env: { ...process.env, RB_JPG: jpg } })
-    const r = await winPreset(printer, 'normal')
+    const r = await winPreset(printer, { quality: 'normal', media: 'plain', borderless: false })
     expect(r.printer).toBe(printer)
     const done = await printWindows({ file: jpg, printer, inches: [210 / 25.4, 297 / 25.4], copies: 1, strip: false, mustFit: true, devmode: r.devmode, printToFile: path.join(dir, '1.pdf') })
     expect(done).toMatchObject({ paper: 'A4', landscape: false, cut: 'driver' })
