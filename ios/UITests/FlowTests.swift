@@ -51,6 +51,19 @@ final class FlowTests: XCTestCase {
     type(app.textFields["Tên đăng nhập"], "admin")
     type(app.secureTextFields["Mật khẩu"], "admin12345")
     tap("Đăng nhập")
+    later(8)
+  }
+
+  /// iOS 26 hỏi lưu mật khẩu sau khi đăng nhập, hộp hỏi che mất nút của app: bấm để sau như người dùng.
+  func later(_ seconds: Double) {
+    let end = Date() + seconds, home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    repeat {
+      for b in [app.buttons["Not Now"].firstMatch, home.buttons["Not Now"].firstMatch] where b.exists {
+        b.tap()
+        return
+      }
+      Thread.sleep(forTimeInterval: 0.5)
+    } while end.timeIntervalSinceNow > 0
   }
 
   /// Đăng nhập rồi tạo sự kiện mới, dừng ở tab Chụp.
@@ -58,6 +71,7 @@ final class FlowTests: XCTestCase {
     signIn()
     tap("Tạo sự kiện mới")
     type(app.textFields["Tên sự kiện"], title)
+    later(0)
     photo("tao-su-kien")
     app.buttons["Tạo sự kiện"].firstMatch.tap()
     see("Sẵn sàng")
