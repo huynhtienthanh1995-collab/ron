@@ -50,7 +50,9 @@ async function noiBo(app) {
   const group = groups.find((x) => x.attributes.isInternalGroup)
     ?? (await create('betaGroups', { name: 'Nội bộ', isInternalGroup: true, hasAccessToAllBuilds: true, feedbackEnabled: true }, { app: ['apps', app.id] })).data
   // Chủ tài khoản thêm nhân viên cần gấp vào Users and Access với quyền Marketing. Nhận lời mời xong mới vào nhóm được.
-  const users = (await call('GET', '/v1/users?filter[roles]=ACCOUNT_HOLDER,MARKETING&limit=200')).data.map((x) => x.attributes)
+  const all = (await call('GET', '/v1/users?limit=200')).data.map((x) => x.attributes)
+  const users = all.filter((x) => x.roles?.some((r) => r === 'ACCOUNT_HOLDER' || r === 'MARKETING'))
+  console.log(`Nhóm nội bộ: App Store Connect có ${all.length} người: ${all.map((x) => x.roles?.join('+')).join(', ')}`)
   const key = (x) => x.toLowerCase()
   const inside = new Set((await call('GET', `/v1/betaGroups/${group.id}/betaTesters?limit=200`)).data.map((x) => key(x.attributes.email ?? '')))
   let added = 0
