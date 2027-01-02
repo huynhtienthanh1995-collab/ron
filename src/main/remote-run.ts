@@ -56,6 +56,13 @@ export function printerTarget(p: Settings['printer'], paper: PaperKind): Printer
   return { name: p.name, cupsPageSize: p.cupsPageSize, devmode: paper === '2x6' ? undefined : p.devmode }
 }
 
+/** Các máy in cùng nhận khung A4. Có từ hai máy khác nhau trở lên thì app chia tờ cho các máy. */
+export function a4Printers(p: Settings['printer']): PrinterChoice[] {
+  const first = printerTarget(p, 'A4')
+  const second = p.a4Second
+  return p.sizes?.A4?.name && second?.name && second.name !== first.name ? [first, second] : [first]
+}
+
 /** Phần cài đặt cần lưu khi đổi máy in của một khổ khung. */
 export function withPrinter(p: Settings['printer'], paper: PaperKind, v: PrinterChoice): Settings['printer'] {
   if (paper === '4x6') return { ...p, ...{ name: v.name, cupsPageSize: v.cupsPageSize, devmode: v.devmode } }

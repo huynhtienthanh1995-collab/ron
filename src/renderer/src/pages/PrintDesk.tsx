@@ -37,6 +37,8 @@ interface Job {
   copies: number
   state: 'wait' | 'run' | 'ok' | 'bad'
   error?: string
+  /** In ở máy nào, khi chia cho hai máy in A4. */
+  note?: string
   /** Đã ghép và lưu, chỉ còn lệnh in: in lại thì không tạo thêm lượt mới. */
   rec?: SessionRecord
 }
@@ -339,7 +341,7 @@ function Desk({
         patch(job.key, { rec })
       }
       const r = await window.ronbooth.printer.print({ sessionId: rec.id, eventId: rec.eventId, copies: job.copies })
-      patch(job.key, r.ok ? { state: 'ok' } : { state: 'bad', error: r.error })
+      patch(job.key, r.ok ? { state: 'ok', note: r.note } : { state: 'bad', error: r.error })
     } catch (e) {
       patch(job.key, { state: 'bad', error: friendlyError(e) })
     }
@@ -464,7 +466,7 @@ function Desk({
                     {j.shots.map((s) => s.name || timeOf(s.at)).join(', ')}
                     {j.copies > 1 ? ` (${j.copies} bản)` : ''}
                   </span>
-                  <b>{{ wait: 'Đang chờ', run: 'Đang in…', ok: 'Đã gửi máy in', bad: j.error ?? 'Lỗi' }[j.state]}</b>
+                  <b>{{ wait: 'Đang chờ', run: 'Đang in…', ok: j.note ?? 'Đã gửi máy in', bad: j.error ?? 'Lỗi' }[j.state]}</b>
                   {j.state === 'bad' && (
                     <div className="row">
                       <button onClick={() => retry(j)}>In lại</button>

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { appliedSetup, presetNote, type PrintMedia, type PrintQuality, type PrintSetup } from '../src/shared/print-preset'
-import { describeWinPaper, findCutOption, listWinPapers, parseReply, presetCommandLength, presetWants, presetXml, printWindows, winDriverSetup, winPreset } from '../src/main/print-win'
+import { describeWinPaper, findCutOption, listWinPapers, parseReply, presetCommandLength, presetWants, presetXml, printWindows, winDriverSetup, winPreset, winQueues } from '../src/main/print-win'
 
 describe('in trên Windows', () => {
   it('đọc phản hồi của PowerShell, bỏ dòng lạ', () => {
@@ -198,6 +198,12 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
     const done = await printWindows({ file: jpg, printer, inches: [210 / 25.4, 297 / 25.4], copies: 1, strip: false, mustFit: true, devmode: r.devmode, printToFile: path.join(dir, '1.pdf') })
     expect(done).toMatchObject({ paper: 'A4', landscape: false, cut: 'driver' })
   }, 90000)
+
+  it('đọc hàng chờ: máy rảnh không có lỗi, máy không có thì báo', async () => {
+    const q = await winQueues([printer, 'Không có'])
+    expect(q[printer]).toEqual({ jobs: [] })
+    expect(q['Không có'].problem).toContain('không thấy')
+  }, 30000)
 
   it('báo lỗi rõ khi không có máy in', async () => {
     await expect(printWindows({ file: 'x', printer: 'Không có', inches: [4, 6], copies: 1 })).rejects.toThrow('Không thấy máy in')

@@ -3,7 +3,8 @@ import type { BrowserWindow } from 'electron'
 import type { Orientation } from '@shared/types'
 import { paperOf } from '@shared/layout'
 import type { PresetKey, PresetResult, PrintSetup } from '@shared/print-preset'
-import { listWinPapers, NO_A4, printWindows, type CutState } from './print-win'
+import { listWinPapers, NO_A4, printWindows, winQueues, type CutState } from './print-win'
+import { parseCupsState, type QueueState } from './print-pool'
 
 export interface PrintJob {
   imageFile: string
@@ -64,6 +65,23 @@ function run(cmd: string, args: string[]): Promise<string> {
       err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout)
     )
   )
+}
+
+/** Hàng chờ và lỗi của các máy in (Windows, Mac). */
+export async function printerQueues(names: string[]): Promise<Record<string, QueueState>> {
+  if (process.platform === 'win32') return winQueues(names)
+  const out: Record<string, QueueState> = {}
+  await Promise.all(
+    names.map(async (n) => {
+      try {
+        const [jobs, options] = await Promise.all([run('lpstat', ['-o', n]), run('lpoptions', ['-p', n])])
+        out[n] = parseCupsState(jobs, options, n)
+      } catch {
+        out[n] = { jobs: [], problem: 'không thấy máy in trong máy Mac' }
+      }
+    })
+  )
+  return out
 }
 
 /** Tham số cho lệnh lp: in ảnh vừa khít khổ giấy, chọn khổ CUPS nếu có (vd. khổ cắt đôi của DNP). */

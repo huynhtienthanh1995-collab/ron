@@ -42,6 +42,12 @@ Trên Windows, app đọc lại và báo mục nào driver đã nhận; mục ch
 Trên Mac, app lấy các lựa chọn có trong driver (T530DW qua AirPrint: `cupsPrintQuality`, `MediaType`, `Duplex=None`, khổ `A4` hoặc `A4.Fullbleed`) và gửi kèm từng lệnh in, không đổi mặc định của máy in. Hàng in T530DW trên Mac thường để sẵn in hai mặt, nên chọn một mục để chắc chắn in một mặt.
 Cài đặt này không dùng cho khung đã chọn **Máy in riêng** khác với máy ở ô này.
 
+### In song song hai máy A4
+
+Chọn máy thứ nhất ở **Máy in khổ A4**, máy còn lại ở **Máy in A4 thứ 2** (ô này hiện ra sau khi chọn máy thứ nhất). Mỗi máy giữ chất lượng, loại giấy và viền riêng; căn chỉnh khi in dùng chung.
+Mỗi tờ là một lệnh in riêng, gửi ra máy ít việc nhất; hai máy cùng rảnh thì luân phiên. Máy tắt, hết giấy, kẹt giấy, hoặc có lệnh in đứng yên quá 4 phút thì tờ mới sang máy kia. Tờ đã nằm trong hàng chờ của máy lỗi không tự chuyển (để không in trùng), nó in tiếp khi máy được sửa.
+Màn hình khách báo ảnh in ở máy nào. Khung đã chọn **Máy in riêng** thì chỉ in ra máy đó.
+
 DCP-T226 chỉ nối bằng cáp USB; trang của Brother có mục cho cả Windows và macOS.
 DCP-T236 chỉ có driver Windows và Linux trên trang của Brother, không liệt kê macOS. DCP-T530DW có cả Windows và macOS.
 

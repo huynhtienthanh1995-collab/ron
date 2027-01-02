@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import type { QueueState } from './print-pool'
 import type { PresetKey, PresetAlt, PresetReply, PresetResult, PresetState, PrintMedia, PrintQuality, PrintSetup } from '@shared/print-preset'
 
 /**
@@ -523,6 +524,50 @@ try {
 }
 `
 
+/** Đọc hàng chờ và lỗi của các máy in, để chia tờ cho máy rảnh. */
+const QUEUE_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+try {
+  $a = $env:RONBOOTH_PRINT | ConvertFrom-Json
+  Add-Type -AssemblyName System.Printing
+  $server = New-Object System.Printing.LocalPrintServer
+  $out = @{}
+  foreach ($n in $a.names) {
+    try {
+      $q = $server.GetPrintQueue($n)
+      $q.Refresh()
+      $why = $null
+      $ids = @()
+      foreach ($j in @($q.GetPrintJobInfoCollection())) {
+        if (-not $j -or $j.IsDeleted -or $j.IsPrinted -or $j.IsCompleted) { continue }
+        $ids += [int]$j.JobIdentifier
+        if ($j.IsPaperOut) { $why = 'hết giấy' } elseif ($j.IsOffline) { $why = 'máy tắt hoặc mất kết nối' } elseif (-not $why -and ($j.IsInError -or $j.IsBlocked -or $j.IsUserInterventionRequired)) { $why = 'lệnh in bị lỗi' }
+      }
+      if ($q.IsPaused) { $why = 'hàng in đang tạm dừng' }
+      elseif ($q.IsOutOfPaper) { $why = 'hết giấy' }
+      elseif ($q.IsPaperJammed) { $why = 'kẹt giấy' }
+      elseif ($q.IsDoorOpened) { $why = 'nắp đang mở' }
+      elseif ($q.IsOffline -or $q.IsWorkOfflineEnabled -or $q.IsNotAvailable) { $why = 'máy tắt hoặc mất kết nối' }
+      elseif (-not $why -and ($q.HasPaperProblem -or $q.IsInError -or $q.NeedUserIntervention)) { $why = 'máy đang báo lỗi' }
+      $s = @{ jobs = @($ids | Sort-Object | ForEach-Object { [string]$_ }) }
+      if ($why) { $s.problem = $why }
+      $out[$n] = $s
+      $q.Dispose()
+    } catch { $out[$n] = @{ jobs = @(); problem = 'không thấy máy in trong Windows' } }
+  }
+  [Console]::Out.WriteLine('RB:' + (ConvertTo-Json -InputObject @{ ok = $true; queues = $out } -Compress -Depth 5))
+} catch {
+  [Console]::Out.WriteLine('RB:' + (ConvertTo-Json -InputObject @{ ok = $false; error = $_.Exception.Message } -Compress))
+  exit 1
+}
+`
+
+export async function winQueues(names: string[]): Promise<Record<string, QueueState>> {
+  return (await runScript({ names }, 10000, QUEUE_SCRIPT)).queues ?? {}
+}
+
 interface PresetWant {
   key: PresetKey
   /** Tên tính năng và lựa chọn chuẩn trong Print Schema; `label` là nhãn dự phòng khi hãng đặt tên riêng. */
@@ -583,6 +628,7 @@ interface Reply {
   alts?: PresetAlt[]
   driver?: string
   info?: string
+  queues?: Record<string, QueueState>
 }
 
 const nowOf = (r: Reply): Partial<PrintSetup> => {

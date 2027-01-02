@@ -21,10 +21,11 @@ import { addPrinted } from '@shared/event-stats'
 import { EventCounter } from './event-counter'
 import { removeSessions, type Removed } from './remove-sessions'
 import { RemoteClient } from './remote'
-import { noteError, printerTarget, RemoteRunner } from './remote-run'
+import { a4Printers, noteError, printerTarget, RemoteRunner } from './remote-run'
 import { DEFAULT_SERVER, issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
-import { listPageSizes, listPrinters, listUsbPrinters, macPreset, printImage } from './print'
+import { listPageSizes, listPrinters, listUsbPrinters, macPreset, printerQueues, printImage } from './print'
+import { poolNote, PrintPool } from './print-pool'
 import { winDriverSetup, winPreset } from './print-win'
 import { DEFAULT_SETUP, type PrintSetup } from '@shared/print-preset'
 import { adjustedFile } from './print-adjust'
@@ -40,6 +41,7 @@ let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
 const counter = new EventCounter(store)
 let updater: Updater
+const pool = new PrintPool(printerQueues)
 const license = new License(path.join(app.getPath('userData'), 'license.json'))
 const NOT_LICENSED = 'Hết thời gian dùng thử. Vào Admin > Bản quyền để nhập key.'
 function requireLicense(): void {
@@ -608,23 +610,43 @@ function registerIpc(): void {
     const paper = tpl?.paper ?? '4x6'
     const dest = printerTarget(s.printer, paper)
     const ownPrinter = input.printerName || tpl?.printerName
+    const count = (n: number): number | undefined => {
+      const updated = store.addPrints(ev.id, n)
+      store.patchSession(ev.id, rec.id, (r) => addPrinted(r, n, Date.now()))
+      return updated?.printCount
+    }
     try {
-      const r = await printImage({
+      const job = {
         imageFile: adjustedFile(rec.compositeFile, paper === '2x6', paperInches(paper)[0], s.printer.adjust?.[paper]),
-        orientation: tpl?.orientation ?? rec.plain ?? 'portrait',
+        orientation: tpl?.orientation ?? rec.plain ?? ('portrait' as const),
+        inches: paperInches(paper),
+        strip: paper === '2x6'
+      }
+      // Khung A4 không gán máy riêng: chia tờ cho hai máy in A4, mỗi máy dùng cài đặt driver của nó.
+      const pair = paper === 'A4' && !ownPrinter ? a4Printers(s.printer) : []
+      if (pair.length > 1) {
+        const r = await pool.print(pair.map((x) => x.name!), copies, async (name) => {
+          const c = pair.find((x) => x.name === name)!
+          await printImage({ ...job, copies: 1, printerName: name, cupsPageSize: (name === dest.name && tpl?.cupsPageSize) || c.cupsPageSize, devmode: c.devmode, cupsOptions: c.cupsOptions })
+        })
+        const sent = Object.values(r.sent).reduce((x, y) => x + y, 0)
+        const note = poolNote(r)
+        if (note.staff) noteError(note.staff)
+        const printCount = sent ? count(sent) : ev.printCount
+        if (r.error) return { ok: false, printCount, error: sent ? `Chỉ gửi được ${sent}/${copies} tờ. ${r.error}` : r.error }
+        return { ok: true, printCount, note: note.guest }
+      }
+      const r = await printImage({
+        ...job,
         copies,
         printerName: ownPrinter || dest.name,
         cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.cupsPageSize),
-        inches: paperInches(paper),
-        strip: paper === '2x6',
         // Cài đặt driver chỉ đúng cho máy in đã lưu.
         devmode: ownPrinter && ownPrinter !== dest.name ? undefined : dest.devmode,
         cupsOptions: ownPrinter && ownPrinter !== dest.name ? undefined : dest.cupsOptions
       })
       if (paper === '2x6') logCut(ownPrinter || dest.name, r)
-      const updated = store.addPrints(ev.id, copies)
-      store.patchSession(ev.id, rec.id, (r) => addPrinted(r, copies, Date.now()))
-      return { ok: true, printCount: updated?.printCount }
+      return { ok: true, printCount: count(copies) }
     } catch (e) {
       noteError(`In lỗi: ${(e as Error).message}`)
       return { ok: false, error: (e as Error).message }

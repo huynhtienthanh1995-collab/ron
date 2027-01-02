@@ -900,6 +900,18 @@ function PrinterTab(): React.JSX.Element {
             {...adjust(k)}
           />
         ))}
+        {s.printer.sizes?.A4?.name && (
+          <PrinterBox
+            title="Máy in A4 thứ 2"
+            sub="In song song: app chia tờ A4 cho máy đang rảnh, máy lỗi thì chuyển sang máy kia. Căn chỉnh khi in dùng chung cho cả hai máy."
+            printers={printers.filter((p) => p.name !== s.printer.sizes?.A4?.name)}
+            value={s.printer.a4Second ?? {}}
+            onChange={(v) => void save({ printer: { ...s.printer, a4Second: v.name ? v : undefined } })}
+            emptyLabel="Không dùng (chỉ in một máy)"
+            inches={paperInches('A4')}
+            {...adjust('A4')}
+          />
+        )}
       </div>
       <p className="hint">
         Khung dải 2x6 tự in ra máy in thứ 2, khung 4x6 ra máy in chính. Có thể là cùng một máy DNP:

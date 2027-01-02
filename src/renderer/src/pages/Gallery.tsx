@@ -215,7 +215,7 @@ function Detail({
       });
       setMsg(
         r.ok
-          ? "Ảnh đang được in, vui lòng chờ ở khay máy in"
+          ? (r.note ?? "Ảnh đang được in, vui lòng chờ ở khay máy in")
           : `Không in được: ${r.error}`,
       );
     } finally {
