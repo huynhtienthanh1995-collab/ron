@@ -49,7 +49,7 @@ export const altLabel = (x: PresetAlt): string => `${MEDIA_LABEL[x.media]}, ch�
 function borderlessNote(want: Partial<PrintSetup>, r: PresetReply, mac: boolean): string {
   if (mac) return 'Driver trên Mac không có khổ A4 tràn viền, nên vẫn chừa lề trắng.'
   const cur = want.media && want.quality ? ` với ${altLabel({ media: want.media, quality: want.quality })}` : ''
-  if (r.alts?.length) return `Máy in không cho in tràn viền${cur}, nên vẫn chừa lề trắng. Chọn một cách bên dưới, đúng với giấy đang để trong khay.`
+  if (r.alts?.length) return `Máy in không cho in tràn viền${cur}, nên vẫn chừa lề trắng. Chọn một cách trong các nút ở trên, đúng với giấy đang để trong khay.`
   const generic = /ipp|class driver|microsoft/i.test(r.driver ?? '') ? ` Máy đang dùng driver chung "${r.driver}": nên cài driver của hãng ở cuối trang này.` : ''
   return `App không tự bật được tràn viền với driver này, nên vẫn chừa lề trắng. Bấm Cài đặt driver…, chọn khổ A4, bật Borderless rồi bấm OK. Ô Borderless bị mờ thì đổi loại giấy hoặc chất lượng trong bảng đó.${generic}`
 }
