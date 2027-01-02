@@ -1,14 +1,18 @@
-// Hỏi App Store Connect trước khi tải app lên: đăng ký mã gói nếu chưa có, và báo rõ khi app chưa được tạo.
-// Dùng: ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY=… node ios/test/testflight.mjs kiem
+// Việc với App Store Connect, cần ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY trong biến môi trường.
+//   kiem: trước khi tải lên. Đăng ký mã gói nếu chưa có, báo rõ khi app chưa được tạo.
+//   phat <số>: sau khi tải lên. Chờ Apple xử lý bản đó, đưa vào nhóm có link chung rồi gửi duyệt.
+// Kho mã và nhật ký chạy ai cũng xem được: không in link cài, tên, email hay số điện thoại.
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 
 const { ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_KEY: key } = process.env
 const BUNDLE = 'com.ronentertainment.mayanh'
+const GROUP = 'Nhân viên'
 
 const b64 = (x) => Buffer.from(JSON.stringify(x)).toString('base64url')
 function token() {
   const now = Math.floor(Date.now() / 1000)
-  const head = `${b64({ alg: 'ES256', kid, typ: 'JWT' })}.${b64({ iss, iat: now, exp: now + 600, aud: 'appstoreconnect-v1' })}`
+  const head = `${b64({ alg: 'ES256', kid: kid.trim(), typ: 'JWT' })}.${b64({ iss: iss.trim(), iat: now, exp: now + 600, aud: 'appstoreconnect-v1' })}`
   return `${head}.${crypto.sign('sha256', Buffer.from(head), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`
 }
 
@@ -23,20 +27,61 @@ async function call(method, path, body) {
   return j
 }
 
+const create = (type, attributes, links = {}) =>
+  call('POST', `/v1/${type}`, { data: { type, attributes, relationships: Object.fromEntries(Object.entries(links).map(([k, [t, id]]) => [k, { data: { type: t, id } }])) } })
+
+const find = async () => (await call('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data.find((x) => x.attributes.bundleId === BUNDLE)
+
 async function kiem() {
   const ids = (await call('GET', `/v1/bundleIds?filter[identifier]=${BUNDLE}&limit=200`)).data
   if (!ids.some((x) => x.attributes.identifier === BUNDLE)) {
-    await call('POST', '/v1/bundleIds', { data: { type: 'bundleIds', attributes: { identifier: BUNDLE, name: 'RonBooth May anh', platform: 'IOS' } } })
+    await create('bundleIds', { identifier: BUNDLE, name: 'RonBooth May anh', platform: 'IOS' })
     console.log(`Đã đăng ký mã gói ${BUNDLE}.`)
   }
-  const app = (await call('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data.find((x) => x.attributes.bundleId === BUNDLE)
-  if (!app) throw new Error(`Chưa có app trong App Store Connect. Vào Apps > dấu + > New App, chọn mã gói ${BUNDLE}, rồi chạy lại.`)
-  console.log(`App: ${app.attributes.name}`)
+  if (!(await find())) throw new Error(`Chưa có app trong App Store Connect. Vào Apps, dấu +, New App, chọn mã gói ${BUNDLE}, rồi chạy lại.`)
+  console.log('Khoá dùng được, app đã có.')
 }
 
+async function phat(number) {
+  const app = await find()
+  let build
+  for (let i = 0; i < 60; i++) {
+    build = (await call('GET', `/v1/builds?filter[app]=${app.id}&filter[version]=${number}&limit=1`)).data[0]
+    const state = build?.attributes.processingState
+    if (state === 'VALID') break
+    if (state === 'FAILED' || state === 'INVALID') throw new Error(`Apple không nhận bản ${number}: ${state}. Xem email của Apple.`)
+    await new Promise((ok) => setTimeout(ok, 30_000))
+  }
+  if (build?.attributes.processingState !== 'VALID') throw new Error(`Apple chưa xử lý xong bản ${number} sau 30 phút. Chạy lại bước này sau.`)
+
+  const { moi: whatsNew } = JSON.parse(fs.readFileSync(new URL('../phat-hanh.json', import.meta.url), 'utf8'))
+  const notes = (await call('GET', `/v1/builds/${build.id}/betaBuildLocalizations`)).data
+  for (const n of notes) await call('PATCH', `/v1/betaBuildLocalizations/${n.id}`, { data: { type: 'betaBuildLocalizations', id: n.id, attributes: { whatsNew } } })
+  if (!notes.length) await create('betaBuildLocalizations', { locale: 'vi', whatsNew }, { build: ['builds', build.id] })
+
+  // Thông tin cho người duyệt của Apple do chủ tài khoản tự điền ở mục Test Information.
+  const d = (await call('GET', `/v1/apps/${app.id}/betaAppReviewDetail`)).data?.attributes ?? {}
+  const about = (await call('GET', `/v1/apps/${app.id}/betaAppLocalizations`)).data
+  const need = { contactFirstName: 'tên', contactLastName: 'họ', contactPhone: 'số điện thoại', contactEmail: 'email liên hệ', demoAccountName: 'tài khoản thử', demoAccountPassword: 'mật khẩu thử' }
+  const lack = Object.entries(need).filter(([k]) => !d[k]).map(([, v]) => v)
+  if (!about.some((x) => x.attributes.description)) lack.push('mô tả bản thử')
+  if (!about.some((x) => x.attributes.feedbackEmail)) lack.push('email nhận góp ý')
+  if (lack.length) throw new Error(`Bản ${number} đã lên. Chưa gửi duyệt được vì mục TestFlight, Test Information còn thiếu: ${lack.join(', ')}.`)
+
+  const groups = (await call('GET', `/v1/apps/${app.id}/betaGroups?limit=200`)).data
+  const group = groups.find((x) => x.attributes.name === GROUP && !x.attributes.isInternalGroup)
+    ?? (await create('betaGroups', { name: GROUP, publicLinkEnabled: true, publicLinkLimitEnabled: true, publicLinkLimit: 200, feedbackEnabled: true }, { app: ['apps', app.id] })).data
+  await call('POST', `/v1/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] })
+  const asked = (await call('GET', `/v1/betaAppReviewSubmissions?filter[build]=${build.id}`)).data[0]
+  const sent = asked ?? (await create('betaAppReviewSubmissions', {}, { build: ['builds', build.id] })).data
+  console.log(`Bản ${number} đã vào nhóm ${GROUP}. Apple: ${sent.attributes.betaReviewState}.`)
+}
+
+const [what, number] = process.argv.slice(2)
 try {
-  if (process.argv[2] !== 'kiem') throw new Error('Dùng: node ios/test/testflight.mjs kiem')
-  await kiem()
+  if (what === 'kiem') await kiem()
+  else if (what === 'phat' && number) await phat(number)
+  else throw new Error('Dùng: node ios/test/testflight.mjs kiem | phat <số>')
 } catch (e) {
   console.log(`::error::${e.message}`)
   process.exit(1)
