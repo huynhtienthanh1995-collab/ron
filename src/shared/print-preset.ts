@@ -17,7 +17,9 @@ export function presetNote(quality: PrintQuality, r: PresetResult, mac = false):
   }
   const keys: PresetKey[] = ['quality', 'media', 'borderless', 'duplex']
   const done = keys.filter((k) => r[k] === 'ok').map((k) => name[k])
-  const todo = keys.filter((k) => r[k] !== 'ok').map((k) => name[k])
-  const a = done.length ? `Đã đặt: ${done.join(', ')}.` : 'Driver không nhận mục nào.'
+  // Máy không có in hai mặt tự động thì driver không khai báo mục này: không cần người dùng làm gì.
+  const noDuplex = r.duplex === 'none'
+  const todo = keys.filter((k) => r[k] !== 'ok' && !(k === 'duplex' && noDuplex)).map((k) => name[k])
+  const a = (done.length ? `Đã đặt: ${done.join(', ')}.` : 'Driver không nhận mục nào.') + (noDuplex ? ' Driver không có mục in hai mặt.' : '')
   return todo.length ? `${a} Chưa xác nhận được: ${todo.join(', ')}. ${mac ? 'Driver trên Mac không có lựa chọn này, máy in sẽ dùng mặc định.' : 'Bấm Cài đặt driver… để kiểm tra các mục này.'}` : a
 }

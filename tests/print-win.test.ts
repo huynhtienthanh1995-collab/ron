@@ -27,6 +27,7 @@ describe('đặt nhanh cho in báo A4', () => {
     expect(presetNote('fast', { quality: 'ok', media: 'ok', borderless: 'ok', duplex: 'ok' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, tắt tràn viền, in một mặt.')
     expect(presetNote('normal', { quality: 'refused', media: 'ok' })).toContain('Chưa xác nhận được: chất lượng Thường, tắt tràn viền, in một mặt')
     expect(presetNote('high', {})).toContain('Driver không nhận mục nào')
+    expect(presetNote('fast', { quality: 'ok', media: 'ok', borderless: 'ok', duplex: 'none' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, tắt tràn viền. Driver không có mục in hai mặt.')
   })
 })
 

@@ -28,11 +28,11 @@ lệch một bên thì dời, chỉ thiếu viền ở giữa thì tách hai d�
 
 Máy in ảnh DNP không in được A4, nên cần thêm một máy in A4 thường (phun màu hoặc laser):
 
-1. Cài driver máy in A4 (Brother DCP-T236, DCP-T530DW: bấm **Trang tải driver** ở cuối trang Máy in), rồi chọn máy ở ô **Máy in khổ A4** trong **Quản trị → Máy in**, bấm **In thử**.
+1. Cài driver máy in A4 (Brother DCP-T226, DCP-T236, DCP-T530DW: bấm **Trang tải driver** ở cuối trang Máy in), rồi chọn máy ở ô **Máy in khổ A4** trong **Quản trị → Máy in**, bấm **In thử**.
 2. **Khung ảnh → Tạo khung**, chọn khổ **A4**. Ảnh khung PNG làm cỡ 2480x3508 px (dọc) hoặc 3508x2480 px (ngang); chọn ảnh xong app tự nhận khổ A4 và tự đặt ô ảnh.
-3. Brother DCP-T236 và DCP-T530DW in thường chừa lề trắng khoảng 3 mm mỗi bên (in được rộng 204 mm trên giấy 210 mm), viền khung sát mép sẽ mất. Có hai cách:
+3. Brother DCP-T226, DCP-T236 và DCP-T530DW in thường chừa lề trắng khoảng 3 mm mỗi bên (in được rộng 204 mm trên giấy 210 mm), viền khung sát mép sẽ mất. Có hai cách:
    - Giữ lề trắng: thu nhỏ khung trong **Căn chỉnh khi in** (thử 96%).
-   - In tràn viền: cả hai máy đều in tràn viền được khổ A4. Trên Windows bấm **Cài đặt driver…** ở ô Máy in khổ A4, thẻ **Basic**, chọn A4 và bật **Borderless**. Ô này bị mờ thì đổi loại giấy (Media Type) hoặc chất lượng in. Máy phóng ảnh lớn hơn giấy một chút nên mép khung bị cắt nhẹ. Trên Mac (T530DW) chọn khổ giấy có chữ "Borderless".
+   - In tràn viền: cả ba máy đều in tràn viền được khổ A4. Trên Windows bấm **Cài đặt driver…** ở ô Máy in khổ A4, thẻ **Basic**, chọn A4 và bật **Borderless**. Ô này bị mờ thì đổi loại giấy (Media Type) hoặc chất lượng in. Máy phóng ảnh lớn hơn giấy một chút nên mép khung bị cắt nhẹ. Trên Mac (T530DW) chọn khổ giấy có chữ "Borderless".
 
 ### In báo nhanh hơn
 
@@ -41,6 +41,7 @@ Trên Windows, app đọc lại và báo mục nào driver đã nhận; mục ch
 Trên Mac, app lấy các lựa chọn có trong driver (T530DW qua AirPrint: `cupsPrintQuality`, `MediaType=stationery`, `Duplex=None`, khổ `A4`) và gửi kèm từng lệnh in, không đổi mặc định của máy in. Hàng in T530DW trên Mac thường để sẵn in hai mặt, nên bấm một nút để chắc chắn in một mặt.
 Cài đặt này không dùng cho khung đã chọn **Máy in riêng** khác với máy ở ô này.
 
+DCP-T226 chỉ nối bằng cáp USB; trang của Brother có mục cho cả Windows và macOS.
 DCP-T236 chỉ có driver Windows và Linux trên trang của Brother, không liệt kê macOS. DCP-T530DW có cả Windows và macOS.
 
 Để trống ô Máy in khổ A4 thì khung A4 in ra máy in chính. Nếu máy đó không có khổ A4, app báo lỗi chứ không in ra giấy 4x6.

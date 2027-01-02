@@ -40,7 +40,15 @@ export const PRINTER_DRIVERS: PrinterDriverInfo[] = [
     url: 'https://vn.canon/vi/support',
     note: 'Trên Mac thường không cần cài driver: cắm USB rồi thêm máy in trong Cài đặt máy in.'
   },
-  // Hai máy A4 dùng để in báo, mở thẳng trang của đúng đời máy; đặt trước dòng Brother chung để nhận đúng.
+  // Các máy A4 dùng để in báo, mở thẳng trang của đúng đời máy; đặt trước dòng Brother chung để nhận đúng.
+  {
+    id: 'brother-t226',
+    brand: 'Brother DCP-T226',
+    models: 'máy in A4 để in báo',
+    match: ['dcp-t226'],
+    url: 'https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=dcpt226_all',
+    note: 'Chỉ nối bằng cáp USB. Trên Windows tải "Full Driver & Software Package". Cài xong chọn máy ở ô Máy in khổ A4.'
+  },
   {
     id: 'brother-t236',
     brand: 'Brother DCP-T236',
