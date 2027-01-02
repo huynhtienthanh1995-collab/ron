@@ -1,16 +1,19 @@
 # Thử app Android "RonBooth Máy ảnh" (thư mục android/). Bản đóng gói ở đây ký bằng khoá tạm, chỉ để kiểm tra.
 name: Android
 on:
+  # Chỉ chạy khi gắn nhãn chay-android vào PR, để tiết kiệm phút chạy. Muốn chạy lại: gỡ nhãn rồi gắn lại.
   pull_request:
-    paths: ['android/**', 'server/**', '.github/workflows/android.yml']
+    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: android-${{ github.ref }}
+  # Kèm tên nhãn, để gắn nhãn khác không huỷ lần kiểm thử đang chạy.
+  group: android-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 jobs:
   android:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'chay-android'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
