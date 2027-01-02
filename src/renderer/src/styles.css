@@ -324,6 +324,7 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .just-shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
 @keyframes just-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
 .liveview .lv-frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; box-shadow: 0 0 0 100vmax #000; }
+.liveview .lv-page { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .liveview .lv-overlay { position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 1; }
 .liveview video, .liveview img { max-width: none; }
 .lv-wait, .lv-error { z-index: 2; }
@@ -346,6 +347,8 @@ button.link { background: none; border: none; padding: 0; color: #f25500; text-d
 .gs-bg button { position: absolute; top: 4px; right: 4px; padding: 0 6px; font-size: 12px; }
 .gs-add { width: 120px; height: 80px; }
 .gs-test { position: relative; width: 100%; max-width: 640px; aspect-ratio: 3 / 2; background: #000; border-radius: 8px; overflow: hidden; }
+.live-test { position: relative; width: 100%; max-width: 480px; aspect-ratio: 1; }
+.live-test .liveview { position: absolute; inset: 0; border-radius: 8px; }
 .gs-test .liveview { position: absolute; inset: 0; }
 .bg-pick img { object-fit: cover; }
 .printer-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; }

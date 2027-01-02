@@ -26,6 +26,7 @@ export class CameraManager {
   setKind(kind: CameraDriverKind): void {
     if (kind === this.kind && this.driver) return
     void this.driver?.disconnect()
+    this.lastFrame = null
     this.kind = kind
     this.driver = this.create(kind)
   }
@@ -88,7 +89,11 @@ export class CameraManager {
     await this.queue(() => this.stopIfIdle())
   }
 
+  /** Khung live view gần nhất của máy ảnh rời. */
+  lastFrame: Buffer | null = null
+
   private fan = (jpeg: Buffer): void => {
+    this.lastFrame = jpeg
     this.local?.(jpeg)
     this.watcher?.(jpeg)
   }

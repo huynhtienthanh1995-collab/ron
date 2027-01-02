@@ -12,7 +12,8 @@ import { WelcomeImageEditor } from '../components/WelcomeImage'
 import { GreenScreenEditor } from '../components/GreenScreenEditor'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { AI_TRIES, aiCharactersFor, type AiCharacter, type AlbumStatus, type BoothEvent, type CameraStatus, type PaperKind, type PrinterChoice, type SessionRecord, type Settings, type ShareInfo, type Template, type WebAlbumStatus, type WebLink } from '@shared/types'
+import LiveView from '../components/LiveView'
+import { AI_TRIES, aiCharactersFor, type AiCharacter, type AlbumStatus, type BoothEvent, type CameraStatus, type PaperKind, type PrinterChoice, type SessionRecord, type Settings, type ShareInfo, type Template, type Turn, type WebAlbumStatus, type WebLink } from '@shared/types'
 import TemplateEditor from '../components/TemplateEditor'
 import { listVideoInputs } from '../lib/webcam'
 import { testPage } from '../lib/test-page'
@@ -677,6 +678,7 @@ function CameraTab(): React.JSX.Element {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [status, setStatus] = useState<CameraStatus | null>(null)
   const [testShot, setTestShot] = useState<string | null>(null)
+  const [preview, setPreview] = useState(false)
   const [busy, setBusy] = useState(false)
   const [autoMsg, setAutoMsg] = useState<string | null>(null)
   useEffect(() => {
@@ -746,6 +748,29 @@ function CameraTab(): React.JSX.Element {
           <option value={270}>Xoay trái 90°</option>
         </select>
       </label>
+      {s.camera.driver !== 'webcam' && (
+        <>
+          <label>
+            Xoay riêng hình xem trước (ảnh chụp giữ nguyên)
+            <select
+              value={s.camera.liveRotate ?? ''}
+              onChange={(e) => void save({ camera: { ...s.camera, liveRotate: e.target.value === '' ? undefined : (Number(e.target.value) as Turn) } })}
+            >
+              <option value="">Tự động, theo ảnh vừa chụp (đang nhận {s.camera.previewTurn ?? 0}°)</option>
+              <option value={0}>Không xoay</option>
+              <option value={90}>Xoay phải 90°</option>
+              <option value={180}>Xoay 180°</option>
+              <option value={270}>Xoay trái 90°</option>
+            </select>
+          </label>
+          <button onClick={() => setPreview(!preview)}>{preview ? 'Tắt xem thử' : 'Xem thử hình trực tiếp'}</button>
+          {preview && (
+            <div className="live-test">
+              <LiveView settings={s} />
+            </div>
+          )}
+        </>
+      )}
       {s.camera.driver === 'gphoto2' && (
         <p className="hint">
           Cần cài gphoto2 (trên Mac: <code>brew install gphoto2</code>). Trên máy Lumix chọn chế độ USB là PC (Tether). Máy Canon (vd. EOS M50)
