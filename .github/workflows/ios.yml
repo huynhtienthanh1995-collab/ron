@@ -1,0 +1,47 @@
+# Thử app iPhone, iPad (thư mục ios/) trên máy ảo với máy chủ thật mở tạm. Bản đóng gói ở đây chưa ký, chỉ để kiểm tra.
+# Kho riêng tư trả tiền theo phút nên không tự chạy khi đẩy mã: gắn nhãn chay-ios (dịch và thử phần lõi) hoặc chay-ios-het (thêm mọi bài giao diện, trước khi phát hành) vào PR thì chạy, muốn chạy lại thì gỡ ra gắn lại.
+name: iOS
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'chay-ios' || github.event.label.name == 'chay-ios-het'
+    name: ${{ matrix.id }}
+    runs-on: ${{ matrix.tren }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # Máy Mac chip M của GitHub hay phải chờ rất lâu nên dùng máy Intel, và chia nhỏ bài thử để chạy cùng lúc.
+        include: >-
+          ${{ fromJSON(github.event.label.name == 'chay-ios' && '[{"id": "may-that", "tren": "macos-26-intel"}, {"id": "phan-loi", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "Tests"}]' || '[{"id": "may-that", "tren": "macos-26-intel"}, {"id": "phan-loi", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "Tests"}, {"id": "iphone-chup", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "UITests/FlowTests/testLogin UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings"}, {"id": "iphone-album", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "UITests/FlowTests/testAlbum UITests/FlowTests/testPick UITests/FlowTests/testRetouch"}, {"id": "ipad", "tren": "macos-26-intel", "may": "iPad Air 11-inch (M4)", "bai": "UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: xcodebuild -version && xcrun simctl list devices available
+      - name: Dịch bản cho máy thật
+        if: matrix.id == 'may-that'
+        run: xcodebuild -project ios/RonBooth.xcodeproj -scheme RonBooth -configuration Release -destination 'generic/platform=iOS' -derivedDataPath ios/build/that CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Thử trên máy ảo
+        if: matrix.may
+        run: node ios/test/run.mjs "${{ matrix.may }}" anh-man-hinh ${{ matrix.bai }}
+      - name: In ảnh màn hình ra nhật ký
+        if: always() && matrix.may
+        run: |
+          for f in anh-man-hinh/*.jpg; do
+            [ -f "$f" ] || continue
+            sips -Z 1000 -s formatOptions 60 "$f" --out "$RUNNER_TEMP/a.jpg" > /dev/null
+            echo "ANH ${{ matrix.id }} $(basename "$f" .jpg) $(base64 -i "$RUNNER_TEMP/a.jpg" | tr -d '\n')"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.may
+        with: { name: "anh-${{ matrix.id }}", path: anh-man-hinh, if-no-files-found: ignore, retention-days: 1 }
