@@ -49,12 +49,20 @@ async function noiBo(app) {
   const groups = (await call('GET', `/v1/apps/${app.id}/betaGroups?limit=200`)).data
   const group = groups.find((x) => x.attributes.isInternalGroup)
     ?? (await create('betaGroups', { name: 'Nội bộ', isInternalGroup: true, hasAccessToAllBuilds: true, feedbackEnabled: true }, { app: ['apps', app.id] })).data
-  if (!(await call('GET', `/v1/betaGroups/${group.id}/betaTesters?limit=1`)).data.length) {
-    const me = (await call('GET', '/v1/users?filter[roles]=ACCOUNT_HOLDER&limit=1')).data[0]?.attributes
-    if (!me) throw new Error('không thấy chủ tài khoản')
-    await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email: me.username, firstName: me.firstName, lastName: me.lastName }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } })
-    console.log('Đã mời chủ tài khoản vào nhóm nội bộ.')
+  // Chủ tài khoản thêm nhân viên cần gấp vào Users and Access với quyền Marketing. Nhận lời mời xong mới vào nhóm được.
+  const users = (await call('GET', '/v1/users?filter[roles]=ACCOUNT_HOLDER,MARKETING&limit=200')).data.map((x) => x.attributes)
+  const key = (x) => x.toLowerCase()
+  const inside = new Set((await call('GET', `/v1/betaGroups/${group.id}/betaTesters?limit=200`)).data.map((x) => key(x.attributes.email ?? '')))
+  let added = 0
+  for (const u of users.filter((x) => !inside.has(key(x.username)))) {
+    const old = (await call('GET', `/v1/betaTesters?filter[email]=${encodeURIComponent(u.username)}&filter[apps]=${app.id}&limit=1`)).data[0]
+    if (old) await call('POST', `/v1/betaGroups/${group.id}/relationships/betaTesters`, { data: [{ type: 'betaTesters', id: old.id }] })
+    else await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email: u.username, firstName: u.firstName, lastName: u.lastName }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } })
+    added++
   }
+  const waiting = (await call('GET', '/v1/userInvitations?limit=200')).data.length
+  const now = (await call('GET', `/v1/betaGroups/${group.id}/betaTesters?limit=200`)).data
+  console.log(`Nhóm nội bộ: thêm ${added}, tổng ${now.length} người (${now.map((x) => x.attributes.state ?? '?').join(', ')}), ${waiting} người chưa nhận lời mời vào App Store Connect.`)
   console.log(`Nhóm nội bộ: nhận mọi bản ngay: ${group.attributes.hasAccessToAllBuilds}.`)
 }
 
