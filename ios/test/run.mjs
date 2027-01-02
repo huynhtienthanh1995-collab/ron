@@ -12,8 +12,25 @@ const began = Date.now()
 const root = path.resolve(import.meta.dirname, '..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-'))
 const { privateKey } = crypto.generateKeyPairSync('ed25519')
-const srv = await listen(createApp({ dataDir: path.join(tmp, 'data'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => 1e12, sendMail: async () => {} }), 0)
+let mail = ''
+const srv = await listen(createApp({ dataDir: path.join(tmp, 'data'), privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), adminPassword: 'admin12345', freeBytes: () => 1e12, sendMail: async (_to, _s, text) => void (mail = /\b\d{6}\b/.exec(text)[0]) }), 0)
 const server = `http://localhost:${srv.address().port}`
+
+// Một sự kiện do booth chụp, app chỉ cho xem.
+const post = async (p, body, headers = {}) => {
+  const r = await fetch(server + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) })
+  if (!r.ok) throw new Error(`${p}: ${r.status} ${await r.text()}`)
+  return r.json()
+}
+const booth = { email: 'booth@ron.test', machineCode: 'RRRR-1' }
+await post('/api/auth/request', { email: booth.email })
+booth.token = (await post('/api/auth/verify', { ...booth, code: mail })).token
+await post('/api/admin/update', { email: booth.email, company: true }, { authorization: 'Bearer admin12345' })
+const shot = crypto.randomBytes(16).toString('base64url'), jpg = path.join(tmp, 'booth.jpg')
+execFileSync('sips', ['-Z', '600', '-s', 'format', 'jpeg', path.join(root, 'App/Assets.xcassets/AppIcon.appiconset/icon.png'), '--out', jpg], { stdio: 'ignore' })
+await post('/api/web/album', { ...booth, id: shot, files: ['ronbooth.jpg', 'thumb.jpg'], title: 'Tiec booth', shotAt: Date.now(), event: { id: crypto.randomBytes(16).toString('base64url'), title: 'Tiec booth' } })
+for (const n of ['ronbooth.jpg', 'thumb.jpg']) await post(`/api/web/file?id=${shot}&name=${n}`, fs.readFileSync(jpg), { 'x-booth': Buffer.from(JSON.stringify(booth)).toString('base64url') })
+
 const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8' })
 const found = Object.values(JSON.parse(sim('list', 'devices', 'available', '-j')).devices).flat().filter((d) => d.name === name).pop()
 if (!found) throw new Error(`Không có máy ảo ${name}:\n${sim('list', 'devices', 'available')}`)

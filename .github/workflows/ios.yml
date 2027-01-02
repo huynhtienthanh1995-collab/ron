@@ -21,9 +21,9 @@ jobs:
         include:
           - { id: may-that, tren: macos-26-intel }
           - { id: phan-loi, tren: macos-26-intel, may: iPhone 17, bai: Tests }
-          - { id: iphone-chup, tren: macos-26-intel, may: iPhone 17, bai: UITests/FlowTests/testLogin UITests/FlowTests/testShootAndSettings }
+          - { id: iphone-chup, tren: macos-26-intel, may: iPhone 17, bai: UITests/FlowTests/testLogin UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings }
           - { id: iphone-album, tren: macos-26-intel, may: iPhone 17, bai: UITests/FlowTests/testAlbum UITests/FlowTests/testPick UITests/FlowTests/testRetouch }
-          - { id: ipad, tren: macos-26-intel, may: iPad Air 11-inch (M4), bai: UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum }
+          - { id: ipad, tren: macos-26-intel, may: iPad Air 11-inch (M4), bai: UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -119,6 +119,31 @@ final class FlowTests: XCTestCase {
     photo("dang-nhap")
   }
 
+  /// Sự kiện của booth nằm mục riêng, chỉ xem ảnh và lấy mã QR.
+  func testBooth() {
+    signIn()
+    see("Sự kiện từ booth")
+    photo("su-kien-booth")
+    tap("Tiec booth")
+    if !app.buttons["Ảnh booth"].firstMatch.waitForExistence(timeout: 10) {
+      later(2)
+      tap("Tiec booth")
+    }
+    see("1 lượt chụp. Bấm")
+    Thread.sleep(forTimeInterval: 2)
+    photo("anh-booth")
+    tap("Mã QR sự kiện")
+    let code = app.images["Mã QR"]
+    XCTAssertTrue(code.waitForExistence(timeout: 10))
+    XCTAssertTrue((code.value as? String ?? "").contains("/e/"), "\(code.value ?? "")")
+    tap("Đóng")
+    tap("Ảnh booth")
+    XCTAssertTrue(code.waitForExistence(timeout: 10))
+    XCTAssertTrue((code.value as? String ?? "").contains("/a/"), "\(code.value ?? "")")
+    XCTAssertFalse(app.buttons["Xoá ảnh"].exists)
+    photo("ma-qr-booth")
+  }
+
   func testShootAndSettings() {
     start("Cuoi Lan Minh")
     photo("chup")
