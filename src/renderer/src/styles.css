@@ -116,11 +116,13 @@ input[type='color'] { padding: 2px; height: 40px; width: 64px; }
 
 /* Quản trị */
 .admin { display: flex; height: 100%; user-select: text; }
-.admin aside { width: 230px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px 14px; gap: 4px; }
+.admin aside { width: 230px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px 14px; gap: 4px; overflow-y: auto; }
+.admin aside > * { flex-shrink: 0; }
 .admin aside .brand { font-weight: 700; font-size: 22px; margin-bottom: 18px; color: var(--accent); }
 .admin aside a { color: var(--text); text-decoration: none; padding: 10px 12px; border-radius: 8px; }
 .admin aside a.active { background: #2a2a31; }
 .admin aside .spacer { flex: 1; }
+.admin aside .to-print { margin-bottom: 10px; }
 .admin aside small { color: var(--muted); margin-top: 8px; text-align: center; }
 .admin main { flex: 1; overflow: auto; padding: 28px 36px; }
 .admin main:has(.manager) { padding: 0; overflow: hidden; }

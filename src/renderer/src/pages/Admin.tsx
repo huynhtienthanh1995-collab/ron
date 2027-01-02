@@ -40,6 +40,9 @@ export default function Admin(): React.JSX.Element {
         <div className="brand">
           RonBooth {version && <span className="brand-version">v{version}</span>}
         </div>
+        <button className="to-print" onClick={() => nav('/print')}>
+          In ảnh từ app điện thoại
+        </button>
         <NavLink to="/admin" end>
           Sự kiện
         </NavLink>
@@ -54,7 +57,6 @@ export default function Admin(): React.JSX.Element {
         <NavLink to="/admin/system">Hệ thống</NavLink>
         {manager && <NavLink to="/admin/manager">Quản lý</NavLink>}
         <div className="spacer" />
-        <button onClick={() => nav('/print')}>In ảnh từ app điện thoại</button>
         <button className="primary" onClick={() => nav('/')}>
           Vào chế độ chụp
         </button>
