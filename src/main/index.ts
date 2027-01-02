@@ -21,11 +21,13 @@ import { addPrinted } from '@shared/event-stats'
 import { EventCounter } from './event-counter'
 import { removeSessions, type Removed } from './remove-sessions'
 import { RemoteClient } from './remote'
-import { noteError, printerTarget, RemoteRunner } from './remote-run'
+import { a4Printers, noteError, printerTarget, RemoteRunner } from './remote-run'
 import { DEFAULT_SERVER, issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
-import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
-import { winDriverSetup } from './print-win'
+import { listPageSizes, listPrinters, listUsbPrinters, macPreset, printerQueues, printImage } from './print'
+import { poolNote, PrintPool } from './print-pool'
+import { winDriverSetup, winPreset } from './print-win'
+import { DEFAULT_SETUP, type PrintSetup } from '@shared/print-preset'
 import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
@@ -39,6 +41,7 @@ let mainWindow: BrowserWindow | null = null
 const store = new Store(path.join(app.getPath('userData'), 'data'))
 const counter = new EventCounter(store)
 let updater: Updater
+const pool = new PrintPool(printerQueues)
 const license = new License(path.join(app.getPath('userData'), 'license.json'))
 const NOT_LICENSED = 'Hết thời gian dùng thử. Vào Admin > Bản quyền để nhập key.'
 function requireLicense(): void {
@@ -157,6 +160,17 @@ function logCut(printer: string | undefined, r: { cut?: string; cutDetail?: stri
   fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
 }
 
+/** Nhật ký chia tờ cho hai máy A4: biết mỗi lần bấm in đã gửi mấy tờ ra máy nào. */
+function logA4(text: string): void {
+  const file = path.join(store.dataDir, 'in-a4-nhat-ky.txt')
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.renameSync(file, `${file}.cu`)
+    fs.appendFileSync(file, `${new Date().toISOString()} ${app.getVersion()} ${text}\n`)
+  } catch {
+    // Không ghi được nhật ký thì vẫn in.
+  }
+}
+
 /** In tờ thử do giao diện vẽ sẵn. */
 async function testPrint(
   printerName?: string,
@@ -164,7 +178,8 @@ async function testPrint(
   strip?: boolean,
   inches?: [number, number],
   image?: string,
-  devmode?: string
+  devmode?: string,
+  cupsOptions?: string[]
 ): Promise<{ ok: boolean; error?: string; note?: string }> {
   const s = store.getSettings()
   const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
@@ -175,7 +190,7 @@ async function testPrint(
     const size = inches ?? [4, 6]
     const paper = paperOf(size, strip)
     const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
-    const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
+    const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode, cupsOptions })
     if (strip) logCut(printerName || s.printer.name, r)
     const note =
       strip && r.cut === 'on'
@@ -562,6 +577,21 @@ function registerIpc(): void {
   })
 
   // Máy in
+  ipcMain.handle(IPC.printerPreset, async (_e, name: string | undefined, setup: Partial<PrintSetup>, devmode?: string) => {
+    const printer = name || store.getSettings().printer.name
+    try {
+      if (process.platform === 'darwin') return await macPreset(printer, { ...DEFAULT_SETUP, ...setup })
+      if (process.platform !== 'win32') return { error: 'Chỉ dùng được trên Windows và Mac' }
+      const r = await winPreset(printer, setup, devmode)
+      // Ghi lại để biết driver của máy này khai báo những gì khi có mục không đặt được.
+      const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, r.printer, r.driver, JSON.stringify({ setup, applied: r.applied, now: r.now, alts: r.alts }), r.info].join('\n')
+      fs.writeFile(path.join(store.dataDir, 'in-a4.txt'), text, () => {})
+      if (setup.borderless && r.applied.borderless !== 'ok') noteError(`Máy in A4 không tràn viền được: ${r.driver}, ${JSON.stringify(r.applied)}, ${r.info}`.slice(0, 600))
+      return r
+    } catch (e) {
+      return { error: (e as Error).message }
+    }
+  })
   ipcMain.handle(IPC.printerDriverSetup, async (_e, name?: string, devmode?: string) => {
     if (process.platform !== 'win32') return {}
     try {
@@ -591,22 +621,45 @@ function registerIpc(): void {
     const paper = tpl?.paper ?? '4x6'
     const dest = printerTarget(s.printer, paper)
     const ownPrinter = input.printerName || tpl?.printerName
+    const count = (n: number): number | undefined => {
+      const updated = store.addPrints(ev.id, n)
+      store.patchSession(ev.id, rec.id, (r) => addPrinted(r, n, Date.now()))
+      return updated?.printCount
+    }
     try {
-      const r = await printImage({
+      const job = {
         imageFile: adjustedFile(rec.compositeFile, paper === '2x6', paperInches(paper)[0], s.printer.adjust?.[paper]),
-        orientation: tpl?.orientation ?? rec.plain ?? 'portrait',
+        orientation: tpl?.orientation ?? rec.plain ?? ('portrait' as const),
+        inches: paperInches(paper),
+        strip: paper === '2x6'
+      }
+      // Khung A4 không gán máy riêng: chia tờ cho hai máy in A4, mỗi máy dùng cài đặt driver của nó.
+      const pair = paper === 'A4' && !ownPrinter ? a4Printers(s.printer) : []
+      if (pair.length > 1) {
+        const r = await pool.print(pair.map((x) => x.name!), copies, async (name) => {
+          const c = pair.find((x) => x.name === name)!
+          const done = await printImage({ ...job, copies: 1, printerName: name, cupsPageSize: (name === dest.name && tpl?.cupsPageSize) || c.cupsPageSize, devmode: c.devmode, cupsOptions: c.cupsOptions })
+          logA4(`${name}: 1/${copies} tờ, số bản trong driver: ${done.copies ?? '-'}`)
+        })
+        logA4(`Đặt in ${copies} tờ, đã gửi ${JSON.stringify(r.sent)}, bỏ qua ${JSON.stringify(r.skipped)}${r.error ? `, lỗi: ${r.error}` : ''}`)
+        const sent = Object.values(r.sent).reduce((x, y) => x + y, 0)
+        const note = poolNote(r)
+        if (note.staff) noteError(note.staff)
+        const printCount = sent ? count(sent) : ev.printCount
+        if (r.error) return { ok: false, printCount, sent, error: sent ? `Chỉ gửi được ${sent}/${copies} tờ. ${r.error}` : r.error }
+        return { ok: true, printCount, note: note.guest }
+      }
+      const r = await printImage({
+        ...job,
         copies,
         printerName: ownPrinter || dest.name,
         cupsPageSize: tpl?.cupsPageSize || (tpl?.printerName ? undefined : dest.cupsPageSize),
-        inches: paperInches(paper),
-        strip: paper === '2x6',
         // Cài đặt driver chỉ đúng cho máy in đã lưu.
-        devmode: ownPrinter && ownPrinter !== dest.name ? undefined : dest.devmode
+        devmode: ownPrinter && ownPrinter !== dest.name ? undefined : dest.devmode,
+        cupsOptions: ownPrinter && ownPrinter !== dest.name ? undefined : dest.cupsOptions
       })
       if (paper === '2x6') logCut(ownPrinter || dest.name, r)
-      const updated = store.addPrints(ev.id, copies)
-      store.patchSession(ev.id, rec.id, (r) => addPrinted(r, copies, Date.now()))
-      return { ok: true, printCount: updated?.printCount }
+      return { ok: true, printCount: count(copies) }
     } catch (e) {
       noteError(`In lỗi: ${(e as Error).message}`)
       return { ok: false, error: (e as Error).message }

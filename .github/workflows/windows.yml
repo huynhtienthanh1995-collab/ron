@@ -2,15 +2,19 @@
 # Canon/Sony (SDK của hãng không được đưa lên kho; Lumix thì có), nên chỉ dùng để kiểm tra.
 name: Windows
 on:
+  # Chỉ chạy khi gắn nhãn chay-windows vào PR, để tiết kiệm phút chạy. Muốn chạy lại: gỡ nhãn rồi gắn lại.
   pull_request:
+    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: windows-${{ github.ref }}
+  # Kèm tên nhãn, để gắn nhãn khác không huỷ lần kiểm thử đang chạy.
+  group: windows-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'chay-windows'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -21,6 +25,7 @@ jobs:
       - run: npm test
   # Chương trình Lumix không cần SDK nên build và kiểm tra được trên Windows thật, và chạy thử đúng file đi kèm app.
   lumix:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'chay-windows'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -36,6 +41,7 @@ jobs:
       - run: cmake --build native/build --config Release
       - run: ctest --test-dir native/build -C Release --output-on-failure -V
   installer:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'chay-windows'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -67,4 +73,4 @@ jobs:
           $new = (Get-Process RonBooth -ErrorAction Stop).Id
           if ($new | Where-Object { $old -contains $_ }) { throw 'App cũ chưa được thay' }
       - uses: actions/upload-artifact@v4
-        with: { name: RonBooth-Setup, path: dist/RonBooth-Setup-*.exe, retention-days: 7 }
+        with: { name: RonBooth-Setup, path: dist/RonBooth-Setup-*.exe, retention-days: 1 }

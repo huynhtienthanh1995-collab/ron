@@ -2,7 +2,9 @@ import { execFile } from 'node:child_process'
 import type { BrowserWindow } from 'electron'
 import type { Orientation } from '@shared/types'
 import { paperOf } from '@shared/layout'
-import { listWinPapers, NO_A4, printWindows, type CutState } from './print-win'
+import type { PresetKey, PresetResult, PrintSetup } from '@shared/print-preset'
+import { listWinPapers, NO_A4, printWindows, winQueues, type CutState } from './print-win'
+import { parseCupsState, type QueueState } from './print-pool'
 
 export interface PrintJob {
   imageFile: string
@@ -17,6 +19,8 @@ export interface PrintJob {
   strip?: boolean
   /** Windows: cài đặt driver đã lưu cho loại khung này. */
   devmode?: string
+  /** Mac: tuỳ chọn driver đã lưu cho loại khung này. */
+  cupsOptions?: string[]
 }
 
 const isA4 = (job: PrintJob): boolean => !!job.inches && paperOf(job.inches, job.strip) === 'A4'
@@ -26,7 +30,7 @@ const isA4 = (job: PrintJob): boolean => !!job.inches && paperOf(job.inches, job
  * Với dải 2x6, ảnh đã được ghép 2 dải cạnh nhau trên khổ 4x6; việc cắt đôi do driver DNP đảm nhận
  * (xem docs/may-in.md: tạo bản sao máy in có bật "2 inch cut" rồi gán cho khung dải).
  */
-export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDetail?: string; paper?: string }> {
+export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDetail?: string; paper?: string; copies?: string }> {
   if (process.platform === 'win32') {
     return printWindows({
       file: job.imageFile,
@@ -63,6 +67,23 @@ function run(cmd: string, args: string[]): Promise<string> {
   )
 }
 
+/** Hàng chờ và lỗi của các máy in (Windows, Mac). */
+export async function printerQueues(names: string[]): Promise<Record<string, QueueState>> {
+  if (process.platform === 'win32') return winQueues(names)
+  const out: Record<string, QueueState> = {}
+  await Promise.all(
+    names.map(async (n) => {
+      try {
+        const [jobs, options] = await Promise.all([run('lpstat', ['-o', n]), run('lpoptions', ['-p', n])])
+        out[n] = parseCupsState(jobs, options, n)
+      } catch {
+        out[n] = { jobs: [], problem: 'không thấy máy in trong máy Mac' }
+      }
+    })
+  )
+  return out
+}
+
 /** Tham số cho lệnh lp: in ảnh vừa khít khổ giấy, chọn khổ CUPS nếu có (vd. khổ cắt đôi của DNP). */
 export function lpArgs(job: PrintJob): string[] {
   const args: string[] = []
@@ -71,6 +92,7 @@ export function lpArgs(job: PrintJob): string[] {
   args.push('-o', 'fit-to-page')
   if (job.cupsPageSize) args.push('-o', `PageSize=${job.cupsPageSize}`)
   else if (isA4(job)) args.push('-o', 'media=A4')
+  for (const o of job.cupsOptions ?? []) args.push('-o', o)
   if (job.orientation === 'landscape') args.push('-o', 'landscape')
   args.push('--', job.imageFile)
   return args
@@ -114,6 +136,41 @@ export async function listPageSizes(printerName?: string): Promise<{ value: stri
   } catch {
     return []
   }
+}
+
+/**
+ * Mac: cài đặt in báo A4 từ kết quả `lpoptions -l`: chất lượng, loại giấy, khổ A4 chừa lề hoặc tràn viền, luôn in một mặt.
+ * Chỉ lấy lựa chọn có thật trong driver; không đổi mặc định của hàng in.
+ */
+export function cupsPreset(output: string, setup: PrintSetup): { cupsPageSize: string; cupsOptions: string[]; applied: PresetResult } {
+  const q = { fast: /^(draft|fast)/i, normal: /^(normal|standard)/i, high: /^(high|best|fine)/i }[setup.quality]
+  const media = { plain: /^(stationery|plain.*)$/i, inkjet: /^(stationery-inkjet|inkjet.*|photographic-matte)$/i, glossy: /^(photographic-glossy|.*gloss.*)$/i }[setup.media]
+  const wants: [PresetKey, RegExp, RegExp][] = [
+    ['duplex', /^(Duplex|.*Duplex)$/i, /^(None|Off|False|OneSided)$/i],
+    ['media', /^.*MediaType$/i, media],
+    ['quality', /^.*(PrintQuality|OutputMode)$/i, q]
+  ]
+  const features = output.split(/\r?\n/).flatMap((l) => {
+    const m = /^([^\s/:]+)(?:\/[^:]*)?:\s*(.*)$/.exec(l)
+    return m ? [{ key: m[1], values: m[2].trim().split(/\s+/).map((v) => v.replace(/^\*/, '')) }] : []
+  })
+  const sizes = features.find((f) => f.key === 'PageSize')?.values ?? []
+  const plain = sizes.find((v) => /^(iso_)?a4$|^w595h842$/i.test(v))
+  const full = sizes.find((v) => /^(iso_)?a4[._-]?(fullbleed|borderless)/i.test(v))
+  const a4 = setup.borderless ? (full ?? plain) : (plain ?? full)
+  if (!a4) throw new Error(NO_A4)
+  const applied: PresetResult = { borderless: (a4 === full) === setup.borderless ? 'ok' : 'none' }
+  const cupsOptions: string[] = []
+  for (const [key, feature, option] of wants) {
+    const hit = features.flatMap((f) => (feature.test(f.key) ? f.values.filter((v) => option.test(v)).map((v) => `${f.key}=${v}`) : []))[0]
+    applied[key] = hit ? 'ok' : 'none'
+    if (hit) cupsOptions.push(hit)
+  }
+  return { cupsPageSize: a4, cupsOptions, applied }
+}
+
+export async function macPreset(printer: string | undefined, setup: PrintSetup): Promise<{ printer?: string } & ReturnType<typeof cupsPreset>> {
+  return { printer, ...cupsPreset(await run('lpoptions', printer ? ['-p', printer, '-l'] : ['-l']), setup) }
 }
 
 /** Mac: liệt kê máy in đang cắm USB (CUPS) và cho biết đã có driver/máy in tương ứng chưa. */

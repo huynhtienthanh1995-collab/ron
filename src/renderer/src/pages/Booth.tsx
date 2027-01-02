@@ -516,7 +516,7 @@ export default function Booth(): React.JSX.Element {
         const printing = window.ronbooth.printer.print({ sessionId: rec.id, eventId: ev.id, copies })
         if (withGif && tpl) void makeFrameGif(rec, tpl)
         const r = await printing
-        setPrintMsg(r.ok ? 'Ảnh đang được in, vui lòng chờ ở khay máy in' : `Không in được: ${r.error}`)
+        setPrintMsg(r.ok ? (r.note ?? 'Ảnh đang được in, vui lòng chờ ở khay máy in') : `Không in được: ${r.error}`)
       } else {
         setPrintMsg(null)
         if (withGif && tpl) void makeFrameGif(rec, tpl)

@@ -1,3 +1,4 @@
+import type { PrintSetup } from './print-preset'
 import type { PrintAdjust } from './print-adjust'
 
 // Kiểu dữ liệu dùng chung giữa main process và giao diện.
@@ -151,6 +152,10 @@ export interface PrinterChoice {
   cupsPageSize?: string
   /** Windows: cài đặt driver đã lưu (DEVMODE, base64), vd. bật "2inch cut" chỉ cho khung dải. */
   devmode?: string
+  /** Mac: tuỳ chọn driver đã lưu cho lệnh lp, vd. "cupsPrintQuality=Draft". */
+  cupsOptions?: string[]
+  /** Cài đặt in đã chọn trong app và được driver nhận (máy in A4), để hiện lại trên giao diện. */
+  setup?: Partial<PrintSetup>
 }
 
 export type RemoteWhat = 'enabled' | 'photos' | 'live'
@@ -204,6 +209,8 @@ export interface Settings {
     strip?: PrinterChoice
     /** Máy in cho khổ 5x7, 6x8 và A4 (thường là máy khác hoặc cuộn giấy khác). Trống = máy in chính. */
     sizes?: { '5x7'?: PrinterChoice; '6x8'?: PrinterChoice; A4?: PrinterChoice }
+    /** Máy in A4 thứ 2: có chọn thì tờ A4 được chia cho cả hai máy, mỗi máy giữ cài đặt driver riêng. */
+    a4Second?: PrinterChoice
     /** Căn chỉnh khung khi in, riêng cho từng khổ. */
     adjust?: Partial<Record<PaperKind, PrintAdjust>>
   }
@@ -377,9 +384,11 @@ export interface AlbumStatus {
 export interface PrintResult {
   ok: boolean
   error?: string
-  /** Ghi chú kèm kết quả in thử (vd. app có tự bật được cắt đôi không). */
+  /** Ghi chú kèm kết quả in thử (vd. app có tự bật được cắt đôi không), hoặc ảnh in ở máy nào khi chia cho hai máy. */
   note?: string
   printCount?: number
+  /** Số tờ đã gửi được khi có lỗi giữa chừng. */
+  sent?: number
   limitReached?: boolean
 }
 

@@ -1,5 +1,6 @@
 import type { RemoteDrawJob, RemoteInfo } from './remote'
 import type { CameraProp, CameraPropKey } from './camera-props'
+import type { PresetReply, PrintSetup } from './print-preset'
 import type { UsbPrinter } from './printer-drivers'
 import type {
   AiResult,
@@ -96,9 +97,11 @@ export interface RonBoothApi {
   printer: {
     list(): Promise<{ name: string; isDefault: boolean }[]>
     print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
-    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string): Promise<PrintResult>
+    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string, cupsOptions?: string[]): Promise<PrintResult>
     /** Windows: mở bảng cài đặt của driver; trả về cài đặt đã chọn (không có devmode nếu bấm Cancel). */
     driverSetup(printerName?: string, devmode?: string): Promise<{ printer?: string; devmode?: string; error?: string }>
+    /** setup trống: chỉ đọc lại cài đặt trong devmode. Đặt chất lượng in, loại giấy, tràn viền (luôn in một mặt) cho máy in A4. Windows trả về devmode, Mac trả về khổ giấy và cupsOptions. */
+    preset(printerName: string | undefined, setup: Partial<PrintSetup>, devmode?: string): Promise<Partial<PresetReply> & { printer?: string; devmode?: string; cupsPageSize?: string; cupsOptions?: string[]; error?: string }>
     /** Máy in đang cắm USB (Mac), kèm đã có driver chưa. */
     usbDevices(): Promise<UsbPrinter[]>
     /** Mở trang tải driver chính hãng theo mã hãng trong PRINTER_DRIVERS. */
@@ -262,6 +265,7 @@ export const IPC = {
   printerPrint: 'printer:print',
   printerTest: 'printer:test',
   printerDriverSetup: 'printer:driver-setup',
+  printerPreset: 'printer:preset',
   printerUsb: 'printer:usb',
   printerDriverPage: 'printer:driver-page',
   printerSystemSettings: 'printer:system-settings',
