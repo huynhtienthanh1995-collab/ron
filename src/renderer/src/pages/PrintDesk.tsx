@@ -341,7 +341,7 @@ function Desk({
         patch(job.key, { rec })
       }
       const r = await window.ronbooth.printer.print({ sessionId: rec.id, eventId: rec.eventId, copies: job.copies })
-      patch(job.key, r.ok ? { state: 'ok', note: r.note } : { state: 'bad', error: r.error })
+      patch(job.key, r.ok ? { state: 'ok', note: r.note } : { state: 'bad', error: r.error, copies: job.copies - (r.sent ?? 0) })
     } catch (e) {
       patch(job.key, { state: 'bad', error: friendlyError(e) })
     }

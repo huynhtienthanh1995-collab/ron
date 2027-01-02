@@ -53,6 +53,8 @@ DCP-T236 chỉ có driver Windows và Linux trên trang của Brother, không li
 
 Để trống ô Máy in khổ A4 thì khung A4 in ra máy in chính. Nếu máy đó không có khổ A4, app báo lỗi chứ không in ra giấy 4x6.
 
+Mỗi tờ là một lệnh in một bản. Số bản lưu trong cài đặt driver (Copies) không được dùng. Nếu máy phản hồi chậm sau khi đã nhận ảnh thì app không gửi lại tờ đó sang máy kia, chỉ nhắc nhân viên xem máy. Mỗi lần in được ghi vào `in-a4-nhat-ky.txt` trong thư mục dữ liệu.
+
 ## Trên Mac
 
 Trên Mac, RonBooth in qua hệ thống in CUPS của macOS (lệnh `lp`), nên chọn được khổ giấy riêng của driver cho từng khung:

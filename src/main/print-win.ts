@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import type { QueueState } from './print-pool'
+import { MaybePrinted, type QueueState } from './print-pool'
 import type { PresetKey, PresetAlt, PresetReply, PresetResult, PresetState, PrintMedia, PrintQuality, PrintSetup } from '@shared/print-preset'
 
 /**
@@ -161,6 +161,27 @@ function SetCut($dev, $printer, $strip, $a) {
   }
 }
 
+# Đặt số bản trong DEVMODE (dmFields ở byte 72, DM_COPIES = 0x100; dmCopies ở byte 86) rồi để driver đồng bộ phần riêng.
+function FixCopies($dev, $name, $n) {
+  $dev = [byte[]]$dev.Clone()
+  $dev[73] = $dev[73] -bor 1
+  [BitConverter]::GetBytes([int16]$n).CopyTo($dev, 86)
+  $w = [RonBooth.Gdi]; $m = [System.Runtime.InteropServices.Marshal]; $z = [IntPtr]::Zero; $h = $z
+  if (-not $w::OpenPrinter($name, [ref]$h, $z)) { return $dev }
+  try {
+    $len = [Math]::Max($w::DocumentProperties($z, $h, $name, $z, $z, 0), $dev.Length)
+    # Bộ nhớ này tự trả lại khi lệnh in chạy xong và thoát.
+    $in = $m::AllocHGlobal($len); $out = $m::AllocHGlobal($len)
+    $m::Copy($dev, 0, $in, $dev.Length)
+    # DM_OUT_BUFFER 2 + DM_IN_BUFFER 8, không mở bảng nào.
+    if ($w::DocumentProperties($z, $h, $name, $out, $in, 10) -ne 1) { return $dev }
+    $b = New-Object byte[] ($m::ReadInt16($out, 68) + $m::ReadInt16($out, 70))
+    $m::Copy($out, $b, 0, $b.Length)
+    if ([BitConverter]::ToInt16($b, 86) -eq $n) { return $b }
+    return $dev
+  } catch { return $dev } finally { [void]$w::ClosePrinter($h) }
+}
+
 function Reply($o) { [Console]::Out.WriteLine('RB:' + (ConvertTo-Json -InputObject $o -Compress -Depth 4)) }
 try {
   Add-Type -AssemblyName System.Drawing
@@ -217,7 +238,8 @@ try {
   if ($n -le $ps.MaximumCopies) { $ps.Copies = $n; $times = 1 } else { $ps.Copies = 1; $times = $n }
 
   # Từ đây tự gọi GDI với đúng DEVMODE cuối cùng, để tuỳ chọn riêng của driver (cắt đôi) tới được máy in.
-  Add-Type -Namespace RonBooth -Name Gdi -MemberDefinition '[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public class DOCINFO { public int size; public string name; public string output; public string type; public int flags; } [DllImport("gdi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern IntPtr CreateDC(string d, string n, IntPtr o, IntPtr m); [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr h); [DllImport("gdi32.dll")] public static extern int GetDeviceCaps(IntPtr h, int i); [DllImport("gdi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int StartDoc(IntPtr h, [In] DOCINFO d); [DllImport("gdi32.dll", SetLastError=true)] public static extern int StartPage(IntPtr h); [DllImport("gdi32.dll", SetLastError=true)] public static extern int EndPage(IntPtr h); [DllImport("gdi32.dll", SetLastError=true)] public static extern int EndDoc(IntPtr h); [DllImport("gdi32.dll")] public static extern int AbortDoc(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr h); [DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr GlobalFree(IntPtr h);'
+  # Viết tắt ~ và @ cho gọn: dòng lệnh của Windows có giới hạn độ dài.
+  Add-Type -Namespace RonBooth -Name Gdi -MemberDefinition ('[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public class DOCINFO { public int size; public string name; public string output; public string type; public int flags; } @, CharSet=CharSet.Unicode)] ~IntPtr CreateDC(string d, string n, IntPtr o, IntPtr m); @)] ~bool DeleteDC(IntPtr h); @)] ~int GetDeviceCaps(IntPtr h, int i); @, CharSet=CharSet.Unicode)] ~int StartDoc(IntPtr h, [In] DOCINFO d); @)] ~int StartPage(IntPtr h); @)] ~int EndPage(IntPtr h); @)] ~int EndDoc(IntPtr h); @)] ~int AbortDoc(IntPtr h); [DllImport("kernel32.dll")] ~IntPtr GlobalLock(IntPtr h); [DllImport("kernel32.dll")] ~bool GlobalUnlock(IntPtr h); [DllImport("kernel32.dll")] ~IntPtr GlobalFree(IntPtr h); [DllImport("winspool.drv", CharSet=CharSet.Unicode)] ~bool OpenPrinter(string n, out IntPtr h, IntPtr d); [DllImport("winspool.drv")] ~bool ClosePrinter(IntPtr h); [DllImport("winspool.drv", CharSet=CharSet.Unicode)] ~int DocumentProperties(IntPtr w, IntPtr h, string n, IntPtr o, IntPtr i, int m);'.Replace('~', 'public static extern ').Replace('@', '[DllImport("gdi32.dll"'))
   $m = [System.Runtime.InteropServices.Marshal]
   $h = $ps.GetHdevmode($page)
   $ptr = [RonBooth.Gdi]::GlobalLock($h)
@@ -239,6 +261,14 @@ try {
     try { $dev = [byte[]](SetCut $dev $ps.PrinterName ([bool]$a.strip) $a) } catch { $script:cutState = 'error'; $script:cutInfo = $_.Exception.Message }
   }
 
+  # Máy A4: có hãng (Brother) cất số bản cả trong phần riêng của driver, nên số bản cũ trong cài đặt đã lưu vẫn được in.
+  # Ghi số bản của lệnh này vào phần chung rồi nhờ driver đồng bộ lại phần riêng.
+  $savedCopies = $null
+  if ($a.mustFit) {
+    if ($raw) { $savedCopies = [int][BitConverter]::ToInt16($raw, 86) }
+    $dev = [byte[]](FixCopies $dev $ps.PrinterName ([int]$ps.Copies))
+  }
+
   $ptr = $m::AllocHGlobal($dev.Length)
   $m::Copy($dev, 0, $ptr, $dev.Length)
   $dc = [RonBooth.Gdi]::CreateDC('WINSPOOL', $ps.PrinterName, [IntPtr]::Zero, $ptr)
@@ -255,6 +285,8 @@ try {
     $w = $img.Width * $k; $hh = $img.Height * $k
     for ($i = 0; $i -lt $times; $i++) {
       if ([RonBooth.Gdi]::StartDoc($dc, $di) -le 0) { throw 'Windows không nhận lệnh in' }
+      # Từ đây máy có thể đã in: app dựa vào dòng này để không gửi lại sang máy khác.
+      [Console]::Out.WriteLine('RBSENT'); $script:sent = $true
       try {
         if ([RonBooth.Gdi]::StartPage($dc) -le 0) { throw 'Máy in không nhận trang in' }
         $g = [System.Drawing.Graphics]::FromHdc($dc)
@@ -264,16 +296,16 @@ try {
         $g.DrawImage($img, (New-Object System.Drawing.RectangleF (($pw - $w) / 2 - $ox), (($ph - $hh) / 2 - $oy), $w, $hh))
         $g.Dispose()
         if ([RonBooth.Gdi]::EndPage($dc) -le 0) { throw 'Gửi ảnh tới máy in bị lỗi' }
-      } catch { [void][RonBooth.Gdi]::AbortDoc($dc); throw }
+      } catch { [void][RonBooth.Gdi]::AbortDoc($dc); $script:sent = $i -gt 0; throw }
       if ([RonBooth.Gdi]::EndDoc($dc) -le 0) { throw 'Gửi ảnh tới máy in bị lỗi' }
     }
   } finally { [void][RonBooth.Gdi]::DeleteDC($dc); $m::FreeHGlobal($ptr) }
   $img.Dispose()
-  Reply @{ ok = $true; paper = $page.PaperSize.PaperName; landscape = ([BitConverter]::ToInt16($dev, 76) -eq 2); cut = $script:cutState; cutError = $script:cutInfo }
+  Reply @{ ok = $true; paper = $page.PaperSize.PaperName; landscape = ([BitConverter]::ToInt16($dev, 76) -eq 2); cut = $script:cutState; cutError = $script:cutInfo; savedCopies = $savedCopies; copies = [int][BitConverter]::ToInt16($dev, 86) }
 } catch {
   $m = $_.Exception.Message
   if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
-  Reply @{ ok = $false; error = $m }
+  Reply @{ ok = $false; error = $m; sent = [bool]$script:sent }
   exit 1
 }
 `
@@ -629,6 +661,10 @@ interface Reply {
   driver?: string
   info?: string
   queues?: Record<string, QueueState>
+  /** Lỗi xảy ra sau khi Windows đã nhận lệnh: tờ có thể đã in. */
+  sent?: boolean
+  savedCopies?: number | null
+  copies?: number
 }
 
 const nowOf = (r: Reply): Partial<PrintSetup> => {
@@ -645,6 +681,12 @@ export function parseReply(out: string): Reply | null {
   } catch {
     return null
   }
+}
+
+/** Lệnh in hỏng giữa chừng có thể đã ra giấy chưa: theo phản hồi cuối, hoặc theo dấu RBSENT nếu bị ngắt trước khi kịp phản hồi. */
+export function maybePrinted(out: string): boolean {
+  const r = parseReply(out)
+  return r ? !!r.sent : /^RBSENT\s*$/m.test(out)
 }
 
 /** Bỏ chú thích và thụt dòng: dòng lệnh của Windows chỉ dài tối đa 32767 ký tự. */
@@ -680,8 +722,10 @@ function runScript(args: Record<string, unknown>, timeoutMs: number, script = SC
     })
     p.on('close', () => {
       clearTimeout(timer)
-      const r = parseReply(Buffer.concat(chunks).toString('utf8'))
-      if (timedOut) reject(new Error('Máy in không phản hồi. Kiểm tra máy in đã bật và cắm cáp.'))
+      const text = Buffer.concat(chunks).toString('utf8')
+      const r = parseReply(text)
+      if (!r?.ok && maybePrinted(text)) reject(new MaybePrinted('Máy in phản hồi chậm hoặc báo lỗi khi đang nhận ảnh. Xem tờ đã ra chưa trước khi in lại.'))
+      else if (timedOut) reject(new Error('Máy in không phản hồi. Kiểm tra máy in đã bật và cắm cáp.'))
       else if (!r) reject(new Error(err.trim().slice(0, 300) || 'Không gọi được lệnh in của Windows'))
       else if (r.error === 'NO_SIZE') reject(new Error(NO_A4))
       else if (!r.ok) reject(new Error(r.error === 'NO_PRINTER' ? 'Không thấy máy in. Kiểm tra máy in đã cài driver và chọn lại trong Admin.' : r.error || 'In thất bại'))
@@ -691,9 +735,10 @@ function runScript(args: Record<string, unknown>, timeoutMs: number, script = SC
 }
 
 /** In một ảnh, không hiện hộp thoại. Trả về khổ giấy đã dùng. */
-export async function printWindows(job: WinPrintJob & { printToFile?: string; cutFeature?: string; cutOn?: string; cutOff?: string }): Promise<{ paper?: string; landscape?: boolean; cut?: CutState; cutDetail?: string }> {
-  const r = await runScript({ mode: 'print', ...job }, 60000)
-  return { paper: r.paper, landscape: r.landscape, ...(r.cut ? { cut: r.cut } : {}), ...(r.cutError ? { cutDetail: r.cutError } : {}) }
+export async function printWindows(job: WinPrintJob & { printToFile?: string; cutFeature?: string; cutOn?: string; cutOff?: string }): Promise<{ paper?: string; landscape?: boolean; cut?: CutState; cutDetail?: string; copies?: string }> {
+  // Ảnh A4 nặng hơn nhiều so với 4x6, driver máy in phun có thể cần hơn một phút.
+  const r = await runScript({ mode: 'print', ...job }, job.mustFit ? 150000 : 60000)
+  return { paper: r.paper, landscape: r.landscape, ...(r.cut ? { cut: r.cut } : {}), ...(r.cutError ? { cutDetail: r.cutError } : {}), ...(job.mustFit ? { copies: `đã lưu ${r.savedCopies ?? '-'}, gửi ${r.copies}` } : {}) }
 }
 
 /**
@@ -723,6 +768,7 @@ export async function presetXml(caps: string, ticket: string, setup: PrintSetup,
 }
 
 /** Độ dài lệnh PowerShell của phần đặt nhanh (Windows chỉ nhận tối đa 32767 ký tự). */
+export const printCommandLength = (): number => Math.ceil((compact(SCRIPT).length * 2) / 3) * 4
 export const presetCommandLength = (): number => Math.ceil((compact(PRESET_SCRIPT).length * 2) / 3) * 4
 
 /** Tìm tuỳ chọn cắt đôi trong PrintCapabilities (dùng khi kiểm thử): [tính năng, bật, tắt]. */

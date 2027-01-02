@@ -30,7 +30,7 @@ const isA4 = (job: PrintJob): boolean => !!job.inches && paperOf(job.inches, job
  * Với dải 2x6, ảnh đã được ghép 2 dải cạnh nhau trên khổ 4x6; việc cắt đôi do driver DNP đảm nhận
  * (xem docs/may-in.md: tạo bản sao máy in có bật "2 inch cut" rồi gán cho khung dải).
  */
-export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDetail?: string; paper?: string }> {
+export async function printImage(job: PrintJob): Promise<{ cut?: CutState; cutDetail?: string; paper?: string; copies?: string }> {
   if (process.platform === 'win32') {
     return printWindows({
       file: job.imageFile,

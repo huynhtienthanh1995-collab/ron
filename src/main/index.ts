@@ -160,6 +160,17 @@ function logCut(printer: string | undefined, r: { cut?: string; cutDetail?: stri
   fs.writeFile(path.join(store.dataDir, 'cat-doi.txt'), text, () => {})
 }
 
+/** Nhật ký chia tờ cho hai máy A4: biết mỗi lần bấm in đã gửi mấy tờ ra máy nào. */
+function logA4(text: string): void {
+  const file = path.join(store.dataDir, 'in-a4-nhat-ky.txt')
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.renameSync(file, `${file}.cu`)
+    fs.appendFileSync(file, `${new Date().toISOString()} ${app.getVersion()} ${text}\n`)
+  } catch {
+    // Không ghi được nhật ký thì vẫn in.
+  }
+}
+
 /** In tờ thử do giao diện vẽ sẵn. */
 async function testPrint(
   printerName?: string,
@@ -627,13 +638,15 @@ function registerIpc(): void {
       if (pair.length > 1) {
         const r = await pool.print(pair.map((x) => x.name!), copies, async (name) => {
           const c = pair.find((x) => x.name === name)!
-          await printImage({ ...job, copies: 1, printerName: name, cupsPageSize: (name === dest.name && tpl?.cupsPageSize) || c.cupsPageSize, devmode: c.devmode, cupsOptions: c.cupsOptions })
+          const done = await printImage({ ...job, copies: 1, printerName: name, cupsPageSize: (name === dest.name && tpl?.cupsPageSize) || c.cupsPageSize, devmode: c.devmode, cupsOptions: c.cupsOptions })
+          logA4(`${name}: 1/${copies} tờ, số bản trong driver: ${done.copies ?? '-'}`)
         })
+        logA4(`Đặt in ${copies} tờ, đã gửi ${JSON.stringify(r.sent)}, bỏ qua ${JSON.stringify(r.skipped)}${r.error ? `, lỗi: ${r.error}` : ''}`)
         const sent = Object.values(r.sent).reduce((x, y) => x + y, 0)
         const note = poolNote(r)
         if (note.staff) noteError(note.staff)
         const printCount = sent ? count(sent) : ev.printCount
-        if (r.error) return { ok: false, printCount, error: sent ? `Chỉ gửi được ${sent}/${copies} tờ. ${r.error}` : r.error }
+        if (r.error) return { ok: false, printCount, sent, error: sent ? `Chỉ gửi được ${sent}/${copies} tờ. ${r.error}` : r.error }
         return { ok: true, printCount, note: note.guest }
       }
       const r = await printImage({

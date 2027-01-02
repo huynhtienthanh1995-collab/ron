@@ -10,6 +10,9 @@ export interface QueueState {
 export const STUCK_MS = 4 * 60000
 const POLL_MS = 30000
 
+/** Lỗi sau khi hệ thống đã nhận lệnh: tờ có thể đã in, gửi lại sẽ ra thừa. */
+export class MaybePrinted extends Error {}
+
 export interface SheetResult {
   /** Số tờ đã gửi tới từng máy. */
   sent: Record<string, number>
@@ -98,9 +101,14 @@ export class PrintPool {
           result.sent[name] = (result.sent[name] ?? 0) + 1
           return
         } catch (e) {
-          error = (e as Error).message
           failed.add(name)
-          result.skipped[name] = error
+          result.skipped[name] = (e as Error).message
+          // Tờ có thể đã ra ở máy này: tính là đã gửi và nhắc nhân viên xem, không in lại ở máy kia.
+          if (e instanceof MaybePrinted) {
+            result.sent[name] = (result.sent[name] ?? 0) + 1
+            return
+          }
+          error = (e as Error).message
         } finally {
           this.sending.set(name, (this.sending.get(name) ?? 1) - 1)
         }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { parseCupsState, poolNote, PrintPool, STUCK_MS, type QueueState } from '../src/main/print-pool'
+import { MaybePrinted, parseCupsState, poolNote, PrintPool, STUCK_MS, type QueueState } from '../src/main/print-pool'
 
 vi.mock('electron', () => ({ BrowserWindow: class {}, app: {}, ipcMain: {}, nativeImage: {} }))
 const { a4Printers } = await import('../src/main/remote-run')
@@ -56,6 +56,14 @@ describe('in song song hai máy A4', () => {
     r.log.length = 0
     await r.print(2)
     expect(r.log.sort()).toEqual([T226, T530])
+  })
+
+  it('máy phản hồi chậm nhưng có thể đã in: không gửi lại tờ đó sang máy kia', async () => {
+    const r = rig()
+    const x = await r.print(2, async (n) => { r.log.push(n); if (n === T226) throw new MaybePrinted('chậm') })
+    expect(r.log.sort()).toEqual([T226, T530])
+    expect(x).toMatchObject({ sent: { [T530]: 1, [T226]: 1 }, skipped: { [T226]: 'chậm' } })
+    expect(x.error).toBeUndefined()
   })
 
   it('lệnh đầu hàng đứng yên quá lâu thì coi là kẹt, chạy lại thì dùng lại', async () => {

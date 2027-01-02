@@ -387,6 +387,8 @@ export interface PrintResult {
   /** Ghi chú kèm kết quả in thử (vd. app có tự bật được cắt đôi không), hoặc ảnh in ở máy nào khi chia cho hai máy. */
   note?: string
   printCount?: number
+  /** Số tờ đã gửi được khi có lỗi giữa chừng. */
+  sent?: number
   limitReached?: boolean
 }
 

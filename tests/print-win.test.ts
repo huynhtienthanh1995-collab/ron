@@ -4,12 +4,17 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { appliedSetup, presetNote, type PrintMedia, type PrintQuality, type PrintSetup } from '../src/shared/print-preset'
-import { describeWinPaper, findCutOption, listWinPapers, parseReply, presetCommandLength, presetWants, presetXml, printWindows, winDriverSetup, winPreset, winQueues } from '../src/main/print-win'
+import { describeWinPaper, findCutOption, listWinPapers, parseReply, presetCommandLength, printCommandLength, maybePrinted, presetWants, presetXml, printWindows, winDriverSetup, winPreset, winQueues } from '../src/main/print-win'
 
 describe('in trên Windows', () => {
   it('đọc phản hồi của PowerShell, bỏ dòng lạ', () => {
     expect(parseReply('rác\r\nRB:{"ok":true,"paper":"(6x4)"}\r\n')).toEqual({ ok: true, paper: '(6x4)' })
     expect(parseReply('rác')).toBeNull()
+    // Bị ngắt sau khi Windows nhận lệnh, hoặc báo lỗi sau đó: tờ có thể đã in.
+    expect(maybePrinted('RBSENT\r\n')).toBe(true)
+    expect(maybePrinted('')).toBe(false)
+    expect(maybePrinted('RBSENT\r\nRB:{"ok":false,"error":"x","sent":false}\r\n')).toBe(false)
+    expect(maybePrinted('RB:{"ok":false,"error":"x","sent":true}')).toBe(true)
   })
   it('mô tả khổ giấy', () => {
     expect(describeWinPaper({ name: '(6x4)', w: 600, h: 400, isDefault: false })).toBe('(6x4) (6x4 inch)')
@@ -27,6 +32,7 @@ describe('đặt nhanh cho in báo A4', () => {
   it('chỉ đặt mục đã biết, lệnh không dài quá mức Windows nhận', () => {
     expect(presetWants({ borderless: true }).map((w) => w.key)).toEqual(['duplex', 'borderless'])
     expect(presetCommandLength()).toBeLessThan(32000)
+    expect(printCommandLength()).toBeLessThan(32000)
   })
   it('không nhận là xong khi driver chưa xác nhận', () => {
     const ok = { quality: 'ok', media: 'ok', borderless: 'ok' } as const
@@ -197,6 +203,12 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
     expect((await winPreset(printer, {}, r.devmode)).now?.borderless).toBe(true)
     const done = await printWindows({ file: jpg, printer, inches: [210 / 25.4, 297 / 25.4], copies: 1, strip: false, mustFit: true, devmode: r.devmode, printToFile: path.join(dir, '1.pdf') })
     expect(done).toMatchObject({ paper: 'A4', landscape: false, cut: 'driver' })
+    // Cài đặt đã lưu có số bản là 2: lệnh in một tờ vẫn chỉ ra một bản.
+    const two = Buffer.from(r.devmode, 'base64')
+    two[73] |= 1
+    two.writeInt16LE(2, 86)
+    const one = await printWindows({ file: jpg, printer, inches: [210 / 25.4, 297 / 25.4], copies: 1, strip: false, mustFit: true, devmode: two.toString('base64'), printToFile: path.join(dir, '2.pdf') })
+    expect(one.copies).toBe('đã lưu 2, gửi 1')
   }, 90000)
 
   it('đọc hàng chờ: máy rảnh không có lỗi, máy không có thì báo', async () => {
