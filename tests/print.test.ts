@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { paperInches } from '../src/shared/layout'
 
 vi.mock('electron', () => ({ BrowserWindow: class {}, app: {}, ipcMain: {}, nativeImage: {} }))
-const { describePageSize, lpArgs, parseCupsPageSizes } = await import('../src/main/print')
+const { cupsPreset, describePageSize, lpArgs, parseCupsPageSizes } = await import('../src/main/print')
 const { printerTarget } = await import('../src/main/remote-run')
 const { helperPath } = await import('../src/main/camera/manager')
 
@@ -33,6 +33,29 @@ describe('in trên Mac (CUPS)', () => {
     const job = { imageFile: '/tmp/c.jpg', orientation: 'portrait' as const, copies: 1, inches: paperInches('A4') }
     expect(lpArgs(job)).toEqual(['-n', '1', '-o', 'fit-to-page', '-o', 'media=A4', '--', '/tmp/c.jpg'])
     expect(lpArgs({ ...job, cupsPageSize: 'A4.Borderless' })).not.toContain('media=A4')
+  })
+
+  // Lấy từ `lpoptions -p Brother_DCP_T530DW -l` trên máy thật.
+  const T530 = `ColorModel/Color Mode: Gray *RGB
+cupsPrintQuality/Quality: Draft *Normal High
+Duplex/2-Sided Printing: None *DuplexNoTumble DuplexTumble
+PageSize/Media Size: 4x6 4x6.Fullbleed *A4 A4.Fullbleed A5 A6 Custom.WIDTHxHEIGHT
+MediaType/MediaType: stationery photographic-glossy stationery-inkjet com.brother-bp71 *any`
+
+  it('đặt nhanh in báo cho Brother T530DW', () => {
+    const r = cupsPreset(T530, 'fast')
+    expect(r.cupsPageSize).toBe('A4')
+    expect(r.cupsOptions).toEqual(['Duplex=None', 'MediaType=stationery', 'cupsPrintQuality=Draft'])
+    expect(r.applied).toEqual({ borderless: 'ok', duplex: 'ok', media: 'ok', quality: 'ok' })
+    expect(cupsPreset(T530, 'high').cupsOptions[2]).toBe('cupsPrintQuality=High')
+    expect(lpArgs({ imageFile: '/tmp/d.jpg', orientation: 'portrait', copies: 1, inches: paperInches('A4'), ...r })).toEqual([
+      '-n', '1', '-o', 'fit-to-page', '-o', 'PageSize=A4', '-o', 'Duplex=None', '-o', 'MediaType=stationery', '-o', 'cupsPrintQuality=Draft', '--', '/tmp/d.jpg'
+    ])
+  })
+
+  it('đặt nhanh: mục driver không có thì báo, không có khổ A4 thì lỗi', () => {
+    expect(cupsPreset('PageSize/Media Size: *A4', 'normal')).toMatchObject({ cupsOptions: [], applied: { quality: 'none', media: 'none', duplex: 'none' } })
+    expect(() => cupsPreset('PageSize/Media Size: *w288h432', 'fast')).toThrow('không có khổ A4')
   })
 })
 

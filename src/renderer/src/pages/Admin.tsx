@@ -951,7 +951,7 @@ function PrinterBox({
   const off = (strip ? platform !== 'win32' : !!inches) && !value.name && !value.cupsPageSize
   const test = async (image: string): Promise<void> => {
     setMsg('Đang gửi lệnh in thử…')
-    const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, image, value.devmode)
+    const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, image, value.devmode, value.cupsOptions)
     setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
   }
   const [presetting, setPresetting] = useState(false)
@@ -960,10 +960,10 @@ function PrinterBox({
     setMsg('Đang đặt cài đặt in…')
     try {
       const r = await window.ronbooth.printer.preset(value.name, q)
-      if (r.error || !r.devmode) return setMsg(`Lỗi: ${r.error ?? 'Driver không trả về cài đặt'}`)
-      // Khổ giấy đã nằm trong cài đặt vừa lưu; bỏ khổ chọn riêng để không giữ lại khổ tràn viền.
-      onChange({ ...value, name: r.printer || value.name, cupsPageSize: undefined, devmode: r.devmode })
-      setMsg(`${presetNote(q, r.applied ?? {})} Bấm In thử để xem và bấm giờ.`)
+      if (r.error || !(r.devmode || r.cupsOptions)) return setMsg(`Lỗi: ${r.error ?? 'Driver không trả về cài đặt'}`)
+      // Windows: khổ giấy đã nằm trong cài đặt vừa lưu; bỏ khổ chọn riêng để không giữ lại khổ tràn viền.
+      onChange({ ...value, name: r.printer || value.name, cupsPageSize: r.cupsPageSize, devmode: r.devmode, cupsOptions: r.cupsOptions })
+      setMsg(`${presetNote(q, r.applied ?? {}, platform === 'darwin')} Bấm In thử để xem và bấm giờ.`)
     } finally {
       setPresetting(false)
     }
@@ -974,7 +974,7 @@ function PrinterBox({
       <p className="hint">{sub}</p>
       <label>
         Máy in
-        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined })}>
+        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined, cupsOptions: undefined })}>
           <option value="">{emptyLabel}</option>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
@@ -1004,7 +1004,7 @@ function PrinterBox({
           </select>
         </label>
       )}
-      {platform === 'win32' && paperOf(inches ?? [4, 6], strip) === 'A4' && (
+      {(platform === 'win32' || platform === 'darwin') && paperOf(inches ?? [4, 6], strip) === 'A4' && (
         <div>
           <p className="hint">Đặt nhanh cho in báo: giấy thường, không tràn viền, in một mặt.</p>
           <div className="row">
@@ -1014,6 +1014,12 @@ function PrinterBox({
               </button>
             ))}
           </div>
+          {value.cupsOptions && (
+            <>
+              <button onClick={() => onChange({ ...value, cupsOptions: undefined })}>Bỏ cài đặt đã lưu</button>
+              <p className="hint">Đang dùng cài đặt đã lưu riêng cho khung A4: {value.cupsOptions.join(', ')}.</p>
+            </>
+          )}
         </div>
       )}
       {platform === 'win32' && (

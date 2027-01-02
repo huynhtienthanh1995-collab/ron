@@ -97,11 +97,11 @@ export interface RonBoothApi {
   printer: {
     list(): Promise<{ name: string; isDefault: boolean }[]>
     print(input: { sessionId: string; eventId: string; copies: number; printerName?: string }): Promise<PrintResult>
-    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string): Promise<PrintResult>
+    test(printerName?: string, cupsPageSize?: string, strip?: boolean, inches?: [number, number], image?: string, devmode?: string, cupsOptions?: string[]): Promise<PrintResult>
     /** Windows: mở bảng cài đặt của driver; trả về cài đặt đã chọn (không có devmode nếu bấm Cancel). */
     driverSetup(printerName?: string, devmode?: string): Promise<{ printer?: string; devmode?: string; error?: string }>
-    /** Windows: đặt nhanh giấy thường, không tràn viền, một mặt và chất lượng in cho máy in A4. */
-    preset(printerName: string | undefined, quality: PrintQuality): Promise<{ printer?: string; devmode?: string; applied?: PresetResult; error?: string }>
+    /** Đặt nhanh giấy thường, không tràn viền, một mặt và chất lượng in cho máy in A4. Windows trả về devmode, Mac trả về khổ giấy và cupsOptions. */
+    preset(printerName: string | undefined, quality: PrintQuality): Promise<{ printer?: string; devmode?: string; cupsPageSize?: string; cupsOptions?: string[]; applied?: PresetResult; error?: string }>
     /** Máy in đang cắm USB (Mac), kèm đã có driver chưa. */
     usbDevices(): Promise<UsbPrinter[]>
     /** Mở trang tải driver chính hãng theo mã hãng trong PRINTER_DRIVERS. */

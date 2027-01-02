@@ -24,7 +24,7 @@ import { RemoteClient } from './remote'
 import { noteError, printerTarget, RemoteRunner } from './remote-run'
 import { DEFAULT_SERVER, issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
-import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
+import { listPageSizes, listPrinters, listUsbPrinters, macPreset, printImage } from './print'
 import { winDriverSetup, winPreset } from './print-win'
 import type { PrintQuality } from '@shared/print-preset'
 import { adjustedFile } from './print-adjust'
@@ -165,7 +165,8 @@ async function testPrint(
   strip?: boolean,
   inches?: [number, number],
   image?: string,
-  devmode?: string
+  devmode?: string,
+  cupsOptions?: string[]
 ): Promise<{ ok: boolean; error?: string; note?: string }> {
   const s = store.getSettings()
   const sample = path.join(app.getPath('temp'), 'ronbooth-test.jpg')
@@ -176,7 +177,7 @@ async function testPrint(
     const size = inches ?? [4, 6]
     const paper = paperOf(size, strip)
     const imageFile = adjustedFile(sample, !!strip, size[0], s.printer.adjust?.[paper])
-    const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode })
+    const r = await printImage({ imageFile, orientation: 'portrait', copies: 1, printerName: printerName || s.printer.name, cupsPageSize, inches: size, strip: !!strip, devmode, cupsOptions })
     if (strip) logCut(printerName || s.printer.name, r)
     const note =
       strip && r.cut === 'on'
@@ -564,9 +565,11 @@ function registerIpc(): void {
 
   // Máy in
   ipcMain.handle(IPC.printerPreset, async (_e, name: string | undefined, quality: PrintQuality) => {
-    if (process.platform !== 'win32') return { error: 'Chỉ dùng được trên Windows' }
+    const printer = name || store.getSettings().printer.name
     try {
-      return await winPreset(name || store.getSettings().printer.name, quality)
+      if (process.platform === 'darwin') return await macPreset(printer, quality)
+      if (process.platform !== 'win32') return { error: 'Chỉ dùng được trên Windows và Mac' }
+      return await winPreset(printer, quality)
     } catch (e) {
       return { error: (e as Error).message }
     }
@@ -610,7 +613,8 @@ function registerIpc(): void {
         inches: paperInches(paper),
         strip: paper === '2x6',
         // Cài đặt driver chỉ đúng cho máy in đã lưu.
-        devmode: ownPrinter && ownPrinter !== dest.name ? undefined : dest.devmode
+        devmode: ownPrinter && ownPrinter !== dest.name ? undefined : dest.devmode,
+        cupsOptions: ownPrinter && ownPrinter !== dest.name ? undefined : dest.cupsOptions
       })
       if (paper === '2x6') logCut(ownPrinter || dest.name, r)
       const updated = store.addPrints(ev.id, copies)

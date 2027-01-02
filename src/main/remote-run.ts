@@ -38,7 +38,7 @@ interface Ctx {
   saveEvent(ev: BoothEvent): void
   /** Đưa các lượt chụp vào Thùng rác và xoá bản trên web. */
   removeSessions(eventId: string, ids: string[]): Promise<Removed>
-  testPrint(printer: string | undefined, size: string | undefined, strip: boolean, inches: [number, number], image: string, devmode?: string): Promise<{ ok: boolean; error?: string; note?: string }>
+  testPrint(printer: string | undefined, size: string | undefined, strip: boolean, inches: [number, number], image: string, devmode?: string, cupsOptions?: string[]): Promise<{ ok: boolean; error?: string; note?: string }>
 }
 
 /** Máy in đang cài cho một khổ khung (4x6 là máy in chính). */
@@ -144,7 +144,7 @@ export class RemoteRunner {
       printEnabled: s.printer.enabled,
       printers: PAPERS.map((paper) => {
         const p = printerFor(s.printer, paper)
-        return { paper, name: p.name ?? '', size: p.cupsPageSize ?? '', driverSaved: !!p.devmode, adjust: cleanAdjust(s.printer.adjust?.[paper]) }
+        return { paper, name: p.name ?? '', size: p.cupsPageSize ?? '', driverSaved: !!(p.devmode || p.cupsOptions?.length), adjust: cleanAdjust(s.printer.adjust?.[paper]) }
       }),
       printerNames: printers.map((p) => p.name),
       defaultPrinter: printers.find((p) => p.isDefault)?.name ?? '',
@@ -342,7 +342,7 @@ export class RemoteRunner {
         // Khổ giấy đang chọn chỉ giữ khi máy in mới cũng có khổ đó.
         const keep = cur.cupsPageSize && cmd.name && (await listPageSizes(cmd.name)).some((z) => z.value === cur.cupsPageSize)
         this.savePrinter(withPrinter(store.getSettings().printer, cmd.paper, { name: cmd.name || undefined, cupsPageSize: keep ? cur.cupsPageSize : undefined }))
-        const lost = [cur.cupsPageSize && !keep && 'khổ giấy', cur.devmode && 'cài đặt driver đã lưu'].filter(Boolean).join(' và ')
+        const lost = [cur.cupsPageSize && !keep && 'khổ giấy', (cur.devmode || cur.cupsOptions?.length) && 'cài đặt driver đã lưu'].filter(Boolean).join(' và ')
         return `Đã đổi ${LABEL[cmd.paper]} sang ${cmd.name || 'mặc định'}.${lost ? ` Đã bỏ ${lost} của máy cũ, nên in thử để kiểm tra.` : ''}`
       }
       case 'printer.adjust':
@@ -355,7 +355,7 @@ export class RemoteRunner {
         const unset = cmd.paper !== '4x6' && !v.name && !v.cupsPageSize && !(strip && process.platform === 'win32')
         if (unset) throw new Error(`Chưa chọn ${LABEL[cmd.paper]}.`)
         const inches = strip ? ([4, 6] as [number, number]) : paperInches(cmd.paper)
-        const r = await this.c.testPrint(v.name, v.cupsPageSize, strip, inches, await this.draw<string>({ kind: 'test', inches, strip }), v.devmode)
+        const r = await this.c.testPrint(v.name, v.cupsPageSize, strip, inches, await this.draw<string>({ kind: 'test', inches, strip }), v.devmode, v.cupsOptions)
         if (!r.ok) throw new Error(`In thử lỗi: ${r.error}`)
         return `Đã gửi lệnh in thử khổ ${cmd.paper}${r.note ? `: ${r.note}` : '.'}`
       }

@@ -151,6 +151,8 @@ export interface PrinterChoice {
   cupsPageSize?: string
   /** Windows: cài đặt driver đã lưu (DEVMODE, base64), vd. bật "2inch cut" chỉ cho khung dải. */
   devmode?: string
+  /** Mac: tuỳ chọn driver đã lưu cho lệnh lp, vd. "cupsPrintQuality=Draft". */
+  cupsOptions?: string[]
 }
 
 export type RemoteWhat = 'enabled' | 'photos' | 'live'
