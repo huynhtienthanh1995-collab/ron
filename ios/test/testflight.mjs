@@ -8,6 +8,7 @@ import fs from 'node:fs'
 const { ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_KEY: key } = process.env
 const BUNDLE = 'com.ronentertainment.mayanh'
 const GROUP = 'Nhân viên'
+const LINK_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9FfIY7QRnsj6RXxSZJu4PmyURbw/2xGJOurDbIxtN3VlYtFgnm7nikOhvf/IMTaLRO3WoOcJBXtuTThOPMCYs5URNUT7KfM1n9udPirfPhgq5d4njrYFXJnWX0m9ftfiQ4KncmYTdRgkxhKWM5v+iKPkZ37Om+kH11MbcGxl2jtd3SyD7quIxfI7xQ3Is89neijTTdHWyxPozav6HLRHWql7SBIzxA+vACmTtIz3wUEVrVwJqSY6T3VJaljo+AWFJ6H266qxmbKviR8tg60+fGcc+6X/lLNf9+eeuueV3Nlw+rf8VjfvJnPR4djCkuCqeuMWIwkP0iLPKnGsF2BKUQIDAQAB'
 
 const hide = (s) => s.replace(/\S+@\S+/g, '***')
 const b64 = (x) => Buffer.from(JSON.stringify(x)).toString('base64url')
@@ -101,6 +102,14 @@ async function phat(number) {
   const groups = (await call('GET', `/v1/apps/${app.id}/betaGroups?limit=200`)).data
   const group = groups.find((x) => x.attributes.name === GROUP && !x.attributes.isInternalGroup)
     ?? (await create('betaGroups', { name: GROUP, publicLinkEnabled: true, publicLinkLimitEnabled: true, publicLinkLimit: 200, feedbackEnabled: true }, { app: ['apps', app.id] })).data
+  // Nhật ký ai cũng xem được nên link cài chỉ in ở dạng mã hoá, người giữ khoá riêng mới đọc được.
+  const open = { key: Buffer.from(LINK_KEY, 'base64'), format: 'der', type: 'spki' }
+  const link = group.attributes.publicLink
+  console.log(`Link chung: ${!link ? 'chưa có' : `bật: ${group.attributes.publicLinkEnabled}, mã hoá: ${crypto.publicEncrypt({ key: crypto.createPublicKey(open), oaepHash: 'sha256' }, Buffer.from(link)).toString('base64')}`}`)
+  for (const b of (await call('GET', `/v1/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=10`)).data) {
+    const r = (await call('GET', `/v1/betaAppReviewSubmissions?filter[build]=${b.id}`)).data[0]
+    console.log(`Bản ${b.attributes.version}: ${r?.attributes.betaReviewState ?? 'chưa gửi duyệt'}`)
+  }
   await call('POST', `/v1/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] })
   const asked = (await call('GET', `/v1/betaAppReviewSubmissions?filter[build]=${build.id}`)).data[0]
   const sent = asked ?? (await create('betaAppReviewSubmissions', {}, { build: ['builds', build.id] }).catch((e) => {
