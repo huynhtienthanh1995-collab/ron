@@ -60,7 +60,12 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
   private static ShootService live;
   private static final Handler main = new Handler(Looper.getMainLooper());
 
+  private Desk desk;
   private Store store;
+  private Store intake;
+  private Thread editor;
+  private final Object bell = new Object();
+  private volatile boolean editing = true;
   private Uploader uploader;
   private Thread camera;
   private volatile Thread watcher;
@@ -75,7 +80,23 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
 
   static SharedPreferences prefs(Context c) { return c.getSharedPreferences("ron", MODE_PRIVATE); }
   static Api api(Context c) { return new Api(prefs(c).getString("server", MainActivity.SERVER), prefs(c).getString("token", null)); }
-  static Store store(Context c) { return new Store(new File(c.getFilesDir(), "hang")); }
+  static Desk desk(Context c) { return new Desk(c.getFilesDir()); }
+  static Store store(Context c) { return desk(c).out; }
+  /** Chỉnh ảnh sau khi chụp: Desk.OFF, AUTO hoặc EACH. */
+  static int mode(Context c) { return prefs(c).getInt("chinh", Desk.OFF); }
+  static Tune tune(Context c) { return Tune.read(prefs(c).getString("muc", "{}")); }
+  /** Số ảnh không chỉnh được nên gửi như lúc chụp. */
+  static int unedited;
+  /** Có ảnh mới để chỉnh. Dịch vụ chưa chạy thì mở lên. */
+  static void edit(Context c) {
+    synchronized (ShootService.class) {
+      if (live != null) {
+        live.poke();
+        return;
+      }
+    }
+    start(c, null, null);
+  }
 
   /** Bắt đầu chụp vào một sự kiện; event null thì chỉ đưa nốt ảnh còn chờ lên. */
   static void start(Context c, String event, String title) {
@@ -132,8 +153,9 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
 
   @Override public void onCreate() {
     super.onCreate();
-    store = store(this);
-    importer = new Importer(this, store);
+    desk = desk(this);
+    store = desk.out;
+    importer = new Importer(this, desk);
     uploader = new Uploader(store, api(this), new Images(), this, log);
     uploader.side = prefs(this).getInt("side", 0);
     synchronized (ShootService.class) { live = this; }
@@ -142,10 +164,108 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     wifi = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ron:chup");
     wifi.acquire();
     net = new ConnectivityManager.NetworkCallback() {
-      @Override public void onAvailable(Network n) { uploader.wake(null); }
+      private Network last;
+      @Override public void onAvailable(Network n) {
+        // Đổi từ Wi-Fi sang di động hoặc ngược lại: lần gửi dở trên đường cũ có thể treo cả phút, nên bỏ và gửi lại ngay.
+        if (last != null && !last.equals(n)) cut("đổi mạng", 0);
+        last = n;
+        uploader.wake(null);
+      }
     };
     ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerDefaultNetworkCallback(net);
     uploader.start();
+    editor = new Thread("ban-chinh") { @Override public void run() { editAll(); } };
+    editor.start();
+    hang = new Thread("canh-mang") { @Override public void run() { guard(); } };
+    hang.start();
+  }
+
+  // ---------- Mạng bị treo ----------
+  private Thread hang;
+  private static final int STUCK = 20000;
+
+  private void cut(String why, long ms) {
+    int n = Api.cut(ms);
+    if (n > 0) log.add(why + ", gửi lại " + n + " lần gọi dở");
+  }
+
+  /** Android không giới hạn thời gian gửi: Wi-Fi yếu có thể treo nhiều phút. 20 giây gần như không có byte nào đi, về thì gửi lại. */
+  private void guard() {
+    int uid = android.os.Process.myUid();
+    long seen = 0, since = System.nanoTime() / 1000000;
+    try {
+      while (editing) {
+        Thread.sleep(4000);
+        long bytes = android.net.TrafficStats.getUidTxBytes(uid) + android.net.TrafficStats.getUidRxBytes(uid), now = System.nanoTime() / 1000000;
+        // Gói gửi lại khi nghẽn cũng được đếm, nên vài KB coi như đứng yên.
+        if (bytes < 0 || Math.abs(bytes - seen) > 16384 || !Api.waiting(STUCK)) {
+          seen = bytes;
+          since = now;
+        } else if (now - since >= STUCK) {
+          cut("mạng treo", STUCK);
+          since = now;
+        }
+      }
+    } catch (InterruptedException e) {
+      // dừng
+    }
+  }
+
+  // ---------- Chỉnh ảnh ----------
+  private void poke() { synchronized (bell) { bell.notifyAll(); } }
+
+  private void editAll() {
+    try {
+      desk.recover();
+    } catch (IOException e) {
+      log.add("chỉnh ảnh dở: " + e);
+    }
+    Images images = new Images();
+    try {
+      while (editing) {
+        List<Store.Shot> all = desk.auto.all();
+        if (all.isEmpty()) {
+          synchronized (bell) { if (desk.auto.all().isEmpty() && editing) bell.wait(5000); }
+          continue;
+        }
+        // Ảnh mới nhất trước, để khách vừa chụp xong thấy ngay.
+        Store.Shot s = all.get(all.size() - 1);
+        long from = System.currentTimeMillis();
+        try {
+          String own = desk.tune(s);
+          Tune t = own == null ? tune(this) : Tune.read(own);
+          images.sample(this, s.file);
+          if (t.any()) {
+            FaceFinder finder = t.makeup() ? TfNet.finder(this) : null;
+            File temp = new File(s.file.getParentFile(), "chinh.part");
+            images.edit(s.file, temp, uploader.side, t, finder, log);
+            desk.done(s, temp);
+            log.add("chỉnh " + s.name + " " + (System.currentTimeMillis() - from) + " ms");
+          } else desk.pass(s);
+        } catch (IOException e) {
+          // Hết chỗ trống hoặc lỗi ghi: giữ ảnh, thử lại sau.
+          log.add("chỉnh " + s.name + ": " + e);
+          synchronized (bell) { if (editing) bell.wait(5000); }
+          try {
+            desk.recover();
+          } catch (IOException x) {
+            // vẫn chưa ghi được, vòng sau thử tiếp
+          }
+        } catch (RuntimeException | OutOfMemoryError e) {
+          log.add("chỉnh " + s.name + ": " + e);
+          synchronized (ShootService.class) { unedited++; }
+          try {
+            desk.pass(s);
+          } catch (IOException x) {
+            synchronized (bell) { if (editing) bell.wait(5000); }
+          }
+        }
+        uploader.wake(null);
+        changed(trouble, login);
+      }
+    } catch (InterruptedException e) {
+      // dừng
+    }
   }
 
   @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -183,7 +303,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
 
   private static void open(String e, String name) {
     if (!e.equals(event)) {
-      got = sent = skipped = trashed = 0;
+      got = sent = skipped = trashed = unedited = 0;
       recent.clear();
     }
     event = e;
@@ -214,6 +334,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
           }
         }
         uploader.wake(null);
+        poke();
         changed(trouble, login);
       }
     });
@@ -266,6 +387,9 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     shooting = false;
     watcher = null;
     copier.shutdownNow();
+    editing = false;
+    hang.interrupt();
+    poke();
     uploader.stop();
     ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(net);
     if (wifi.isHeld()) wifi.release();
@@ -406,13 +530,15 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
   }
 
   @Override public OutputStream begin(String name) throws IOException {
-    temp = store.temp(event);
+    intake = desk.intake(mode(this));
+    temp = intake.temp(event);
     return Store.synced(temp);
   }
   @Override public void save(String name, long size) throws IOException {
-    store.keep(temp, name);
+    intake.keep(temp, name);
     synchronized (ShootService.class) { got++; }
     uploader.wake(null);
+    poke();
     redraw();
   }
   @Override public void cancel() { if (temp != null) temp.delete(); }
@@ -449,7 +575,7 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
     });
   }
 
-  private boolean idle() { return !shooting && watcher == null && picking == 0 && !uploader.pending(); }
+  private boolean idle() { return !shooting && watcher == null && picking == 0 && !uploader.pending() && desk.auto.all().isEmpty(); }
 
   private void redraw() {
     main.post(new Runnable() {
@@ -463,10 +589,10 @@ public class ShootService extends Service implements Uploader.Watch, Camera.Shot
   private void show() {
     NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
     m.createNotificationChannel(new NotificationChannel("chup", "Chụp và tải ảnh", NotificationManager.IMPORTANCE_LOW));
-    int wait = store.all().size();
+    int wait = store.all().size() + desk.auto.all().size(), hand = desk.wait.all().size();
     String head = state == State.READY ? "Đã nối " + model : phone ? "Đang lấy ảnh chụp bằng điện thoại" : shooting ? "Chưa nối máy ảnh" : "Đang đưa ảnh lên web";
     Notification n = new Notification.Builder(this, "chup").setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle(head)
-      .setContentText(sent + " ảnh đã lên web" + (wait > 0 ? ", " + wait + " đang gửi" : "")).setOngoing(true).setOnlyAlertOnce(true)
+      .setContentText(sent + " ảnh đã lên web" + (wait > 0 ? ", " + wait + " đang gửi" : "") + (hand > 0 ? ", " + hand + " chờ chỉnh" : "")).setOngoing(true).setOnlyAlertOnce(true)
       .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)).build();
     if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
     else startForeground(1, n);

@@ -91,7 +91,7 @@ export function fakeCamera(kind, opts = {}) {
       if (code === 0x9205) { if (p[0] === 0xd222) cam.target = data[0]; return [OK] }
     } else {
       if (!cam.mode && code >= 0x9000) return [0x2005]
-      if (code === 0x1004) return [OK, new Uint8Array(le([4, 2], [4, cam.hasCard ? 0x10001 : 0x10000], [4, 0x20000]))]
+      if (code === 0x1004) return [OK, new Uint8Array(le([4, 2], [4, cam.hasCard && !opts.blind ? 0x10001 : 0x10000], [4, 0x20000]))]
       if (code === 0x1007) return [OK, new Uint8Array(le([4, cam.card.length], ...cam.card.map((f) => [4, f.handle])))]
       if (code === 0x9102 || code === 0x9103) return [OK]
       if (code === 0x940a) return [OK, new Uint8Array(le([4, 0x08000090], [4, 4], [4, 0], [4, 0x08000091], [4, 2], [2, cam.target]))]

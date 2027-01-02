@@ -120,7 +120,28 @@ public final class Check {
     f = new FakeCamera(false);
     f.card = false;
     c = open(f, new Got(dir()));
-    is("Lumix không thẻ", f.target + " " + c.hint.contains("không lưu vào thẻ"), "1 true");
+    is("Lumix không thẻ", f.target + " " + c.hint.contains("đã lắp thẻ"), "2 true");
+
+    // Máy thật có ảnh trên thẻ mà báo không có thẻ, và bản app cũ đã để máy ở mức chỉ gửi ra ngoài.
+    f = new FakeCamera(false);
+    f.blind = true;
+    f.shoot(jpg("CU.JPG", 900));
+    f.target = 1;
+    c = open(f, new Got(dir()));
+    is("Lumix báo sai thẻ", f.target + c.hint, "2");
+    c.close();
+    is("Lumix không bị trả về chỉ gửi ra ngoài", f.target, 2);
+
+    // Máy không cho đổi, chỉ lưu vào thẻ: tự dò thẻ dù máy không báo có ảnh mới.
+    f = new FakeCamera(false);
+    f.stuck = true;
+    g = new Got(dir());
+    c = open(f, g);
+    f.shoot(jpg("THE.JPG", 1200));
+    c.poll();
+    Thread.sleep(3100);
+    c.poll();
+    is("Lumix chỉ lưu thẻ", f.target + " " + g.names, "0 [THE.JPG]");
 
     // Hàng đợi không có gì thì tìm trên thẻ, không lấy ảnh cũ.
     f = new FakeCamera(false);
@@ -284,10 +305,172 @@ public final class Check {
     up.stop();
   }
 
+  static void put(Store s, String name, byte[] b) throws IOException {
+    File t = s.temp("sukien");
+    Files.write(t.toPath(), b);
+    s.keep(t, name);
+  }
+
+  static void desk() throws Exception {
+    File root = dir();
+    Desk d = new Desk(root);
+    is("tắt thì gửi thẳng", d.intake(Desk.OFF) == d.out, true);
+    is("tự chỉnh", d.intake(Desk.AUTO) == d.auto, true);
+    is("từng tấm", d.intake(Desk.EACH) == d.wait, true);
+
+    put(d.wait, "A.JPG", bytes(100));
+    is("chờ chỉnh thì chưa lên web", d.out.all().size() + d.auto.all().size(), 0);
+    d.send(d.wait.all().get(0), "{\"light\":20,\"skip\":[0.5,0.25]}");
+    Store.Shot s = d.auto.all().get(0);
+    is("mức riêng", Tune.read(d.tune(s)).light, 20);
+    is("người bỏ trang điểm", Arrays.toString(Tune.read(d.tune(s)).skip), "[0.5, 0.25]");
+    is("đọc trùng", d.has("sukien", "A.JPG", s.at, 100), true);
+
+    File part = new File(s.file.getParentFile(), "chinh.part");
+    Files.write(part.toPath(), bytes(50));
+    d.done(s, part);
+    is("chỉnh xong thì vào hàng gửi", d.out.all().size() + "/" + d.out.all().get(0).file.length() + "/" + d.auto.all().size(), "1/50/0");
+    is("dọn mức riêng", d.tune(s), null);
+
+    // Tắt app ngay khi bản đã chỉnh vừa ghi xong, ảnh cũ chưa kịp xoá.
+    put(d.auto, "B.png", bytes(200));
+    s = d.auto.all().get(0);
+    Files.write(new File(s.file.getParentFile(), "ra-" + s.file.getName()).toPath(), bytes(60));
+    d = new Desk(root);
+    d.recover();
+    is("làm nốt, không chỉnh lần hai", d.auto.all().size() + "/" + d.out.all().size(), "0/2");
+    is("bản đã chỉnh là JPG", d.out.all().get(1).name + d.out.all().get(1).file.length(), "B.jpg60");
+
+    // Tắt app khi đang ghi dở: ảnh gốc còn nguyên để chỉnh lại.
+    put(d.auto, "C.JPG", bytes(300));
+    Files.write(new File(d.auto.all().get(0).file.getParentFile(), "chinh.part").toPath(), bytes(10));
+    d.recover();
+    is("ghi dở thì chỉnh lại", d.auto.all().size() + "/" + d.auto.all().get(0).file.length(), "1/300");
+    d.pass(d.auto.all().get(0));
+    is("không chỉnh được thì gửi nguyên", d.auto.all().size() + "/" + d.out.all().get(2).file.length(), "0/300");
+  }
+
+  /** Mạng treo: máy chủ nhận kết nối rồi im. Cắt thì lần gọi phải báo lỗi mạng ngay, không đợi hết giờ. */
+  static void stuck() throws Exception {
+    final java.net.ServerSocket s = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"));
+    final Throwable[] got = {null};
+    Thread t = new Thread() {
+      @Override public void run() {
+        try {
+          new Api("http://127.0.0.1:" + s.getLocalPort(), "x").send("e", "i", "goc.jpg", 0, new byte[4 << 20], 4 << 20);
+        } catch (Throwable e) {
+          got[0] = e;
+        }
+      }
+    };
+    t.start();
+    s.accept();
+    Thread.sleep(500);
+    is("đang treo", t.isAlive() && Api.waiting(300), true);
+    is("lần gọi mới thì để yên", Api.cut(60000), 0);
+    is("cắt lần gọi treo", Api.cut(0), 1);
+    t.join(3000);
+    is("báo lỗi mạng ngay", got[0] instanceof IOException, true);
+    is("không còn lần gọi nào", Api.waiting(0), false);
+    s.close();
+  }
+
+  static void retouch(JSONObject win) throws Exception {
+    for (int i = 0; i < win.getJSONArray("tone").length(); i++) {
+      JSONObject w = win.getJSONArray("tone").getJSONObject(i);
+      int[][] mine = Retouch.tables(Tune.read(w.toString()));
+      int worst = 0;
+      for (int c = 0; c < 3; c++) for (int v = 0; v < 256; v++) worst = Math.max(worst, Math.abs(mine[c][v] - w.getJSONArray("tables").getJSONArray(c).getInt(v)));
+      is("sáng và màu như Windows " + w.getInt("light") + "/" + w.getInt("warm"), worst, 0);
+    }
+    for (int i = 0; i < win.getJSONArray("tint").length(); i++) {
+      JSONObject w = win.getJSONArray("tint").getJSONObject(i);
+      int shade = Arrays.asList(Tune.SHADES).indexOf(w.getString("shade")), worst = 0;
+      int color = (w.getBoolean("blush") ? Tune.BLUSH : Tune.LIP)[shade];
+      if (!w.getBoolean("blush")) is("độ đậm son", Tune.DEPTH[shade], w.getDouble("depth"));
+      for (int k = 0; k < w.getJSONArray("from").length(); k++) {
+        org.json.JSONArray f = w.getJSONArray("from").getJSONArray(k);
+        int got = Retouch.tint(0xff000000 | f.getInt(0) << 16 | f.getInt(1) << 8 | f.getInt(2), 0.6f, color, (float) w.getDouble("depth"));
+        for (int c = 0; c < 3; c++) worst = Math.max(worst, Math.abs((got >> 16 - 8 * c & 255) - w.getJSONArray("to").getInt(k * 4 + c)));
+      }
+      is("màu trang điểm như Windows " + w.getString("shade"), worst <= 1, true);
+    }
+
+    // Cùng số liệu với tests/makeup.test.ts: hai màu môi, vệt bóng sát răng, răng; đèn thường và đèn vàng.
+    for (double[] cast : new double[][] {{1, 1, 1}, {1.12, 1, 0.75}}) {
+      int[][] c = {{180, 115, 105}, {200, 140, 130}, {205, 190, 170}};
+      int[] v = new int[3];
+      for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) v[i] = v[i] << 8 | (int) Math.min(255, Math.round(c[i][k] * cast[k]));
+      float usual = ((v[0] >> 16 & 255) + 1f) / ((v[0] >> 8 & 255) + 1f);
+      is("môi tô đủ", Retouch.lip(v[0], usual), 1f);
+      is("vệt bóng vẫn tô", Retouch.lip(v[1], usual) > 0.78f, true);
+      is("răng không tô", Retouch.lip(v[2], usual), 0f);
+    }
+    // Miệng cười mà lưới đặt mép răng lệch: răng ở hàng 80 đến 99 nằm ngoài khoảng miệng 85 đến 95 nhưng vẫn không dính son.
+    int[] smile = new int[200 * 200];
+    Arrays.fill(smile, 0xffb86a68);
+    Arrays.fill(smile, 82 * 200, 98 * 200, 0xffe0d8c8);
+    double[] all = {0.05, 0.05, 0.95, 0.05, 0.95, 0.95, 0.05, 0.95};
+    Face face = new Face(all, new double[] {0.2, 0.3, 0.8, 0.3, 0.8, 0.6, 0.2, 0.6}, new double[] {0.25, 0.425, 0.75, 0.425, 0.75, 0.475, 0.25, 0.475}, new double[] {0.2, 0.8, 0.8, 0.8});
+    for (String warm : new String[] {"0", "100"}) {
+      Retouch.Memory plain = new Retouch.Memory(smile.clone(), 200, 200), red = new Retouch.Memory(smile.clone(), 200, 200);
+      Retouch.apply(plain, Tune.read("{\"warm\":" + warm + "}"), Collections.singletonList(face));
+      Retouch.apply(red, Tune.read("{\"warm\":" + warm + ",\"lips\":100}"), Collections.singletonList(face));
+      is("răng giữ màu", red.data[90 * 200 + 100] == plain.data[90 * 200 + 100] && red.data[83 * 200 + 100] == plain.data[83 * 200 + 100], true);
+      is("môi đổi màu", red.data[110 * 200 + 100] != plain.data[110 * 200 + 100], true);
+    }
+
+    is("khung mặt tính theo điểm ảnh", Arrays.toString(new Face(new double[] {600, 400, 700, 400, 700, 520, 600, 520}, null, null, null).box()), "[600.0, 400.0, 100.0, 120.0]");
+    // Cùng một khuôn mặt nằm sát góc hay nằm xa góc ảnh thì phải tô y như nhau: viền son và quầng má tính theo bề ngang mặt.
+    int[][] tinted = new int[2][];
+    for (int k = 0; k < 2; k++) {
+      double[][] part = {{0, 0, 100, 0, 100, 120, 0, 120}, {30, 80, 70, 80, 70, 100, 30, 100}, {35, 88, 65, 88, 65, 92, 35, 92}, {25, 60, 75, 60}};
+      for (double[] q : part) for (int i = 0; i < q.length; i++) q[i] = (q[i] + 12 + k * 560) / 800;
+      int[] skin = new int[800 * 800], cut = new int[100 * 120];
+      Arrays.fill(skin, 0xffcda08c);
+      Retouch.apply(new Retouch.Memory(skin, 800, 800), Tune.read("{\"lips\":100,\"blush\":100}"), Collections.singletonList(new Face(part[0], part[1], part[2], part[3])));
+      for (int y = 0; y < 120; y++) System.arraycopy(skin, (y + 12 + k * 560) * 800 + 12 + k * 560, cut, y * 100, 100);
+      tinted[k] = cut;
+    }
+    int off = 0;
+    for (int i = 0; i < tinted[0].length; i++) for (int c = 0; c < 24; c += 8) off = Math.max(off, Math.abs((tinted[0][i] >> c & 255) - (tinted[1][i] >> c & 255)));
+    is("chỗ đứng không làm đổi cách tô", off <= 1, true);
+    is("môi tô đậm", 0xa0 - (tinted[1][84 * 100 + 50] >> 8 & 255) > 45, true);
+    is("khoảng miệng không dính son", 0xa0 - (tinted[1][90 * 100 + 50] >> 8 & 255) <= 3, true);
+
+    // Mịn da: nhiễu trên màu da giảm, nền xanh không đổi.
+    int w = 600, h = 400;
+    int[] d = new int[w * h];
+    Random r = new Random(1);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+      int n = r.nextInt(17) - 8;
+      d[y * w + x] = 0xff000000 | (x < 300 ? (205 + n) << 16 | (160 + n) << 8 | (140 + n) : (40 + n) << 16 | (90 + n) << 8 | (200 + n));
+    }
+    Retouch.Memory m = new Retouch.Memory(d.clone(), w, h);
+    Retouch.apply(m, Tune.read("{\"smooth\":10}"), new ArrayList<Face>());
+    double before = 0, after = 0;
+    boolean same = true;
+    for (int y = 50; y < 350; y++) {
+      for (int x = 50; x < 250; x++) {
+        before += Math.pow((d[y * w + x] >> 8 & 255) - 160, 2);
+        after += Math.pow((m.data[y * w + x] >> 8 & 255) - 160, 2);
+      }
+      for (int x = 350; x < 600; x++) same &= d[y * w + x] == m.data[y * w + x];
+    }
+    is("da mịn hơn", after < before / 4, true);
+    is("nền giữ nguyên", same, true);
+    m = new Retouch.Memory(d.clone(), w, h);
+    Retouch.apply(m, new Tune(), new ArrayList<Face>());
+    is("mức 0 không đổi gì", Arrays.equals(m.data, d), true);
+  }
+
   public static void main(String[] a) throws Exception {
     try {
       camera();
       cards();
+      desk();
+      stuck();
+      retouch(new JSONObject(new String(Files.readAllBytes(new File(a[2]).toPath()), "UTF-8")));
       upload(a[0], a[1]);
       System.out.println("Đạt " + passed + " phép thử");
       System.exit(0);

@@ -1,7 +1,7 @@
 {
- "version": "0.4.0",
- "code": 4,
- "size": 115733,
- "sha256": "4c6a6113da3de225331fd08e71796fd92a8c3af2a8ee54a623de4f3fbacd9f65",
- "notes": "Chia tab cho gọn, xoá ảnh và lấy lại từ Thùng rác, tự cập nhật ngay trong app."
+ "version": "0.5.1",
+ "code": 7,
+ "size": 5318039,
+ "sha256": "9a6988819ebc4bd143e3ff46d52ed3f089bce9667d3ac096d40b1fa9aae1ec77",
+ "notes": "Son và má hồng rõ nét, đúng chỗ, không dính răng. Đổi từ Wi-Fi sang di động thì ảnh gửi tiếp ngay."
 }

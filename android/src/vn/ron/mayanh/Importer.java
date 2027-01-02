@@ -28,12 +28,12 @@ final class Importer {
   /** Chừa lại để điện thoại còn chụp được. */
   private static final long ROOM = 300L << 20;
   private final Context context;
-  private final Store store;
+  private final Desk desk;
   private final Images images = new Images();
 
-  Importer(Context context, Store store) {
+  Importer(Context context, Desk desk) {
     this.context = context;
-    this.store = store;
+    this.desk = desk;
   }
 
   /** Chép một ảnh vào hàng chờ. Trả về false khi ảnh này đã có trong hàng chờ. */
@@ -56,6 +56,7 @@ final class Importer {
     } finally {
       if (c != null) c.close();
     }
+    Store store = desk.intake(ShootService.mode(context));
     File temp = store.temp(event, "chon");
     try {
       if (temp.getParentFile().getUsableSpace() < ROOM) throw new IOException("Điện thoại sắp hết chỗ trống. Đợi ảnh lên web bớt rồi thử lại.");
@@ -86,6 +87,7 @@ final class Importer {
       if (name.isEmpty()) name = "anh-" + System.currentTimeMillis();
       if (!name.toLowerCase(java.util.Locale.ROOT).matches(ext.equals(".jpg") ? ".*\\.jpe?g" : ".*\\.png")) name = name.replaceAll("\\.\\w{1,5}$", "") + ext;
       if (at <= 0) at = images.takenAt(temp);
+      if (at > 0 && desk.has(event, name, at, temp.length())) return false;
       return store.keep(temp, name, at > 0 ? at : System.currentTimeMillis());
     } finally {
       temp.delete();

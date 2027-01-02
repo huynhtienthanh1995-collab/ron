@@ -29,6 +29,8 @@ final class FakeCamera implements Ptp.Pipe {
   boolean silent;
   private final Out news = new Out();
   boolean mode = true, card = true, noQueue, odd, dead;
+  /** Như S5IIX và S1II thật: có thẻ mà báo không có. stuck: máy không cho đổi nơi lưu. */
+  boolean blind, stuck;
   int target;
   final ArrayDeque<Shot> queue = new ArrayDeque<Shot>();
   final List<Shot> cards = new ArrayList<Shot>();
@@ -235,7 +237,7 @@ final class FakeCamera implements Ptp.Pipe {
     } else {
       if (!mode && code >= 0x9000) return 0x2005;
       if (code == 0x1004) {
-        o.n(4, 2).n(4, card ? 0x10001 : 0x10000).n(4, 0x20000);
+        o.n(4, 2).n(4, card && !blind ? 0x10001 : 0x10000).n(4, 0x20000);
         return ok;
       }
       if (code == 0x1007) {
@@ -249,7 +251,7 @@ final class FakeCamera implements Ptp.Pipe {
         return ok;
       }
       if (code == 0x940b) {
-        target = data[8];
+        if (!stuck) target = data[8];
         return ok;
       }
     }
