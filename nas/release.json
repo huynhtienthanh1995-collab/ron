@@ -1,9 +1,9 @@
 {
-  "id": "2027-01-02-0.1.35",
+  "id": "2027-01-02-0.1.36",
   "win": {
-    "version": "0.1.35",
-    "commit": "7bc6b76e042255c5d8f6f01e267f66a174514701",
-    "appAsarSha256": "44abb1f8764f373156126890a0525fb05cf8b293d8e0ccef3830c18a58136ab4",
-    "notes": "Máy in A4: chọn chất lượng in, loại giấy, tràn viền (bản thử cho Brother T530, T226). In ảnh từ app điện thoại ngay trên máy tính. Son môi không lem lên răng"
+    "version": "0.1.36",
+    "commit": "87202866b85a26edabf3587cb4699c2d676d02bb",
+    "appAsarSha256": "42472fe01aef8416adab2729d516d0b4cb8badba01453a8316e45c2743a1b69d",
+    "notes": "Máy in A4: nói rõ khi máy không cho in tràn viền và gợi ý loại giấy làm được"
   }
 }
