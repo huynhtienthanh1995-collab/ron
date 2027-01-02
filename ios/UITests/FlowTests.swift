@@ -258,7 +258,8 @@ final class FlowTests: XCTestCase {
     Thread.sleep(forTimeInterval: 6)
     photo("chon-anh")
     let image = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
-    XCTAssertTrue(image.waitForExistence(timeout: 20), app.debugDescription)
+    // Máy ảo mới tinh: iOS báo "Đang tải…" lúc dựng thư viện ảnh lần đầu, máy GitHub chậm nên lâu.
+    XCTAssertTrue(image.waitForExistence(timeout: 150), app.debugDescription)
     image.tap()
     let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Thêm', 'Done', 'Xong'} OR identifier == 'Add'")).firstMatch
     XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
