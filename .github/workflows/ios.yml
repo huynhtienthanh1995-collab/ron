@@ -1,16 +1,18 @@
 # Thử app iPhone, iPad (thư mục ios/) trên máy ảo với máy chủ thật mở tạm. Bản đóng gói ở đây chưa ký, chỉ để kiểm tra.
+# Kho riêng tư trả tiền theo phút nên không tự chạy khi đẩy mã: gắn nhãn chay-ios (dịch và thử phần lõi) hoặc chay-ios-het (thêm mọi bài giao diện, trước khi phát hành) vào PR thì chạy, muốn chạy lại thì gỡ ra gắn lại.
 name: iOS
 on:
   pull_request:
-    paths: ['ios/**', 'server/**', '.github/workflows/ios.yml']
+    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 jobs:
   ios:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'chay-ios' || github.event.label.name == 'chay-ios-het'
     name: ${{ matrix.id }}
     runs-on: ${{ matrix.tren }}
     timeout-minutes: 40
@@ -18,12 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         # Máy Mac chip M của GitHub hay phải chờ rất lâu nên dùng máy Intel, và chia nhỏ bài thử để chạy cùng lúc.
-        include:
-          - { id: may-that, tren: macos-26-intel }
-          - { id: phan-loi, tren: macos-26-intel, may: iPhone 17, bai: Tests }
-          - { id: iphone-chup, tren: macos-26-intel, may: iPhone 17, bai: UITests/FlowTests/testLogin UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings }
-          - { id: iphone-album, tren: macos-26-intel, may: iPhone 17, bai: UITests/FlowTests/testAlbum UITests/FlowTests/testPick UITests/FlowTests/testRetouch }
-          - { id: ipad, tren: macos-26-intel, may: iPad Air 11-inch (M4), bai: UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum }
+        include: >-
+          ${{ fromJSON(github.event.label.name == 'chay-ios' && '[{"id": "may-that", "tren": "macos-26-intel"}, {"id": "phan-loi", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "Tests"}]' || '[{"id": "may-that", "tren": "macos-26-intel"}, {"id": "phan-loi", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "Tests"}, {"id": "iphone-chup", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "UITests/FlowTests/testLogin UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings"}, {"id": "iphone-album", "tren": "macos-26-intel", "may": "iPhone 17", "bai": "UITests/FlowTests/testAlbum UITests/FlowTests/testPick UITests/FlowTests/testRetouch"}, {"id": "ipad", "tren": "macos-26-intel", "may": "iPad Air 11-inch (M4)", "bai": "UITests/FlowTests/testBooth UITests/FlowTests/testShootAndSettings UITests/FlowTests/testAlbum"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,4 +44,4 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         if: always() && matrix.may
-        with: { name: "anh-${{ matrix.id }}", path: anh-man-hinh, if-no-files-found: ignore }
+        with: { name: "anh-${{ matrix.id }}", path: anh-man-hinh, if-no-files-found: ignore, retention-days: 1 }
