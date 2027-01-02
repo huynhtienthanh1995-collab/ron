@@ -74,7 +74,7 @@ struct EventsView: View {
       let all = (j["events"] as? [Api.Json] ?? []).compactMap(Event.init)
       events = all.filter(\.up)
       booths = all.filter { !$0.up }
-      say = !events.isEmpty ? "" : model.limited ? "Bạn chưa được giao sự kiện nào." : "Chưa có sự kiện nào. Bấm Tạo sự kiện mới."
+      say = !events.isEmpty ? "" : model.limited ? "Bạn chưa được giao sự kiện nào." : booths.isEmpty ? "Chưa có sự kiện nào. Bấm Tạo sự kiện mới." : "Chưa có sự kiện nào để đưa ảnh vào. Bấm Tạo sự kiện mới."
     } catch is CancellationError {
     } catch let x as URLError where x.code == .cancelled {
     } catch {
