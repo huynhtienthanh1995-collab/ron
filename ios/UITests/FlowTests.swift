@@ -77,6 +77,11 @@ final class FlowTests: XCTestCase {
   func start(_ title: String) {
     signIn()
     tap("Tạo sự kiện mới")
+    // Hộp hỏi hiện đúng lúc bấm thì nuốt mất lần bấm đó.
+    if !app.textFields["Tên sự kiện"].waitForExistence(timeout: 8) {
+      later(5)
+      if !app.textFields["Tên sự kiện"].exists { tap("Tạo sự kiện mới") }
+    }
     type(app.textFields["Tên sự kiện"], title)
     let create = app.buttons["Tạo sự kiện"].firstMatch
     clear(create)
@@ -255,12 +260,13 @@ final class FlowTests: XCTestCase {
   func testPick() {
     start("Chon anh")
     tap("Chọn ảnh có sẵn")
-    Thread.sleep(forTimeInterval: 6)
-    photo("chon-anh")
     let image = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).firstMatch
     // Máy ảo mới tinh: iOS báo "Đang tải…" lúc dựng thư viện ảnh lần đầu, máy GitHub chậm nên lâu.
     XCTAssertTrue(image.waitForExistence(timeout: 150), app.debugDescription)
-    image.tap()
+    Thread.sleep(forTimeInterval: 3)
+    photo("chon-anh")
+    // iOS 26 báo ô ảnh không chạm được dù đang hiện rõ, nên chạm thẳng vào chỗ đó như ngón tay.
+    image.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Thêm', 'Done', 'Xong'} OR identifier == 'Add'")).firstMatch
     XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
     add.tap()
