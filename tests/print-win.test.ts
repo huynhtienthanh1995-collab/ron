@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { appliedSetup, presetNote, type PrintMedia, type PrintQuality, type PrintSetup } from '../src/shared/print-preset'
-import { describeWinPaper, findCutOption, listWinPapers, parseReply, presetWants, presetXml, printWindows, winDriverSetup, winPreset } from '../src/main/print-win'
+import { describeWinPaper, findCutOption, listWinPapers, parseReply, presetCommandLength, presetWants, presetXml, printWindows, winDriverSetup, winPreset } from '../src/main/print-win'
 
 describe('in trên Windows', () => {
   it('đọc phản hồi của PowerShell, bỏ dòng lạ', () => {
@@ -24,13 +24,26 @@ describe('đặt nhanh cho in báo A4', () => {
     expect(opt(set('high', 'glossy', true)).slice(2)).toEqual([['High'], ['Borderless']])
     expect(presetWants(set('fast')).at(-1)?.key).toBe('borderless')
   })
+  it('chỉ đặt mục đã biết, lệnh không dài quá mức Windows nhận', () => {
+    expect(presetWants({ borderless: true }).map((w) => w.key)).toEqual(['duplex', 'borderless'])
+    expect(presetCommandLength()).toBeLessThan(32000)
+  })
   it('không nhận là xong khi driver chưa xác nhận', () => {
     const ok = { quality: 'ok', media: 'ok', borderless: 'ok' } as const
-    expect(presetNote(set('fast'), { ...ok, duplex: 'ok' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, chừa lề trắng, in một mặt.')
-    expect(presetNote(set('fast'), { ...ok, duplex: 'none' })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, chừa lề trắng. Driver không có mục in hai mặt.')
-    expect(presetNote(set('normal', 'plain', true), { quality: 'refused', media: 'ok' })).toContain('Chưa xác nhận được: chất lượng Thường, in tràn viền, in một mặt')
-    expect(presetNote(set('high'), {})).toContain('Driver không nhận mục nào')
-    expect(appliedSetup(set('fast', 'glossy', true), { quality: 'ok', media: 'ok', borderless: 'refused' })).toEqual({ quality: 'fast', media: 'glossy' })
+    expect(presetNote(set('fast'), { applied: { ...ok, duplex: 'ok' } })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, chừa lề trắng, in một mặt.')
+    expect(presetNote(set('fast'), { applied: { ...ok, duplex: 'none' } })).toBe('Đã đặt: chất lượng Nhanh, giấy thường, chừa lề trắng. Driver không có mục in hai mặt.')
+    expect(presetNote(set('normal'), { applied: { quality: 'refused', media: 'ok' } })).toContain('Chưa xác nhận được: chất lượng Thường, chừa lề trắng, in một mặt')
+    expect(presetNote(set('high'), { applied: {} })).toContain('Driver không nhận mục nào')
+  })
+  it('không tràn viền được: hiện đúng là chừa lề, nói lý do và cách làm', () => {
+    const want = set('fast', 'plain', true)
+    const applied = { quality: 'ok', media: 'ok', duplex: 'none', borderless: 'refused' } as const
+    expect(appliedSetup(want, { applied })).toEqual({ quality: 'fast', media: 'plain', borderless: false })
+    expect(appliedSetup(want, { applied, now: { quality: 'fast', borderless: false } })).toEqual({ quality: 'fast', borderless: false })
+    expect(presetNote(want, { applied, alts: [{ media: 'glossy', quality: 'high' }] })).toContain('Máy in không cho in tràn viền với Giấy thường, chất lượng Nhanh')
+    expect(presetNote(want, { applied, alts: [], driver: 'Brother DCP-T226' })).toMatch(/Bấm Cài đặt driver….*bật Borderless/)
+    expect(presetNote(want, { applied, alts: [], driver: 'Brother DCP-T226' })).not.toContain('driver chung')
+    expect(presetNote(want, { applied, driver: 'Microsoft IPP Class Driver' })).toContain('cài driver của hãng')
   })
 })
 
@@ -161,6 +174,11 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
     expect(g.xml).toContain(':M3')
     expect(g.xml).toContain('psk:Borderless')
     expect((await presetXml(caps2, ticket, { quality: 'high', media: 'inkjet', borderless: false })).xml).toContain(':M2')
+    // Driver không cho tràn viền với giấy thường: giữ chừa lề và chỉ ra loại giấy làm được.
+    const no = await presetXml(caps2.replace('<psf:Feature name="psk:PageBorderless">', '<psf:Feature name="psk:PageOutputQuality"><psf:Option name="psk:Draft"/><psf:Option name="psk:High"/></psf:Feature><psf:Feature name="psk:PageBorderless">'), ticket, { quality: 'fast', media: 'plain', borderless: true }, [['Plain', 'Borderless'], ['Draft', 'Borderless']])
+    expect(no.applied).toEqual({ borderless: 'refused', duplex: 'none', media: 'ok', quality: 'ok' })
+    expect(no.now).toEqual({ media: 'plain', quality: 'fast', borderless: false })
+    expect(no.alts).toEqual([{ media: 'inkjet', quality: 'high' }, { media: 'glossy', quality: 'high' }])
   }, 60000)
 
   it('đặt nhanh: cài đặt trả về in được ra A4', async () => {
@@ -173,6 +191,10 @@ describe.runIf(process.platform === 'win32')('in thật ra PDF', () => {
     ], { env: { ...process.env, RB_JPG: jpg } })
     const r = await winPreset(printer, { quality: 'normal', media: 'plain', borderless: false })
     expect(r.printer).toBe(printer)
+    expect(r.driver).not.toBe('')
+    // Máy in PDF phủ kín tờ giấy: đo được là tràn viền dù driver không khai báo mục này.
+    expect((await winPreset(printer, { borderless: true }, r.devmode)).applied.borderless).toBe('ok')
+    expect((await winPreset(printer, {}, r.devmode)).now?.borderless).toBe(true)
     const done = await printWindows({ file: jpg, printer, inches: [210 / 25.4, 297 / 25.4], copies: 1, strip: false, mustFit: true, devmode: r.devmode, printToFile: path.join(dir, '1.pdf') })
     expect(done).toMatchObject({ paper: 'A4', landscape: false, cut: 'driver' })
   }, 90000)

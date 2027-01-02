@@ -37,7 +37,7 @@ Máy in ảnh DNP không in được A4, nên cần thêm một máy in A4 thư�
 ### In báo nhanh hơn
 
 Ở ô **Máy in khổ A4** chọn được **Chất lượng in** (Nhanh / Thường / Đẹp), **Loại giấy** (giấy thường, giấy in phun, giấy ảnh bóng) và **Viền** (chừa lề trắng hoặc in tràn viền). Các mục lưu riêng cho khung A4 và luôn in một mặt. Nhanh nhất là Nhanh, Giấy thường, Chừa lề trắng.
-Một số driver chỉ cho tràn viền với một số loại giấy hoặc chất lượng; mục driver không nhận sẽ trở về "Theo máy in".
+Brother ghi rõ là một số tổ hợp loại giấy và chất lượng không bật được tràn viền (kể cả T226, T530DW). Khi đó app giữ chừa lề trắng, báo lý do và hiện nút cho các tổ hợp máy chấp nhận. Driver không cho app tự bật thì bấm **Cài đặt driver…**, thẻ **Basic**, bật **Borderless**; app đọc lại và hiện đúng trên ba ô. Nhật ký lần đặt gần nhất nằm ở `in-a4.txt` trong thư mục dữ liệu.
 Trên Windows, app đọc lại và báo mục nào driver đã nhận; mục chưa xác nhận được thì chỉnh trong **Cài đặt driver…**. In tràn viền thường chậm hơn in chừa lề.
 Trên Mac, app lấy các lựa chọn có trong driver (T530DW qua AirPrint: `cupsPrintQuality`, `MediaType`, `Duplex=None`, khổ `A4` hoặc `A4.Fullbleed`) và gửi kèm từng lệnh in, không đổi mặc định của máy in. Hàng in T530DW trên Mac thường để sẵn in hai mặt, nên chọn một mục để chắc chắn in một mặt.
 Cài đặt này không dùng cho khung đã chọn **Máy in riêng** khác với máy ở ô này.

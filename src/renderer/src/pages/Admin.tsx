@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
-import { appliedSetup, DEFAULT_SETUP, MEDIA_LABEL, presetNote, QUALITY_LABEL, type PrintMedia, type PrintQuality, type PrintSetup } from '@shared/print-preset'
+import { altLabel, appliedSetup, DEFAULT_SETUP, MEDIA_LABEL, presetNote, QUALITY_LABEL, type PresetAlt, type PrintMedia, type PrintQuality, type PrintSetup } from '@shared/print-preset'
 import { paperInches, paperLabel, paperOf } from '@shared/layout'
 import type { PrintAdjust } from '@shared/print-adjust'
 import { ReportTab } from '../components/Report'
@@ -955,16 +955,22 @@ function PrinterBox({
     setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
   }
   const [presetting, setPresetting] = useState(false)
+  const a4 = paperOf(inches ?? [4, 6], strip) === 'A4'
+  const [alts, setAlts] = useState<PresetAlt[]>([])
   const preset = async (patch: Partial<PrintSetup>): Promise<void> => {
-    const q: PrintSetup = { ...DEFAULT_SETUP, ...value.setup, ...patch }
+    // Đã có cài đặt lưu sẵn thì mục chưa biết được giữ nguyên như trong bảng của driver.
+    const q: Partial<PrintSetup> = { ...(value.devmode ? {} : DEFAULT_SETUP), ...value.setup, ...patch }
     setPresetting(true)
+    setAlts([])
     setMsg('Đang đặt cài đặt in…')
     try {
-      const r = await window.ronbooth.printer.preset(value.name, q)
+      const r = await window.ronbooth.printer.preset(value.name, q, value.devmode)
       if (r.error || !(r.devmode || r.cupsOptions)) return setMsg(`Lỗi: ${r.error ?? 'Driver không trả về cài đặt'}`)
+      const reply = { ...r, applied: r.applied ?? {} }
       // Windows: khổ giấy đã nằm trong cài đặt vừa lưu; bỏ khổ chọn riêng để không giữ lại khổ tràn viền.
-      onChange({ ...value, name: r.printer || value.name, cupsPageSize: r.cupsPageSize, devmode: r.devmode, cupsOptions: r.cupsOptions, setup: appliedSetup(q, r.applied ?? {}) })
-      setMsg(`${presetNote(q, r.applied ?? {}, platform === 'darwin')} Bấm In thử để xem và bấm giờ.`)
+      onChange({ ...value, name: r.printer || value.name, cupsPageSize: r.cupsPageSize, devmode: r.devmode, cupsOptions: r.cupsOptions, setup: appliedSetup(q, reply) })
+      setAlts(r.alts ?? [])
+      setMsg(`${presetNote(q, reply, platform === 'darwin')} Bấm In thử để xem và bấm giờ.`)
     } finally {
       setPresetting(false)
     }
@@ -975,7 +981,7 @@ function PrinterBox({
       <p className="hint">{sub}</p>
       <label>
         Máy in
-        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined, cupsOptions: undefined, setup: undefined })}>
+        <select value={value.name ?? ''} onChange={(e) => onChange({ ...value, name: e.target.value || undefined, devmode: undefined, cupsOptions: undefined, setup: undefined })} disabled={presetting}>
           <option value="">{emptyLabel}</option>
           {printers.map((p) => (
             <option key={p.name} value={p.name}>
@@ -1005,7 +1011,7 @@ function PrinterBox({
           </select>
         </label>
       )}
-      {(platform === 'win32' || platform === 'darwin') && paperOf(inches ?? [4, 6], strip) === 'A4' && (
+      {(platform === 'win32' || platform === 'darwin') && a4 && (
         <div>
           <div className="row wrap">
             <label>
@@ -1039,6 +1045,16 @@ function PrinterBox({
               </select>
             </label>
           </div>
+          {alts.length > 0 && (
+            <>
+              <p className="warn">Máy in chỉ cho tràn viền với:</p>
+              {alts.map((x) => (
+                <button key={x.media} disabled={presetting} onClick={() => void preset({ ...x, borderless: true })}>
+                  {altLabel(x)}
+                </button>
+              ))}
+            </>
+          )}
           <p className="hint">In báo nhanh nhất: Nhanh, Giấy thường, Chừa lề trắng. Chọn một mục thì app đặt luôn cả ba và in một mặt.</p>
           {value.cupsOptions && (
             <>
@@ -1056,8 +1072,12 @@ function PrinterBox({
               const r = await window.ronbooth.printer.driverSetup(value.name, value.devmode)
               if (r.error) return setMsg(`Lỗi: ${r.error}`)
               if (!r.devmode) return setMsg(null)
-              onChange({ ...value, name: r.printer || value.name, devmode: r.devmode, setup: undefined })
-              setMsg('Đã lưu cài đặt driver cho loại khung này')
+              setAlts([])
+              const name = r.printer || value.name
+              // Khung A4: đọc lại để ba ô ở trên hiện đúng những gì vừa chọn trong bảng của driver.
+              const now = a4 ? (await window.ronbooth.printer.preset(name, {}, r.devmode)).now : undefined
+              onChange({ ...value, name, devmode: r.devmode, setup: now })
+              setMsg(`Đã lưu cài đặt driver cho loại khung này${now ? (now.borderless ? ', đang in tràn viền' : ', đang chừa lề trắng') : ''}`)
             }}
           >
             Cài đặt driver…

@@ -26,7 +26,7 @@ import { DEFAULT_SERVER, issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, macPreset, printImage } from './print'
 import { winDriverSetup, winPreset } from './print-win'
-import type { PrintSetup } from '@shared/print-preset'
+import { DEFAULT_SETUP, type PrintSetup } from '@shared/print-preset'
 import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
@@ -564,12 +564,17 @@ function registerIpc(): void {
   })
 
   // Máy in
-  ipcMain.handle(IPC.printerPreset, async (_e, name: string | undefined, setup: PrintSetup) => {
+  ipcMain.handle(IPC.printerPreset, async (_e, name: string | undefined, setup: Partial<PrintSetup>, devmode?: string) => {
     const printer = name || store.getSettings().printer.name
     try {
-      if (process.platform === 'darwin') return await macPreset(printer, setup)
+      if (process.platform === 'darwin') return await macPreset(printer, { ...DEFAULT_SETUP, ...setup })
       if (process.platform !== 'win32') return { error: 'Chỉ dùng được trên Windows và Mac' }
-      return await winPreset(printer, setup)
+      const r = await winPreset(printer, setup, devmode)
+      // Ghi lại để biết driver của máy này khai báo những gì khi có mục không đặt được.
+      const text = [new Date().toISOString(), `RonBooth ${app.getVersion()}`, r.printer, r.driver, JSON.stringify({ setup, applied: r.applied, now: r.now, alts: r.alts }), r.info].join('\n')
+      fs.writeFile(path.join(store.dataDir, 'in-a4.txt'), text, () => {})
+      if (setup.borderless && r.applied.borderless !== 'ok') noteError(`Máy in A4 không tràn viền được: ${r.driver}, ${JSON.stringify(r.applied)}, ${r.info}`.slice(0, 600))
+      return r
     } catch (e) {
       return { error: (e as Error).message }
     }

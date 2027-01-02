@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import type { PresetKey, PresetResult, PresetState, PrintSetup } from '@shared/print-preset'
+import type { PresetKey, PresetAlt, PresetReply, PresetResult, PresetState, PrintMedia, PrintQuality, PrintSetup } from '@shared/print-preset'
 
 /**
  * In ảnh trên Windows bằng PowerShell + System.Drawing (có sẵn trong Windows 10/11).
@@ -387,64 +387,130 @@ function HasOption($x, $hit) {
   return $false
 }
 function Reply($o) { [Console]::Out.WriteLine('RB:' + (ConvertTo-Json -InputObject $o -Compress -Depth 4)) }
+# Trạng thái là @{ dev = DEVMODE } (máy in thật) hoặc @{ x = PrintTicket } (kiểm thử).
+function XmlOf($st) { if ($st.x) { return $st.x }; return ReadXml $conv.ConvertDevModeToPrintTicket($st.dev).GetXmlStream() }
+# Đặt một lựa chọn; trả về trạng thái mới, hoặc không trả gì nếu driver không nhận.
+function TryPut($st, $hit) {
+  try {
+    if ($st.x) {
+      $x = $st.x.Clone(); PutOption $x $hit
+      foreach ($f in @($a.forbid)) { if ($f -and -not @($f | Where-Object { $x.OuterXml -notmatch (':' + $_ + '"') })) { return $null } }
+      return @{ x = $x }
+    }
+    $x = XmlOf $st; PutOption $x $hit
+    $ms = New-Object System.IO.MemoryStream
+    $x.Save($ms); $ms.Position = 0
+    $new = @{ dev = [byte[]]$conv.ConvertPrintTicketToDevMode((New-Object System.Printing.PrintTicket $ms), [System.Printing.Interop.BaseDevModeType]::UserDefault) }
+    if (HasOption (XmlOf $new) $hit) { return $new }
+  } catch {}
+  return $null
+}
+# Vùng in của driver phủ kín tờ giấy = đang tràn viền, kể cả khi driver không khai báo mục này với Windows.
+function Edge($st) {
+  if ($st.x) { return $false }
+  $p = $m::AllocHGlobal($st.dev.Length); $m::Copy($st.dev, 0, $p, $st.dev.Length)
+  $dc = [RonBooth.Mem]::CreateIC('WINSPOOL', $name, [IntPtr]::Zero, $p)
+  try {
+    if ($dc -eq [IntPtr]::Zero) { return $false }
+    $c = @{}; foreach ($i in 8, 10, 110, 111, 112, 113) { $c[$i] = [RonBooth.Mem]::GetDeviceCaps($dc, $i) }
+    return ($c[112] -le 2 -and $c[113] -le 2 -and $c[8] -ge $c[110] - 4 -and $c[10] -ge $c[111] - 4)
+  } finally { if ($dc -ne [IntPtr]::Zero) { [void][RonBooth.Mem]::DeleteDC($dc) }; $m::FreeHGlobal($p) }
+}
+function Run($st, $caps) {
+  $res = @{}; $first = $st
+  # Đặt lần lượt từng mục: mục này bị từ chối thì các mục khác vẫn giữ.
+  foreach ($w in $a.want) {
+    $hit = FindOption $caps $w
+    if (-not $hit) { $res[$w.key] = 'none'; continue }
+    $new = TryPut $st $hit
+    if ($new) { $st = $new; $res[$w.key] = 'ok' } else { $res[$w.key] = 'refused' }
+  }
+  # Mục đặt sau có thể làm driver đổi mục đặt trước, nên kiểm tra lại tất cả lần cuối.
+  $end = XmlOf $st
+  foreach ($w in $a.want) { if ($res[$w.key] -eq 'ok' -and -not (HasOption $end (FindOption $caps $w))) { $res[$w.key] = 'refused' } }
+  $edge = Edge $st
+  if ($a.borderless -and $edge) { $res['borderless'] = 'ok' }
+  # Cài đặt thật đang có, đọc lại từ driver.
+  $now = @{}
+  foreach ($w in $a.all) {
+    if ($now.ContainsKey($w.key)) { continue }
+    $hit = FindOption $caps $w
+    if ($hit -and (HasOption $end $hit)) { $now[$w.key] = $w.value }
+  }
+  if ($now['borderless'] -ne 'on') { $now['borderless'] = $(if ($edge) { 'on' } else { 'off' }) }
+  # Không tràn viền được: thử xem loại giấy và chất lượng nào thì driver cho.
+  $alts = @()
+  if ($a.borderless -and $res['borderless'] -ne 'ok') {
+    $b = FindOption $caps ($a.want | Where-Object { $_.key -eq 'borderless' })
+    if ($b) {
+      foreach ($mw in @($a.all | Where-Object { $_.key -eq 'media' })) {
+        $mh = FindOption $caps $mw
+        if (-not $mh) { continue }
+        foreach ($qw in @($a.all | Where-Object { $_.key -eq 'quality' })) {
+          $qh = FindOption $caps $qw
+          if (-not $qh) { continue }
+          $t = $first
+          foreach ($hit in $mh, $qh, $b) { if ($t) { $t = TryPut $t $hit } }
+          if (-not $t) { continue }
+          $e = XmlOf $t
+          if ((HasOption $e $mh) -and (HasOption $e $qh) -and (HasOption $e $b)) { $alts += @{ media = $mw.value; quality = $qw.value }; break }
+        }
+      }
+    }
+  }
+  return @{ st = $st; res = $res; now = $now; alts = $alts }
+}
 try {
   $a = $env:RONBOOTH_PRINT | ConvertFrom-Json
   if ($a.mode -eq 'schema') {
-    # Kiểm thử: chỉ thử phần đọc và ghi XML.
+    # Kiểm thử: chỉ thử phần đọc và ghi XML, "forbid" giả lập các tổ hợp driver từ chối.
     $caps = New-Object System.Xml.XmlDocument; $caps.LoadXml($a.caps)
     $x = New-Object System.Xml.XmlDocument; $x.LoadXml($a.ticket)
-    $res = @{}
-    foreach ($w in $a.want) {
-      $hit = FindOption $caps $w
-      if ($hit) { PutOption $x $hit; $res[$w.key] = $(if (HasOption $x $hit) { 'ok' } else { 'refused' }) } else { $res[$w.key] = 'none' }
-    }
-    Reply @{ ok = $true; applied = $res; xml = $x.OuterXml }
+    $r = Run @{ x = $x } $caps
+    Reply @{ ok = $true; applied = $r.res; now = $r.now; alts = @($r.alts); xml = $r.st.x.OuterXml }
     exit 0
   }
   Add-Type -AssemblyName System.Drawing, System.Printing, ReachFramework
+  Add-Type -Namespace RonBooth -Name Mem -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr h); [DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr GlobalFree(IntPtr h); [DllImport("gdi32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr CreateIC(string d, string n, IntPtr o, IntPtr m); [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr h); [DllImport("gdi32.dll")] public static extern int GetDeviceCaps(IntPtr h, int i);'
+  $m = [System.Runtime.InteropServices.Marshal]
   $ps = New-Object System.Drawing.Printing.PrinterSettings
   if ($a.printer) { $ps.PrinterName = $a.printer }
   if (-not $ps.IsValid) { throw 'NO_PRINTER' }
   $name = $ps.PrinterName
   $page = $ps.DefaultPageSettings
-  $pick = @($ps.PaperSizes) | Where-Object { [Math]::Abs([Math]::Min($_.Width, $_.Height) - 827) -le 5 -and [Math]::Abs([Math]::Max($_.Width, $_.Height) - 1169) -le 5 } | Sort-Object { [int](($_.PaperName -match 'borderless|tràn viền') -ne [bool]$a.borderless) } | Select-Object -First 1
+  $raw = $null
+  if ($a.devmode) {
+    $raw = [Convert]::FromBase64String($a.devmode)
+    $h = $m::AllocHGlobal($raw.Length); $m::Copy($raw, 0, $h, $raw.Length)
+    $ps.SetHdevmode($h); $page.SetHdevmode($h); $m::FreeHGlobal($h)
+  }
+  function IsA4($p) { [Math]::Abs([Math]::Min($p.Width, $p.Height) - 827) -le 5 -and [Math]::Abs([Math]::Max($p.Width, $p.Height) - 1169) -le 5 }
+  $full = 'borderless|tràn viền'
+  $cur = $page.PaperSize
+  $want = $(if ($null -ne $a.borderless) { [bool]$a.borderless } else { $cur.PaperName -match $full })
+  $pick = @($ps.PaperSizes) | Where-Object { IsA4 $_ } | Sort-Object { [int](($_.PaperName -match $full) -ne $want) } | Select-Object -First 1
   if (-not $pick) { throw 'NO_SIZE' }
-  $page.PaperSize = $pick
-  Add-Type -Namespace RonBooth -Name Mem -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr h); [DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr GlobalFree(IntPtr h);'
-  $m = [System.Runtime.InteropServices.Marshal]
-  $h = $ps.GetHdevmode($page)
-  $ptr = [RonBooth.Mem]::GlobalLock($h)
-  $dev = New-Object byte[] ([int]$m::ReadInt16($ptr, 68) + [int]$m::ReadInt16($ptr, 70))
-  $m::Copy($ptr, $dev, 0, $dev.Length)
-  [void][RonBooth.Mem]::GlobalUnlock($h); [void][RonBooth.Mem]::GlobalFree($h)
+  if ($raw -and (IsA4 $cur) -and ($cur.PaperName -match $full) -eq ($pick.PaperName -match $full)) { $dev = $raw } else {
+    $page.PaperSize = $pick
+    $h = $ps.GetHdevmode($page)
+    $ptr = [RonBooth.Mem]::GlobalLock($h)
+    $size = [int]$m::ReadInt16($ptr, 68); $extra = [int]$m::ReadInt16($ptr, 70)
+    $dev = New-Object byte[] ($size + $extra)
+    $m::Copy($ptr, $dev, 0, $dev.Length)
+    [void][RonBooth.Mem]::GlobalUnlock($h); [void][RonBooth.Mem]::GlobalFree($h)
+    if ($raw -and [int][BitConverter]::ToInt16($raw, 70) -eq $extra) { [Array]::Copy($raw, [int][BitConverter]::ToInt16($raw, 68), $dev, $size, $extra) }
+  }
   $conv = New-Object System.Printing.Interop.PrintTicketConverter $name, ([System.Printing.Interop.PrintTicketConverter]::MaxPrintSchemaVersion)
   $queue = $null
   try {
     $queue = (New-Object System.Printing.LocalPrintServer).GetPrintQueue($name)
-    $ticket = $conv.ConvertDevModeToPrintTicket($dev)
-    $caps = ReadXml $queue.GetPrintCapabilitiesAsXml($ticket)
-    $res = @{}
-    # Đặt lần lượt từng mục: mục này bị từ chối thì các mục khác vẫn giữ.
-    foreach ($w in $a.want) {
-      $hit = FindOption $caps $w
-      if (-not $hit) { $res[$w.key] = 'none'; continue }
-      try {
-        $x = ReadXml $conv.ConvertDevModeToPrintTicket($dev).GetXmlStream()
-        PutOption $x $hit
-        $ms = New-Object System.IO.MemoryStream
-        $x.Save($ms); $ms.Position = 0
-        $new = $conv.ConvertPrintTicketToDevMode((New-Object System.Printing.PrintTicket $ms), [System.Printing.Interop.BaseDevModeType]::UserDefault)
-        if (HasOption (ReadXml $conv.ConvertDevModeToPrintTicket($new).GetXmlStream()) $hit) { $dev = [byte[]]$new; $res[$w.key] = 'ok' } else { $res[$w.key] = 'refused' }
-      } catch { $res[$w.key] = 'refused' }
-    }
-    # Mục đặt sau có thể làm driver đổi mục đặt trước, nên kiểm tra lại tất cả lần cuối.
-    $end = ReadXml $conv.ConvertDevModeToPrintTicket($dev).GetXmlStream()
-    foreach ($w in $a.want) {
-      if ($res[$w.key] -eq 'ok' -and -not (HasOption $end (FindOption $caps $w))) { $res[$w.key] = 'refused' }
-    }
+    $caps = ReadXml $queue.GetPrintCapabilitiesAsXml($conv.ConvertDevModeToPrintTicket($dev))
+    $r = Run @{ dev = [byte[]]$dev } $caps
     # Có hãng làm tràn viền bằng khổ giấy riêng thay vì một mục bật tắt.
-    if ($a.borderless -and $res['borderless'] -eq 'none' -and $pick.PaperName -match 'borderless|tràn viền') { $res['borderless'] = 'ok' }
-    Reply @{ ok = $true; printer = $name; paper = $pick.PaperName; devmode = [Convert]::ToBase64String($dev); applied = $res }
+    if ($pick.PaperName -match $full) { $r.now['borderless'] = 'on'; if ($a.borderless) { $r.res['borderless'] = 'ok'; $r.alts = @() } }
+    # Các mục driver khai báo, để ghi nhật ký.
+    $info = @($caps.DocumentElement.ChildNodes | Where-Object { $_.LocalName -eq 'Feature' -and $_.GetAttribute('name') -match 'Borderless|MediaType|OutputQuality|Duplex' } | ForEach-Object { $_.GetAttribute('name') + ': ' + (@($_.ChildNodes | Where-Object { $_.LocalName -eq 'Option' } | ForEach-Object { $_.GetAttribute('name') + '(' + (Label $_) + ')' }) -join ', ') }) -join '; '
+    Reply @{ ok = $true; printer = $name; paper = $pick.PaperName; devmode = [Convert]::ToBase64String($r.st.dev); applied = $r.res; now = $r.now; alts = @($r.alts); driver = [string]$queue.QueueDriver.Name; info = $info }
   } finally {
     if ($queue) { $queue.Dispose() }
     $conv.Dispose()
@@ -466,13 +532,13 @@ interface PresetWant {
 }
 
 /** Các mục cần đặt trong driver, theo thứ tự. */
-export function presetWants(s: PrintSetup): PresetWant[] {
-  const q = {
+export function presetWants(s: Partial<PrintSetup>): PresetWant[] {
+  const q = s.quality && {
     fast: { option: ['Draft'], label: 'draft|fast|eco|nháp|nhanh' },
     normal: { option: ['Normal'], label: '^(normal|standard|thường|bình thường|tiêu chuẩn)' },
     high: { option: ['High'], label: '^(high|best|fine|cao|đẹp|tốt)' }
   }[s.quality]
-  const m = {
+  const m = s.media && {
     plain: { option: ['Plain'], label: '^(plain|giấy thường)' },
     inkjet: { option: [], label: 'inkjet|in phun|matte|giấy mờ' },
     glossy: { option: ['PhotographicGlossy', 'PhotographicHighGloss', 'Photographic'], label: 'gloss|bóng|photo' }
@@ -483,9 +549,20 @@ export function presetWants(s: PrintSetup): PresetWant[] {
   // Tràn viền đặt sau cùng: nhiều driver chỉ cho bật với một số loại giấy và chất lượng.
   return [
     { key: 'duplex', feature: '^(Job|Document)Duplex', option: ['OneSided'], label: '^(none|off|1|one|không|một)' },
-    { key: 'media', feature: '^PageMediaType$', ...m },
-    { key: 'quality', feature: '^PageOutputQuality$', ...q },
-    { key: 'borderless', feature: '^PageBorderless$', ...b }
+    ...(m ? [{ key: 'media' as const, feature: '^PageMediaType$', ...m }] : []),
+    ...(q ? [{ key: 'quality' as const, feature: '^PageOutputQuality$', ...q }] : []),
+    ...(s.borderless === undefined ? [] : [{ key: 'borderless' as const, feature: '^PageBorderless$', ...b }])
+  ]
+}
+
+/** Mọi lựa chọn app biết, để đọc lại cài đặt đang có và tìm tổ hợp cho phép tràn viền. Mức đang chọn được thử trước. */
+function allChoices(s: Partial<PrintSetup>): (PresetWant & { value: string })[] {
+  const order = <T,>(cur: T | undefined, list: T[]): T[] => [...list].sort((a, b) => Number(b === cur) - Number(a === cur))
+  const one = (key: PresetKey, p: Partial<PrintSetup>, value: string): PresetWant & { value: string } => ({ ...presetWants(p).find((w) => w.key === key)!, value })
+  return [
+    ...order<PrintMedia>(s.media, ['plain', 'inkjet', 'glossy']).map((v) => one('media', { media: v }, v)),
+    ...order<PrintQuality>(s.quality, ['normal', 'high', 'fast']).map((v) => one('quality', { quality: v }, v)),
+    one('borderless', { borderless: true }, 'on')
   ]
 }
 
@@ -502,6 +579,15 @@ interface Reply {
   devmode?: string
   applied?: Partial<Record<PresetKey, PresetState>>
   xml?: string
+  now?: { quality?: PrintQuality; media?: PrintMedia; borderless?: 'on' | 'off' }
+  alts?: PresetAlt[]
+  driver?: string
+  info?: string
+}
+
+const nowOf = (r: Reply): Partial<PrintSetup> => {
+  const { borderless, ...rest } = r.now ?? {}
+  return { ...rest, ...(borderless ? { borderless: borderless === 'on' } : {}) }
 }
 
 /** Lấy phản hồi (dòng bắt đầu bằng "RB:") trong kết quả của PowerShell. */
@@ -573,18 +659,25 @@ export async function winDriverSetup(opts: { printer?: string; devmode?: string;
   return { printer: r.printer ?? opts.printer ?? '', ...(r.devmode ? { devmode: r.devmode } : {}) }
 }
 
-/** Lấy cài đặt driver cho in báo A4. Không mở bảng, không đổi mặc định của Windows. */
-export async function winPreset(printer: string | undefined, setup: PrintSetup): Promise<{ printer: string; devmode: string; applied: PresetResult }> {
-  const r = await runScript({ printer, borderless: setup.borderless, want: presetWants(setup) }, 60000, PRESET_SCRIPT)
+/**
+ * Lấy cài đặt driver cho in báo A4. Không mở bảng, không đổi mặc định của Windows.
+ * base: cài đặt đã lưu, để giữ các mục người dùng chỉnh trong bảng của driver. setup trống: chỉ đọc cài đặt đang có.
+ */
+export async function winPreset(printer: string | undefined, setup: Partial<PrintSetup>, base?: string): Promise<PresetReply & { printer: string; devmode: string; info: string }> {
+  const want = Object.keys(setup).length ? presetWants(setup) : []
+  const r = await runScript({ printer, devmode: base, borderless: setup.borderless, want, all: allChoices(setup) }, 90000, PRESET_SCRIPT)
   if (!r.devmode) throw new Error('Driver không trả về cài đặt')
-  return { printer: r.printer ?? printer ?? '', devmode: r.devmode, applied: r.applied ?? {} }
+  return { printer: r.printer ?? printer ?? '', devmode: r.devmode, applied: r.applied ?? {}, now: nowOf(r), alts: r.alts ?? [], driver: r.driver ?? '', info: r.info ?? '' }
 }
 
-/** Chỉ thử phần đọc và ghi Print Schema (dùng khi kiểm thử). */
-export async function presetXml(caps: string, ticket: string, setup: PrintSetup): Promise<{ applied: PresetResult; xml: string }> {
-  const r = await runScript({ mode: 'schema', caps, ticket, want: presetWants(setup) }, 30000, PRESET_SCRIPT)
-  return { applied: r.applied ?? {}, xml: r.xml ?? '' }
+/** Chỉ thử phần đọc và ghi Print Schema (dùng khi kiểm thử). forbid: các nhóm lựa chọn mà driver giả lập không cho đi cùng nhau. */
+export async function presetXml(caps: string, ticket: string, setup: PrintSetup, forbid: string[][] = []): Promise<{ applied: PresetResult; now: Partial<PrintSetup>; alts: PresetAlt[]; xml: string }> {
+  const r = await runScript({ mode: 'schema', caps, ticket, borderless: setup.borderless, want: presetWants(setup), all: allChoices(setup), forbid }, 30000, PRESET_SCRIPT)
+  return { applied: r.applied ?? {}, now: nowOf(r), alts: r.alts ?? [], xml: r.xml ?? '' }
 }
+
+/** Độ dài lệnh PowerShell của phần đặt nhanh (Windows chỉ nhận tối đa 32767 ký tự). */
+export const presetCommandLength = (): number => Math.ceil((compact(PRESET_SCRIPT).length * 2) / 3) * 4
 
 /** Tìm tuỳ chọn cắt đôi trong PrintCapabilities (dùng khi kiểm thử): [tính năng, bật, tắt]. */
 export async function findCutOption(xml: string): Promise<string[]> {
