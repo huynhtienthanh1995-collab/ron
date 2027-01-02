@@ -8,6 +8,7 @@ import path from 'node:path'
 import { createApp, listen } from '../../server/app.mjs'
 
 const [name, out = 'anh-man-hinh', ...only] = process.argv.slice(2)
+const began = Date.now()
 const root = path.resolve(import.meta.dirname, '..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ron-'))
 const { privateKey } = crypto.generateKeyPairSync('ed25519')
@@ -40,6 +41,14 @@ if (!code) {
     const n = a.suggestedHumanReadableName.replace(/_\d+_[0-9A-F-]{36}/, '')
     if (/\.(png|jpe?g|heic)$/i.test(a.exportedFileName)) execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '80', path.join(raw, a.exportedFileName), '--out', path.join(out, n.replace(/\.\w+$/, '') + '.jpg')], { stdio: 'ignore' })
   }
+}
+// App văng trên máy ảo: in chỗ văng, vì nhật ký bài thử chỉ thấy nút biến mất.
+const crashes = path.join(os.homedir(), 'Library/Logs/DiagnosticReports')
+if (code && fs.existsSync(crashes)) for (const f of fs.readdirSync(crashes).filter((n) => /^RonBooth.*\.ips$/.test(n) && fs.statSync(path.join(crashes, n)).mtimeMs > began)) {
+  const j = JSON.parse(fs.readFileSync(path.join(crashes, f), 'utf8').split('\n').slice(1).join('\n'))
+  const t = j.threads?.[j.faultingThread]
+  console.log(`VĂNG ${f}: ${JSON.stringify(j.exception)} ${JSON.stringify(j.termination)} ${JSON.stringify(j.asi ?? '')} hàng ${t?.queue ?? '?'}`)
+  for (const x of (t?.frames ?? []).slice(0, 25)) console.log(`  ${j.usedImages?.[x.imageIndex]?.name} ${x.symbol ?? ''} ${x.sourceFile ?? ''}:${x.sourceLine ?? ''}`)
 }
 srv.close()
 fs.rmSync(tmp, { recursive: true, force: true })

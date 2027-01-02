@@ -16,11 +16,24 @@ final class Tether: NSObject {
     if on { return }
     on = true
     browser.delegate = self
-    let control = await withCheckedContinuation { c in browser.requestControlAuthorization { c.resume(returning: $0) } }
-    let contents = await withCheckedContinuation { c in browser.requestContentsAuthorization { c.resume(returning: $0) } }
+    let control = await answer { browser.requestControlAuthorization(completion: $0) }
+    let contents = await answer { browser.requestContentsAuthorization(completion: $0) }
     log.add("quyền máy ảnh: điều khiển \(control.rawValue), xem ảnh \(contents.rawValue)")
-    gate = control == .authorized || contents == .authorized ? .allowed : .denied
+    // iOS 26 có lúc không hỏi mà trả lời "chưa quyết": vẫn thử nối, chỉ dừng khi người dùng đã từ chối.
+    let all = [control, contents]
+    gate = all.contains(.authorized) || !all.contains(where: { $0 == .denied || $0 == .restricted }) ? .allowed : .denied
     if on && gate == .allowed { browser.start() }
+  }
+
+  /// Chờ iOS trả lời về quyền. iOS gọi lại từ luồng nào cũng được, có khi gọi hai lần hoặc không gọi.
+  private func answer(_ ask: (@escaping @Sendable (ICAuthorizationStatus) -> Void) -> Void) async -> ICAuthorizationStatus {
+    let once = Once<ICAuthorizationStatus>()
+    let r: ICAuthorizationStatus? = try? await withCheckedThrowingContinuation { c in
+      once.c = c
+      ask { once.finish(.success($0)) }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 60) { once.finish(.success(.notDetermined)) }
+    }
+    return r ?? .notDetermined
   }
 
   func stop() {
@@ -69,10 +82,10 @@ final class Tether: NSObject {
       if gone { throw Trouble("Máy ảnh đã rút cáp.") }
       id += 1
       let command = Ptp.command(code, params, id: id)
-      let once = Once()
+      let once = Once<(Data, Data)>()
       let (a, b): (Data, Data) = try await withCheckedThrowingContinuation { c in
         once.c = c
-        device.requestSendPTPCommand(command, outData: data) { a, b, e in
+        device.requestSendPTPCommand(command, outData: data) { @Sendable a, b, e in
           if let e { once.finish(.failure(e)) } else { once.finish(.success((a, b))) }
         }
         // Máy treo hoặc bị rút cáp giữa chừng thì iOS có thể không bao giờ trả lời.
@@ -90,7 +103,7 @@ final class Tether: NSObject {
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       defer { try? FileManager.default.removeItem(at: dir) }
       let name: String = try await withCheckedThrowingContinuation { c in
-        _ = f.requestDownload(options: [.downloadsDirectoryURL: dir, .overwrite: true]) { name, e in
+        _ = f.requestDownload(options: [.downloadsDirectoryURL: dir, .overwrite: true]) { @Sendable name, e in
           if let e { c.resume(throwing: e) } else { c.resume(returning: name ?? f.name ?? "") }
         }
       }
@@ -120,11 +133,11 @@ final class Tether: NSObject {
     fileprivate func closed() { opened = false }
   }
 
-  private final class Once: @unchecked Sendable {
-    var c: CheckedContinuation<(Data, Data), Error>?
+  private final class Once<T>: @unchecked Sendable {
+    var c: CheckedContinuation<T, Error>?
     private let lock = NSLock()
-    func finish(_ r: Result<(Data, Data), Error>) {
-      let x = lock.withLock { () -> CheckedContinuation<(Data, Data), Error>? in
+    func finish(_ r: Result<T, Error>) {
+      let x = lock.withLock { () -> CheckedContinuation<T, Error>? in
         defer { c = nil }
         return c
       }
