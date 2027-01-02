@@ -45,10 +45,18 @@ final class FlowTests: XCTestCase {
     b.tap()
   }
 
+  private func focused(_ f: XCUIElement) -> Bool { f.value(forKey: "hasKeyboardFocus") as? Bool ?? false }
+
   func type(_ field: XCUIElement, _ s: String) {
     XCTAssertTrue(field.waitForExistence(timeout: 20))
     clear(field)
-    field.tap()
+    // Máy ảo chậm có lúc bỏ qua lần chạm đầu: chạm lại tới khi ô nhận bàn phím.
+    for _ in 0..<4 {
+      field.tap()
+      let end = Date() + 3
+      while !focused(field) && end.timeIntervalSinceNow > 0 { Thread.sleep(forTimeInterval: 0.3) }
+      if focused(field) { break }
+    }
     field.typeText(s)
   }
 
