@@ -9,6 +9,7 @@ const { ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_KEY: key } = process.env
 const BUNDLE = 'com.ronentertainment.mayanh'
 const GROUP = 'Nhân viên'
 
+const hide = (s) => s.replace(/\S+@\S+/g, '***')
 const b64 = (x) => Buffer.from(JSON.stringify(x)).toString('base64url')
 function token() {
   const now = Math.floor(Date.now() / 1000)
@@ -42,6 +43,20 @@ async function kiem() {
   console.log('Khoá dùng được, app đã có.')
 }
 
+// Nhóm nội bộ nhận bản mới ngay, không chờ Apple duyệt: để chủ tài khoản thử trước khi nhân viên có.
+async function noiBo(app) {
+  const groups = (await call('GET', `/v1/apps/${app.id}/betaGroups?limit=200`)).data
+  const group = groups.find((x) => x.attributes.isInternalGroup)
+    ?? (await create('betaGroups', { name: 'Nội bộ', isInternalGroup: true, hasAccessToAllBuilds: true, feedbackEnabled: true }, { app: ['apps', app.id] })).data
+  if (!(await call('GET', `/v1/betaGroups/${group.id}/betaTesters?limit=1`)).data.length) {
+    const me = (await call('GET', '/v1/users?filter[roles]=ACCOUNT_HOLDER&limit=1')).data[0]?.attributes
+    if (!me) throw new Error('không thấy chủ tài khoản')
+    await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email: me.username, firstName: me.firstName, lastName: me.lastName }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } })
+    console.log('Đã mời chủ tài khoản vào nhóm nội bộ.')
+  }
+  console.log(`Nhóm nội bộ: nhận mọi bản ngay: ${group.attributes.hasAccessToAllBuilds}.`)
+}
+
 async function phat(number) {
   const app = await find()
   if (number === 'cuoi') number = (await call('GET', `/v1/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=1`)).data[0]?.attributes.version
@@ -60,6 +75,8 @@ async function phat(number) {
   const notes = (await call('GET', `/v1/builds/${build.id}/betaBuildLocalizations`)).data
   for (const n of notes) await call('PATCH', `/v1/betaBuildLocalizations/${n.id}`, { data: { type: 'betaBuildLocalizations', id: n.id, attributes: { whatsNew } } })
   if (!notes.length) await create('betaBuildLocalizations', { locale: 'vi', whatsNew }, { build: ['builds', build.id] })
+
+  await noiBo(app).catch((e) => console.log(`::warning::Nhóm nội bộ: ${hide(e.message)}`))
 
   // Thông tin cho người duyệt của Apple do chủ tài khoản tự điền ở mục Test Information.
   const review = (await call('GET', `/v1/apps/${app.id}/betaAppReviewDetail`)).data
@@ -86,7 +103,9 @@ async function phat(number) {
     ?? (await create('betaGroups', { name: GROUP, publicLinkEnabled: true, publicLinkLimitEnabled: true, publicLinkLimit: 200, feedbackEnabled: true }, { app: ['apps', app.id] })).data
   await call('POST', `/v1/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] })
   const asked = (await call('GET', `/v1/betaAppReviewSubmissions?filter[build]=${build.id}`)).data[0]
-  const sent = asked ?? (await create('betaAppReviewSubmissions', {}, { build: ['builds', build.id] })).data
+  const sent = asked ?? (await create('betaAppReviewSubmissions', {}, { build: ['builds', build.id] }).catch((e) => {
+    throw /already in beta review/.test(e.message) ? new Error(`Bản ${number} đã lên nhưng Apple còn duyệt bản trước, mỗi lần chỉ nhận một bản. Duyệt xong thì chạy lại bước này.`) : e
+  })).data
   console.log(`Bản ${number} đã vào nhóm ${GROUP}. Apple: ${sent.attributes.betaReviewState}.`)
 }
 
@@ -96,6 +115,6 @@ try {
   else if (what === 'phat' && number) await phat(number)
   else throw new Error('Dùng: node ios/test/testflight.mjs kiem | phat <số | cuoi>')
 } catch (e) {
-  console.log(`::error::${e.message}`)
+  console.log(`::error::${hide(e.message)}`)
   process.exit(1)
 }
