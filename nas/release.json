@@ -1,9 +1,9 @@
 {
-  "id": "2027-01-02-0.1.36",
+  "id": "2027-01-02-0.1.37",
   "win": {
-    "version": "0.1.36",
-    "commit": "87202866b85a26edabf3587cb4699c2d676d02bb",
-    "appAsarSha256": "42472fe01aef8416adab2729d516d0b4cb8badba01453a8316e45c2743a1b69d",
-    "notes": "Máy in A4: nói rõ khi máy không cho in tràn viền và gợi ý loại giấy làm được"
+    "version": "0.1.37",
+    "commit": "fdbdf116e51f4330bb4d0f4f08493d132dfa1eae",
+    "appAsarSha256": "645f0f7e213de5c3a7223d7b1fa0544f0602b50714d195b110a96a2056aa4e4e",
+    "notes": "In song song hai máy A4: tự chia tờ cho máy rảnh, một máy lỗi thì chuyển sang máy kia"
   }
 }
