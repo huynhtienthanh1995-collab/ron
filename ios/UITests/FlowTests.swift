@@ -23,7 +23,13 @@ final class FlowTests: XCTestCase {
   func tap(_ s: String) {
     let b = button(s)
     XCTAssertTrue(b.waitForExistence(timeout: 25), "không thấy nút: \(s)\n\(app.debugDescription)")
+    clear(b)
     b.tap()
+  }
+
+  /// Hộp hỏi lưu mật khẩu của iOS 26 hiện trễ tuỳ máy nhanh chậm: nút còn bị che thì đóng hộp hỏi rồi mới bấm.
+  func clear(_ b: XCUIElement) {
+    for _ in 0..<6 where !b.isHittable { later(1) }
   }
 
   /// Nút trong hộp hỏi.
@@ -41,6 +47,7 @@ final class FlowTests: XCTestCase {
 
   func type(_ field: XCUIElement, _ s: String) {
     XCTAssertTrue(field.waitForExistence(timeout: 20))
+    clear(field)
     field.tap()
     field.typeText(s)
   }
@@ -51,7 +58,7 @@ final class FlowTests: XCTestCase {
     type(app.textFields["Tên đăng nhập"], "admin")
     type(app.secureTextFields["Mật khẩu"], "admin12345")
     tap("Đăng nhập")
-    later(8)
+    later(3)
   }
 
   /// iOS 26 hỏi lưu mật khẩu sau khi đăng nhập, hộp hỏi che mất nút của app: bấm để sau như người dùng.
@@ -71,9 +78,10 @@ final class FlowTests: XCTestCase {
     signIn()
     tap("Tạo sự kiện mới")
     type(app.textFields["Tên sự kiện"], title)
-    later(0)
+    let create = app.buttons["Tạo sự kiện"].firstMatch
+    clear(create)
     photo("tao-su-kien")
-    app.buttons["Tạo sự kiện"].firstMatch.tap()
+    create.tap()
     see("Sẵn sàng")
     see(title)
   }
