@@ -1,11 +1,12 @@
 # Đưa app iPhone, iPad lên TestFlight. Chạy khi sửa ios/phat-hanh.json: "ban" là số bản, "moi" là lời ghi cho người dùng.
 # Giữ nguyên "ban" và chỉ sửa "moi" thì Apple thường không duyệt lại từ đầu, nhân viên nhận bản mới nhanh hơn.
+# Sửa ios/test/testflight.mjs thì không tải bản mới, chỉ làm lại bước gửi duyệt cho bản mới nhất đã lên.
 # Cần ba khoá trong Settings > Secrets and variables > Actions: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY (nội dung file .p8, khoá quyền Admin).
 name: iOS TestFlight
 on:
   push:
     branches: [main, claude/project-thread-xul000]
-    paths: [ios/phat-hanh.json]
+    paths: [ios/phat-hanh.json, ios/test/testflight.mjs]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,14 +19,21 @@ jobs:
   # Hỏi Apple trước, để thiếu gì thì biết ngay, khỏi chờ dịch app.
   kiem:
     runs-on: ubuntu-latest
+    outputs:
+      ban-moi: ${{ steps.xem.outputs.ban-moi }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: xem
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || git diff --name-only HEAD^ HEAD | grep -qx ios/phat-hanh.json; then echo "ban-moi=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node ios/test/testflight.mjs kiem
         env: { ASC_KEY: "${{ secrets.ASC_KEY }}" }
   testflight:
     needs: kiem
+    if: needs.kiem.outputs.ban-moi == '1'
     # Máy Intel của GitHub ít phải chờ hơn.
     runs-on: macos-26-intel
     timeout-minutes: 60
@@ -66,11 +74,12 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/RonBooth.xcarchive" -exportPath "$RUNNER_TEMP/xuat" -exportOptionsPlist "$RUNNER_TEMP/xuat.plist" \
             -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
   phat:
-    needs: testflight
+    needs: [kiem, testflight]
+    if: ${{ !cancelled() && needs.kiem.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.testflight.result) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node ios/test/testflight.mjs phat ${{ github.run_number }}
+      - run: node ios/test/testflight.mjs phat ${{ needs.testflight.result == 'success' && github.run_number || 'cuoi' }}
         env: { ASC_KEY: "${{ secrets.ASC_KEY }}" }

@@ -1,6 +1,6 @@
 // Việc với App Store Connect, cần ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY trong biến môi trường.
 //   kiem: trước khi tải lên. Đăng ký mã gói nếu chưa có, báo rõ khi app chưa được tạo.
-//   phat <số>: sau khi tải lên. Chờ Apple xử lý bản đó, đưa vào nhóm có link chung rồi gửi duyệt.
+//   phat <số | cuoi>: sau khi tải lên, cuoi là bản mới nhất. Chờ Apple xử lý bản đó, đưa vào nhóm có link chung rồi gửi duyệt.
 // Kho mã và nhật ký chạy ai cũng xem được: không in link cài, tên, email hay số điện thoại.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -44,6 +44,8 @@ async function kiem() {
 
 async function phat(number) {
   const app = await find()
+  if (number === 'cuoi') number = (await call('GET', `/v1/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=1`)).data[0]?.attributes.version
+  if (!number) throw new Error('Chưa có bản nào trên TestFlight.')
   let build
   for (let i = 0; i < 60; i++) {
     build = (await call('GET', `/v1/builds?filter[app]=${app.id}&filter[version]=${number}&limit=1`)).data[0]
@@ -60,9 +62,20 @@ async function phat(number) {
   if (!notes.length) await create('betaBuildLocalizations', { locale: 'vi', whatsNew }, { build: ['builds', build.id] })
 
   // Thông tin cho người duyệt của Apple do chủ tài khoản tự điền ở mục Test Information.
-  const d = (await call('GET', `/v1/apps/${app.id}/betaAppReviewDetail`)).data?.attributes ?? {}
+  const review = (await call('GET', `/v1/apps/${app.id}/betaAppReviewDetail`)).data
+  let d = review?.attributes ?? {}
   const about = (await call('GET', `/v1/apps/${app.id}/betaAppLocalizations`)).data
   const need = { contactFirstName: 'tên', contactLastName: 'họ', contactPhone: 'số điện thoại', contactEmail: 'email liên hệ', demoAccountName: 'tài khoản thử', demoAccountPassword: 'mật khẩu thử' }
+  // Điền nhầm ở trang bản App Store thì chép sang: cùng là thông tin cho người duyệt của Apple.
+  if (review && !Object.keys(need).some((k) => d[k])) {
+    const v = (await call('GET', `/v1/apps/${app.id}/appStoreVersions?limit=1`)).data[0]
+    const same = v && (await call('GET', `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`).catch(() => ({}))).data?.attributes
+    console.log(`Thông tin duyệt ở trang bản App Store: ${same ? Object.keys(need).filter((k) => same[k]).length : 0}/6 mục.`)
+    if (same && Object.keys(need).every((k) => same[k])) {
+      const attributes = { ...Object.fromEntries(Object.keys(need).map((k) => [k, same[k]])), demoAccountRequired: true, ...(same.notes && { notes: same.notes }) }
+      d = (await call('PATCH', `/v1/betaAppReviewDetails/${review.id}`, { data: { type: 'betaAppReviewDetails', id: review.id, attributes } })).data.attributes
+    }
+  }
   const lack = Object.entries(need).filter(([k]) => !d[k]).map(([, v]) => v)
   if (!about.some((x) => x.attributes.description)) lack.push('mô tả bản thử')
   if (!about.some((x) => x.attributes.feedbackEmail)) lack.push('email nhận góp ý')
@@ -81,7 +94,7 @@ const [what, number] = process.argv.slice(2)
 try {
   if (what === 'kiem') await kiem()
   else if (what === 'phat' && number) await phat(number)
-  else throw new Error('Dùng: node ios/test/testflight.mjs kiem | phat <số>')
+  else throw new Error('Dùng: node ios/test/testflight.mjs kiem | phat <số | cuoi>')
 } catch (e) {
   console.log(`::error::${e.message}`)
   process.exit(1)
