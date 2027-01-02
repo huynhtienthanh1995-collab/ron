@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FILTERS } from '@shared/filters'
+import { presetNote, QUALITY_LABEL, type PrintQuality } from '@shared/print-preset'
 import { paperInches, paperLabel, paperOf } from '@shared/layout'
 import type { PrintAdjust } from '@shared/print-adjust'
 import { ReportTab } from '../components/Report'
@@ -953,6 +954,20 @@ function PrinterBox({
     const r = await window.ronbooth.printer.test(value.name, value.cupsPageSize, strip, inches, image, value.devmode)
     setMsg(r.ok ? `Đã gửi lệnh in thử${r.note ? `: ${r.note}` : ''}` : `Lỗi: ${r.error}`)
   }
+  const [presetting, setPresetting] = useState(false)
+  const preset = async (q: PrintQuality): Promise<void> => {
+    setPresetting(true)
+    setMsg('Đang đặt cài đặt in…')
+    try {
+      const r = await window.ronbooth.printer.preset(value.name, q)
+      if (r.error || !r.devmode) return setMsg(`Lỗi: ${r.error ?? 'Driver không trả về cài đặt'}`)
+      // Khổ giấy đã nằm trong cài đặt vừa lưu; bỏ khổ chọn riêng để không giữ lại khổ tràn viền.
+      onChange({ ...value, name: r.printer || value.name, cupsPageSize: undefined, devmode: r.devmode })
+      setMsg(`${presetNote(q, r.applied ?? {})} Bấm In thử để xem và bấm giờ.`)
+    } finally {
+      setPresetting(false)
+    }
+  }
   return (
     <div className="printer-box">
       <h3>{title}</h3>
@@ -988,6 +1003,18 @@ function PrinterBox({
             ))}
           </select>
         </label>
+      )}
+      {platform === 'win32' && paperOf(inches ?? [4, 6], strip) === 'A4' && (
+        <div>
+          <p className="hint">Đặt nhanh cho in báo: giấy thường, không tràn viền, in một mặt.</p>
+          <div className="row">
+            {(['fast', 'normal', 'high'] as PrintQuality[]).map((q) => (
+              <button key={q} disabled={!value.name || presetting} onClick={() => void preset(q)}>
+                {QUALITY_LABEL[q]}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       {platform === 'win32' && (
         <div>

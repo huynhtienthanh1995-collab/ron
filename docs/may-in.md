@@ -34,6 +34,12 @@ Máy in ảnh DNP không in được A4, nên cần thêm một máy in A4 thư�
    - Giữ lề trắng: thu nhỏ khung trong **Căn chỉnh khi in** (thử 96%).
    - In tràn viền: cả hai máy đều in tràn viền được khổ A4. Trên Windows bấm **Cài đặt driver…** ở ô Máy in khổ A4, thẻ **Basic**, chọn A4 và bật **Borderless**. Ô này bị mờ thì đổi loại giấy (Media Type) hoặc chất lượng in. Máy phóng ảnh lớn hơn giấy một chút nên mép khung bị cắt nhẹ. Trên Mac (T530DW) chọn khổ giấy có chữ "Borderless".
 
+### In báo nhanh hơn (Windows)
+
+Ở ô **Máy in khổ A4** có ba nút đặt nhanh **Nhanh / Thường / Đẹp**. Mỗi nút lưu cài đặt riêng cho khung A4: giấy thường, không tràn viền, in một mặt và chất lượng đã chọn.
+App đọc lại và báo mục nào driver đã nhận; mục chưa xác nhận được thì chỉnh trong **Cài đặt driver…**. In tràn viền thường chậm hơn in chừa lề.
+Cài đặt này không dùng cho khung đã chọn **Máy in riêng** khác với máy ở ô này.
+
 DCP-T236 chỉ có driver Windows và Linux trên trang của Brother, không liệt kê macOS. DCP-T530DW có cả Windows và macOS.
 
 Để trống ô Máy in khổ A4 thì khung A4 in ra máy in chính. Nếu máy đó không có khổ A4, app báo lỗi chứ không in ra giấy 4x6.

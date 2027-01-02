@@ -25,7 +25,8 @@ import { noteError, printerTarget, RemoteRunner } from './remote-run'
 import { DEFAULT_SERVER, issueKey, License, ownerKeyFile } from './license'
 import { Updater } from './updater'
 import { listPageSizes, listPrinters, listUsbPrinters, printImage } from './print'
-import { winDriverSetup } from './print-win'
+import { winDriverSetup, winPreset } from './print-win'
+import type { PrintQuality } from '@shared/print-preset'
 import { adjustedFile } from './print-adjust'
 import { PRINTER_DRIVERS } from '@shared/printer-drivers'
 import { ShareServer } from './share'
@@ -562,6 +563,14 @@ function registerIpc(): void {
   })
 
   // Máy in
+  ipcMain.handle(IPC.printerPreset, async (_e, name: string | undefined, quality: PrintQuality) => {
+    if (process.platform !== 'win32') return { error: 'Chỉ dùng được trên Windows' }
+    try {
+      return await winPreset(name || store.getSettings().printer.name, quality)
+    } catch (e) {
+      return { error: (e as Error).message }
+    }
+  })
   ipcMain.handle(IPC.printerDriverSetup, async (_e, name?: string, devmode?: string) => {
     if (process.platform !== 'win32') return {}
     try {
